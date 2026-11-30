@@ -205,7 +205,7 @@ describe('funil de e-mails do ciclo de vida', () => {
     expect(list.items[0]).toMatchObject({ kind: 'activation_d1', status: 'sent' });
     const templates = (await send.app.inject({ method: 'GET', url: '/admin/api/lifecycle/templates', headers: h })).json();
     // 7 do funil + 3 avisos de cupom + 3 da Black Friday.
-    expect(templates.items).toHaveLength(13);
+    expect(templates.items).toHaveLength(16);
 
     // Uma entrega só não é sinal de nada: o aviso de rastreio desligado espera
     // volume antes de acusar.

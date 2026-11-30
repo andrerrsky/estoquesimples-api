@@ -26,6 +26,10 @@ export const LIFECYCLE_KINDS = [
   'bf2026_launch',
   'bf2026_today',
   'bf2026_last_day',
+  // Oferta de dezembro 2026 (cupom DEZ26, só o anual com desconto forte).
+  'dez2026_launch',
+  'dez2026_mid',
+  'dez2026_last_day',
 ] as const;
 export type LifecycleKind = (typeof LIFECYCLE_KINDS)[number];
 
@@ -43,6 +47,9 @@ export const LIFECYCLE_LABELS: Record<LifecycleKind, string> = {
   bf2026_launch: 'Black Friday · 20/11 (lançamento)',
   bf2026_today: 'Black Friday · 27/11 (é hoje)',
   bf2026_last_day: 'Black Friday · 01/12 (último dia)',
+  dez2026_launch: 'Dezembro · 03/12 (lançamento)',
+  dez2026_mid: 'Dezembro · 15/12 (metade do mês)',
+  dez2026_last_day: 'Dezembro · 31/12 (último dia)',
 };
 
 /** Avisos de assinatura: saem mesmo para quem não recebe as dicas (só uma vez por marco). */
@@ -56,6 +63,8 @@ export interface PromoTemplateContext {
   yearlyFullCents: number;
   yearlyPromoCents: number;
   monthlyFullCents: number;
+  /** 1º mês com desconto, quando o cupom tem (o de dezembro também tem). */
+  monthlyFirstCents?: number | null;
   /** Último dia da campanha (inclusivo). */
   endsAt: Date;
   /** Data da próxima cobrança (YYYY-MM-DD) e o valor cheio dela, nos avisos de renovação. */
@@ -160,6 +169,52 @@ function campaignEmail(kind: 'bf2026_launch' | 'bf2026_today' | 'bf2026_last_day
       opening +
       `Plano Equipe por ${perMonth} no anual: ${total}, de ${brl(p.yearlyFullCents)} (${off}% off). Produtos ilimitados, sua equipe e seus aparelhos sincronizados. Prefere pagar por mês? O 1º mês também sai com desconto.\n\n` +
       `Ativar com desconto: ${ctx.link(`/black-friday?cupom=${encodeURIComponent(p.code)}`)}` +
+      footer(ctx),
+  };
+}
+
+/**
+ * Oferta de dezembro: o argumento é o lojista que trabalha sozinho (94% da
+ * base), não a equipe. O valor por mês vem com o total à vista colado, como
+ * na Black Friday, e o link abre a página Plano já com o cupom.
+ */
+function decemberEmail(kind: 'dez2026_launch' | 'dez2026_mid' | 'dez2026_last_day', ctx: TemplateContext): RenderedEmail {
+  const p = ctx.promo ?? { ...SAMPLE_PROMO, label: 'Oferta de dezembro', code: 'DEZ26', yearlyPromoCents: 15990, monthlyFirstCents: 1999, endsAt: new Date('2027-01-01T02:59:59Z') };
+  const off = Math.round((1 - p.yearlyPromoCents / p.yearlyFullCents) * 100);
+  const until = dayMonth(p.endsAt);
+  // Mesmo arredondamento da web (`PromotionsService.view`), para o valor bater.
+  const perMonth = `${brl(Math.round(p.yearlyPromoCents / 12))}/mês`;
+  const total = `${brl(p.yearlyPromoCents)} à vista`;
+  const subject =
+    kind === 'dez2026_launch'
+      ? `Comece 2027 com o estoque em dia: ${perMonth} no anual`
+      : kind === 'dez2026_mid'
+        ? `Seu estoque sem limite por ${perMonth}`
+        : `Último dia: anual a ${perMonth}`;
+  const preheader =
+    kind === 'dez2026_last_day'
+      ? `O cupom ${p.code} vale até 23h59 de hoje (${until}). Depois o anual volta a ${brl(p.yearlyFullCents)}.`
+      : `Plano Equipe anual de ${brl(p.yearlyFullCents)} por ${total} com o cupom ${p.code}. Até ${until}.`;
+  const opening =
+    kind === 'dez2026_last_day'
+      ? 'Hoje é o último dia da oferta de dezembro. '
+      : kind === 'dez2026_mid'
+        ? 'Passando para lembrar da oferta de dezembro. '
+        : 'Dezembro é quando o estoque mais gira, e janeiro é quando a gente descobre o que sobrou. ';
+  const monthly = p.monthlyFirstCents ? ` Prefere pagar por mês? O 1º mês sai por ${brl(p.monthlyFirstCents)}, depois ${brl(p.monthlyFullCents)}/mês.` : '';
+  return {
+    subject,
+    text:
+      `${preheader}\n\n` +
+      `${hello(ctx)}\n\n` +
+      opening +
+      `Com o plano Equipe você tem:\n` +
+      '- produtos sem limite na nuvem (o grátis guarda 50);\n' +
+      '- Análise Avançada: o que vende, o que está parado e quanto dinheiro está na prateleira;\n' +
+      '- conferências de estoque ilimitadas, com histórico;\n' +
+      '- celular e computador sempre iguais, e quem trabalha com você entra sem custo a mais.\n\n' +
+      `Em dezembro, o anual sai por ${perMonth}: ${total}, de ${brl(p.yearlyFullCents)} (${off}% off).${monthly}\n\n` +
+      `Assinar com desconto: ${ctx.link(`/app/plano?cupom=${encodeURIComponent(p.code)}`)}` +
       footer(ctx),
   };
 }
@@ -277,6 +332,10 @@ export function renderLifecycleEmail(kind: LifecycleKind, ctx: TemplateContext):
     case 'bf2026_today':
     case 'bf2026_last_day':
       return campaignEmail(kind, ctx);
+    case 'dez2026_launch':
+    case 'dez2026_mid':
+    case 'dez2026_last_day':
+      return decemberEmail(kind, ctx);
     case 'limit_50':
       return {
         subject: 'Seu estoque chegou ao limite do plano grátis',

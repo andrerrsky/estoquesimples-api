@@ -37,7 +37,7 @@ export function PromoBar() {
   if (!visible || !offer) return null;
   const texts = promoTexts(offer.promo);
   const until = endDayLabel(offer.promo.endsAt);
-  const label = offer.promo.label ?? 'Black Friday';
+  const label = offer.promo.label ?? 'Oferta';
 
   return (
     <div className="promo-bar no-print" role="region" aria-label={`Oferta ${label}`}>

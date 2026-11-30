@@ -18,7 +18,7 @@ export function PromoOffers({ prices, yearlyAction, monthlyAction }: { prices: P
     <div className="promo-offers">
       <section className="promo-offer promo-offer--featured" aria-label="Plano Equipe anual com desconto">
         <div className="promo-offer__name">
-          Plano anual <span className="promo-offer__pill">Melhor preço da Black Friday</span>
+          Plano anual <span className="promo-offer__pill">Melhor preço</span>
         </div>
         <div className="promo-offer__price">
           {t.yearlyPerMonth}

@@ -55,18 +55,27 @@ const PRIORITY: LifecycleKind[] = [
   'bf2026_last_day',
   'bf2026_today',
   'bf2026_launch',
+  'dez2026_last_day',
+  'dez2026_mid',
+  'dez2026_launch',
 ];
 
 /**
- * Campanha Black Friday 2026 (docs/black-friday-2026.md): um envio por data,
- * a partir das 10 h de Brasília, enquanto o cupom estiver vigente.
+ * Campanhas por e-mail com data marcada: um envio por data, a partir das 10 h
+ * de Brasília, enquanto o cupom estiver vigente. Black Friday 2026
+ * (docs/black-friday-2026.md) e a oferta de dezembro (docs/oferta-dezembro-2026.md).
  */
-export const BF2026_COUPON = 'BF26';
-export const BF2026_SENDS: Record<string, LifecycleKind> = {
-  '2026-11-20': 'bf2026_launch',
-  '2026-11-27': 'bf2026_today',
-  '2026-12-01': 'bf2026_last_day',
-};
+export interface EmailCampaign {
+  coupon: string;
+  /** `utm_campaign` dos links. */
+  utm: string;
+  sends: Record<string, LifecycleKind>;
+}
+export const EMAIL_CAMPAIGNS: readonly EmailCampaign[] = [
+  { coupon: 'BF26', utm: 'bf2026', sends: { '2026-11-20': 'bf2026_launch', '2026-11-27': 'bf2026_today', '2026-12-01': 'bf2026_last_day' } },
+  { coupon: 'DEZ26', utm: 'dez2026', sends: { '2026-12-03': 'dez2026_launch', '2026-12-15': 'dez2026_mid', '2026-12-31': 'dez2026_last_day' } },
+];
+const campaignOfKind = (kind: LifecycleKind): EmailCampaign | undefined => EMAIL_CAMPAIGNS.find((campaign) => Object.values(campaign.sends).includes(kind));
 const CAMPAIGN_START_HOUR = 10;
 
 export interface LifecycleCandidate {
@@ -295,7 +304,7 @@ export class LifecycleService {
   }
 
   /**
-   * Campanha Black Friday para a base grátis, nas datas de `BF2026_SENDS`.
+   * Campanhas para a base grátis, nas datas de `EMAIL_CAMPAIGNS`.
    *
    * Público: conta ativa que recebe os e-mails do ciclo de vida (o projeto
    * não tem consentimento explícito de marketing; ver o doc da campanha),
@@ -304,9 +313,11 @@ export class LifecycleService {
    * intervalo de 48 h do funil: é uma campanha com data marcada.
    */
   async campaignCandidates(now: Date = new Date()): Promise<LifecycleCandidate[]> {
-    const kind = BF2026_SENDS[todayBrazil(now)];
-    if (!kind || brasiliaHour(now) < CAMPAIGN_START_HOUR) return [];
-    const coupon = await new PromotionsService(this.services).findByCode(BF2026_COUPON);
+    const today = todayBrazil(now);
+    const campaign = EMAIL_CAMPAIGNS.find((item) => item.sends[today]);
+    const kind = campaign?.sends[today];
+    if (!campaign || !kind || brasiliaHour(now) < CAMPAIGN_START_HOUR) return [];
+    const coupon = await new PromotionsService(this.services).findByCode(campaign.coupon);
     if (!coupon || !isCouponCurrent(coupon, now) || coupon.yearlyPriceCents === null) return [];
     const pricing = await new AsaasBillingService(this.services).pricing();
     if (pricing.yearlyCents === null || pricing.yearlyCents <= coupon.yearlyPriceCents) return [];
@@ -342,6 +353,7 @@ export class LifecycleService {
       yearlyFullCents: pricing.yearlyCents,
       yearlyPromoCents: coupon.yearlyPriceCents,
       monthlyFullCents: pricing.monthlyCents ?? 0,
+      monthlyFirstCents: coupon.monthlyFirstCents,
       endsAt: coupon.endsAt,
     };
     return rows.rows.map((row) => ({
@@ -379,7 +391,7 @@ export class LifecycleService {
     const url = new URL(path, this.baseUrl());
     url.searchParams.set('utm_source', 'email');
     url.searchParams.set('utm_medium', 'lifecycle');
-    url.searchParams.set('utm_campaign', 'bf2026');
+    url.searchParams.set('utm_campaign', campaignOfKind(kind)?.utm ?? 'campanha');
     url.searchParams.set('utm_content', kind);
     url.searchParams.set('le', emailId);
     return url.toString();
@@ -429,7 +441,7 @@ export class LifecycleService {
         productCount: candidate.productCount,
         lowStockCount: candidate.lowStockCount,
         link: (path) =>
-          candidate.kind.startsWith('bf2026_') ? this.campaignLink(path, candidate.kind, id) : this.trackedLink(path, candidate.kind, id),
+          campaignOfKind(candidate.kind) ? this.campaignLink(path, candidate.kind, id) : this.trackedLink(path, candidate.kind, id),
         unsubscribeUrl: this.unsubscribeUrl(id),
         promo: candidate.promo ?? null,
       });
