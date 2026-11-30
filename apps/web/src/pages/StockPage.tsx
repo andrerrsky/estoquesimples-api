@@ -283,7 +283,7 @@ export function StockPage() {
                   track('promo.banner_clicked', { surface: 'web_limite', campaign: offer.code });
                 }}
               >
-                Black Friday: produtos ilimitados por {promoTexts(offer.promo).yearlyPerMonth}/mês no plano anual
+                {offer.promo.label ?? 'Oferta'}: produtos ilimitados por {promoTexts(offer.promo).yearlyPerMonth}/mês no plano anual
               </Link>
             ) : (
               <Link to="/app/plano?origem=limite_produtos" className="btn btn--primary btn--sm">Liberar produtos ilimitados</Link>

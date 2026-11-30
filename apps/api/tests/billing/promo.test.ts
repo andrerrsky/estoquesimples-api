@@ -447,6 +447,36 @@ describe('e-mails da promoção', () => {
     expect((await service.run(at('2026-12-01T15:00:00Z'))).decided).toBe(0);
   });
 
+  it('oferta de dezembro: 03, 15 e 31/12 com o cupom DEZ26, link para a página Plano', async () => {
+    await context.services.db.execute(sql`DELETE FROM coupons WHERE code <> 'BF26'`);
+    await context.services.db.execute(sql`DELETE FROM lifecycle_emails`);
+    await context.services.db.execute(sql`
+      INSERT INTO coupons (code, label, starts_at, ends_at, yearly_price_cents, monthly_first_cents, monthly_promo_cycles)
+      VALUES ('DEZ26', 'Oferta de dezembro', '2026-12-02T03:00:00Z', '2027-01-01T02:59:59Z', 15990, 1999, 1)
+    `);
+    const free = await registerUser(context, { name: 'Carla Dias' });
+    await criarEmpresa(free);
+    const service = new LifecycleService(context.services);
+    const before = lifecycleMails().length;
+
+    // Dia sem envio marcado: nada.
+    expect((await service.run(at('2026-12-02T14:00:00Z'))).decided).toBe(0);
+    await service.run(at('2026-12-03T14:00:00Z'));
+    const launch = lifecycleMails().at(-1)!;
+    expect(lifecycleMails().length).toBe(before + 1);
+    expect(launch.to).toBe(free.email);
+    expect(launch.subject).toBe('Comece 2027 com o estoque em dia: R$ 13,33/mês no anual');
+    expect(launch.text.split('\n')[0]).toBe('Plano Equipe anual de R$ 199,90 por R$ 159,90 à vista com o cupom DEZ26. Até 31/12.');
+    expect(launch.text).toContain('O 1º mês sai por R$ 19,99, depois R$ 24,99/mês.');
+    expect(launch.text).toMatch(/Assinar com desconto: https:\/\/web\.test\/app\/plano\?cupom=DEZ26&utm_source=email&utm_medium=lifecycle&utm_campaign=dez2026&utm_content=dez2026_launch&le=[0-9a-f-]{36}/);
+
+    await service.run(at('2026-12-15T14:00:00Z'));
+    expect(lifecycleMails().at(-1)?.subject).toBe('Seu estoque sem limite por R$ 13,33/mês');
+    await service.run(at('2026-12-31T14:00:00Z'));
+    expect(lifecycleMails().at(-1)?.text.split('\n')[0]).toBe('O cupom DEZ26 vale até 23h59 de hoje (31/12). Depois o anual volta a R$ 199,90.');
+    expect(lifecycleMails().length).toBe(before + 3);
+  });
+
   it('aviso antes da cobrança cheia (anual): 15 e 3 dias antes, mesmo para quem descadastrou das dicas, uma vez por marco', async () => {
     const owner = await registerUser(context, { name: 'Bruno Lima' });
     const ws = await criarEmpresa(owner, 'Mercadinho do Bruno');

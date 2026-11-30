@@ -683,11 +683,11 @@ function PromoCard({ offer, onPick }: { offer: Offer; onPick: (cycle: Cycle) => 
     <section className="promo-card" aria-labelledby="promo-card-title">
       <div className="stack" style={{ gap: 6 }}>
         <div className="promo-card__head">
-          <span className="promo-bar__tag">{offer.label ?? 'Black Friday'}</span>
+          <span className="promo-bar__tag">{offer.label ?? 'Oferta'}</span>
           {until && <span className="promo-card__sub">Até {until}</span>}
         </div>
         <h2 id="promo-card-title" className="promo-card__title">
-          {offer.label ?? 'Black Friday'} · {t.yearlyPerMonth}/mês no anual
+          {offer.label ?? 'Oferta'} · {t.yearlyPerMonth}/mês no anual
         </h2>
         <p className="promo-card__sub">
           De {t.yearlyFull} por {t.yearlyPromo} à vista, para 12 meses de uso. Produtos ilimitados, equipe no mesmo estoque e análise avançada, no app e na web.
