@@ -357,6 +357,32 @@ TAREFA DESTA ETAPA: escrever o texto de UMA seção do post. Responda só com o 
     return problems;
   }
 
+  /** Problemas que se resolvem reescrevendo só título, seoTitle e resumo. */
+  static isMetadataProblem(problem: string): boolean {
+    return /^O (título|seoTitle|resumo \(excerpt\)) tem \d+ caracteres/.test(problem) || /precisa aparecer no (título|resumo \(excerpt\))\.$/.test(problem);
+  }
+
+  /** Reescreve só título, seoTitle e resumo de um rascunho, mantendo o texto. */
+  private async fixMetadata(client: OpenAiClient, topic: AiTopic, draft: AiDraft, problems: string[]): Promise<AiDraft> {
+    const system = 'Você ajusta metadados de posts de blog em português do Brasil. Responda só com JSON {"title","seoTitle","excerpt"}.';
+    const user = [
+      `Palavra-chave: "${topic.keyword}" (todas as palavras dela precisam aparecer no título e no resumo).`,
+      'Regras: título de 35 a 65 caracteres; seoTitle até 55 caracteres; resumo (excerpt) de 120 a 160 caracteres, uma ou duas frases.',
+      `Problemas a corrigir: ${problems.join(' ')}`,
+      `Título atual: ${draft.title}`,
+      `seoTitle atual: ${draft.seoTitle ?? ''}`,
+      `Resumo atual: ${draft.excerpt}`,
+      `Início do post:\n${draft.contentMd.slice(0, 1500)}`,
+    ].join('\n');
+    const raw = (await client.completeJson(system, user, 400, 0.3)) as Partial<AiDraft>;
+    return {
+      ...draft,
+      title: typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : draft.title,
+      seoTitle: typeof raw.seoTitle === 'string' && raw.seoTitle.trim() ? raw.seoTitle.trim() : draft.seoTitle,
+      excerpt: typeof raw.excerpt === 'string' && raw.excerpt.trim() ? raw.excerpt.trim() : draft.excerpt,
+    };
+  }
+
   /**
    * Escreve e grava um post (rascunho ou publicado, conforme a configuração).
    * @returns o post, ou `null` quando a geração está desligada ou sem chave.
@@ -469,19 +495,36 @@ TAREFA DESTA ETAPA: escrever o texto de UMA seção do post. Responda só com o 
       await log(`Versão ${version} montada: ${totalWords} palavras (meta ${target}).`);
 
       // 4) Validação.
-      problems = BlogAiWriter.check(draft, topic, published, { membersOnly });
-      const parsed = blogPostBodySchema.safeParse({
-        title: draft.title,
-        seoTitle: draft.seoTitle?.slice(0, 70) ?? null,
-        excerpt: draft.excerpt,
-        contentMd: draft.contentMd,
-        category: BLOG_CATEGORY_SLUGS.includes(draft.category) ? draft.category : topic.category,
-        coverAlt: typeof draft.coverAlt === 'string' && draft.coverAlt.trim() ? draft.coverAlt.trim().slice(0, 200) : null,
-        membersOnly,
-        tags: draft.tags.slice(0, 6).map((tag) => tag.toLowerCase().slice(0, 40)),
-        faq: draft.faq.slice(0, 4).map((item) => ({ question: String(item.question ?? '').slice(0, 200), answer: String(item.answer ?? '').slice(0, 1000) })),
-      });
-      if (!parsed.success) problems.push(...parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`));
+      const validate = (candidate: AiDraft) => {
+        const found = BlogAiWriter.check(candidate, topic, published, { membersOnly });
+        const result = blogPostBodySchema.safeParse({
+          title: candidate.title,
+          seoTitle: candidate.seoTitle?.slice(0, 70) ?? null,
+          excerpt: candidate.excerpt,
+          contentMd: candidate.contentMd,
+          category: BLOG_CATEGORY_SLUGS.includes(candidate.category) ? candidate.category : topic.category,
+          coverAlt: typeof candidate.coverAlt === 'string' && candidate.coverAlt.trim() ? candidate.coverAlt.trim().slice(0, 200) : null,
+          membersOnly,
+          tags: candidate.tags.slice(0, 6).map((tag) => tag.toLowerCase().slice(0, 40)),
+          faq: candidate.faq.slice(0, 4).map((item) => ({ question: String(item.question ?? '').slice(0, 200), answer: String(item.answer ?? '').slice(0, 1000) })),
+        });
+        if (!result.success) found.push(...result.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`));
+        return { found, result };
+      };
+      let { found, result: parsed } = validate(draft);
+      problems = found;
+      // Texto bom reprovado só pela medida do título ou do resumo: refazer o
+      // post inteiro custa minutos e pode trazer problemas novos (foi o que
+      // descartou "promocao-encalhado" por um resumo 4 caracteres curto).
+      // Uma chamada pequena reescreve só esses campos.
+      if (problems.length > 0 && problems.every(BlogAiWriter.isMetadataProblem)) {
+        await report(`Ajustando título e resumo (versão ${version})`);
+        const fixed = await this.fixMetadata(client, topic, draft, problems);
+        const retry = validate(fixed);
+        await log(`Versão ${version}: título/resumo ajustados (${problems.join(' | ')}) → ${retry.found.length === 0 ? 'aprovado' : retry.found.join(' | ')}.`, retry.found.length === 0 ? 'info' : 'warn');
+        if (retry.found.length === 0) ({ found, result: parsed } = retry);
+        problems = retry.found.length === 0 ? [] : problems;
+      }
       if (problems.length === 0 && parsed.success) {
         body = parsed.data;
         await log(`Versão ${version} aprovada na validação.`);
