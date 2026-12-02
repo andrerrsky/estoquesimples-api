@@ -130,6 +130,9 @@ export const bulkBodySchema = z
   })
   .strict();
 
+/** Exclusão em massa e o "Desfazer" dela: só os ids, no mesmo teto da edição em massa. */
+export const bulkIdsBodySchema = z.object({ productIds: z.array(z.string().uuid()).min(1).max(500) }).strict();
+
 export const bulkCancelBodySchema = z
   .object({ movementIds: z.array(z.string().uuid()).min(1).max(500), note: z.string().trim().max(2000).optional() })
   .strict();

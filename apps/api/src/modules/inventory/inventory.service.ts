@@ -1175,6 +1175,56 @@ export class InventoryService {
     return { affected, movementIds, failed };
   }
 
+  /**
+   * Exclusão em massa. É a mesma exclusão de um produto (o histórico fica e o
+   * produto pode voltar), só que numa rodada: quem quer recomeçar o estoque não
+   * precisa excluir um a um. Produto que já tinha saído é ignorado.
+   */
+  async bulkDelete(tx: Transaction, ctx: InventoryContext, productIds: string[]) {
+    const operations: Operation[] = [];
+    for (const productId of [...new Set(productIds)]) {
+      const rows = await tx.execute<Row>(
+        sql`SELECT rev FROM products WHERE workspace_id = ${ctx.workspaceId} AND id = ${productId} AND deleted_at IS NULL FOR UPDATE`,
+      );
+      const current = rows.rows[0];
+      if (!current) continue;
+      operations.push({
+        opId: randomUUID(),
+        entity: 'produto',
+        op: 'delete',
+        entityId: productId,
+        payload: { id: productId, deletedAt: Date.now(), rev: Number(current['rev']) },
+      });
+    }
+    const failed: Array<{ id: string; message: string }> = [];
+    const deletedIds: string[] = [];
+    if (operations.length === 0) return { affected: 0, deletedIds, failed };
+    const results = await this.push(tx, ctx, operations);
+    for (const operation of operations) {
+      const result = results.get(operation.opId);
+      if (result && (result.status === 'aplicada' || result.status === 'duplicada')) deletedIds.push(operation.entityId);
+      else failed.push({ id: operation.entityId, message: result?.message ?? 'Exclusão não aceita.' });
+    }
+    return { affected: deletedIds.length, deletedIds, failed };
+  }
+
+  /** "Desfazer" da exclusão em massa: devolve cada produto, contando os que não puderam voltar. */
+  async bulkRestore(tx: Transaction, ctx: InventoryContext, productIds: string[]) {
+    let restored = 0;
+    const failed: Array<{ id: string; message: string }> = [];
+    for (const productId of [...new Set(productIds)]) {
+      try {
+        await this.restoreProduct(tx, ctx, productId);
+        restored += 1;
+      } catch (caught) {
+        // As recusas de restoreProduct (limite do plano, nome repetido) vêm
+        // antes de qualquer escrita, então a transação segue válida.
+        failed.push({ id: productId, message: caught instanceof Error ? caught.message : 'Não foi possível restaurar.' });
+      }
+    }
+    return { restored, failed };
+  }
+
   async bulkCancel(tx: Transaction, ctx: InventoryContext, movementIds: string[], note?: string) {
     let cancelled = 0;
     const failed: Array<{ id: string; message: string }> = [];

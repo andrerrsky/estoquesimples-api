@@ -119,6 +119,8 @@ export function StockPage() {
   const [scanning, setScanning] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState<BulkAction | null>(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [selectingAll, setSelectingAll] = useState(false);
 
   // A seleção vale para o que está na tela: mudar filtro ou página limpa.
   useEffect(() => setSelected(new Set()), [urlQuery, lowOnly, category, sort, page, workspaceId]);
@@ -148,6 +150,68 @@ export function StockPage() {
     track('product.deleted');
     setDetailId(null);
     toast.push(`“${product.name}” excluído.`, can('produtos.excluir') ? { action: { label: 'Desfazer', onClick: () => restore.mutate(product.id) } } : {});
+  };
+
+  // "Desfazer" da exclusão em massa: o servidor devolve os produtos que ainda cabem.
+  const bulkRestore = useMutation({
+    mutationFn: async (productIds: string[]) => {
+      const total = { restored: 0, failed: [] as unknown[] };
+      for (let start = 0; start < productIds.length; start += 500) {
+        const result = await api.post<{ restored: number; failed: unknown[] }>(`${base}/products/bulk-restore`, { productIds: productIds.slice(start, start + 500) });
+        total.restored += result.restored;
+        total.failed.push(...result.failed);
+      }
+      return total;
+    },
+    onSuccess: (result) => {
+      invalidate();
+      const failed = result.failed.length > 0 ? ` ${plural(result.failed.length, 'não pôde voltar', 'não puderam voltar')}.` : '';
+      toast.push(`${plural(result.restored, 'produto voltou', 'produtos voltaram')} ao estoque.${failed}`);
+    },
+    onError: (error) => toast.error(error),
+  });
+
+  // Exclui em lotes de 500 (o teto da rota) para quem quer recomeçar o estoque inteiro.
+  const removeSelected = async () => {
+    const ids = [...selected];
+    const deleted: string[] = [];
+    let failed = 0;
+    for (let start = 0; start < ids.length; start += 500) {
+      try {
+        const result = await api.post<{ affected: number; deletedIds: string[]; failed: unknown[] }>(`${base}/products/bulk-delete`, { productIds: ids.slice(start, start + 500) });
+        deleted.push(...result.deletedIds);
+        failed += result.failed.length;
+      } catch (error) {
+        // Nada saiu ainda: o diálogo mostra o erro. Se um lote anterior já
+        // saiu, segue para o aviso com "Desfazer" em vez de esconder isso.
+        if (deleted.length === 0) throw error;
+        failed += ids.length - start;
+        break;
+      }
+    }
+    invalidate();
+    track('bulk_delete.applied', { count: deleted.length });
+    setSelected(new Set());
+    const rest = failed > 0 ? ` ${plural(failed, 'não pôde ser excluído', 'não puderam ser excluídos')}.` : '';
+    toast.push(`${plural(deleted.length, 'produto excluído', 'produtos excluídos')}.${rest}`, deleted.length > 0 ? { action: { label: 'Desfazer', onClick: () => bulkRestore.mutate(deleted) } } : {});
+  };
+
+  // Seleciona todos os produtos do filtro atual, não só os desta página.
+  const selectEverything = async () => {
+    setSelectingAll(true);
+    try {
+      const ids: string[] = [];
+      for (let next = 1; ; next += 1) {
+        const chunk = await api.get<ProductList>(`${base}/products`, { ...filters, page: next, pageSize: 200 });
+        ids.push(...chunk.items.map((item) => item.id));
+        if (chunk.items.length < 200 || ids.length >= chunk.total) break;
+      }
+      setSelected(new Set(ids));
+    } catch (error) {
+      toast.error(error);
+    } finally {
+      setSelectingAll(false);
+    }
   };
 
   const openCreate = () => {
@@ -341,12 +405,22 @@ export function StockPage() {
       {selected.size > 0 && (
         <div className="selection-bar no-print">
           <span>{plural(selected.size, 'selecionado', 'selecionados')}</span>
+          {allSelected && (list.data?.total ?? 0) > selected.size && (
+            <button type="button" className="btn btn--outline-on-brand btn--sm" disabled={selectingAll} onClick={() => void selectEverything()}>
+              {selectingAll ? 'Selecionando…' : `Selecionar todos os ${list.data?.total}`}
+            </button>
+          )}
           <span className="spacer" />
           {can('movimentacoes.ajuste') && (
             <button type="button" className="btn btn--on-brand btn--sm" onClick={() => setBulk('adjust')}>Ajustar quantidade</button>
           )}
           <button type="button" className="btn btn--on-brand btn--sm" onClick={() => setBulk('category')}>Categoria</button>
           <button type="button" className="btn btn--on-brand btn--sm" onClick={() => setBulk('supplier')}>Fornecedor</button>
+          {can('produtos.excluir') && (
+            <button type="button" className="btn btn--on-brand btn--sm" onClick={() => setBulkDeleting(true)}>
+              <Icon name="trash" size={15} /> Excluir
+            </button>
+          )}
           <button type="button" className="btn btn--outline-on-brand btn--sm" onClick={() => setSelected(new Set())}>Limpar</button>
         </div>
       )}
@@ -488,6 +562,16 @@ export function StockPage() {
         confirmLabel="Excluir"
         danger
         onConfirm={() => (deleting ? remove(deleting) : undefined)}
+      />
+
+      <ConfirmDialog
+        open={bulkDeleting}
+        onClose={() => setBulkDeleting(false)}
+        title={`Excluir ${plural(selected.size, 'produto', 'produtos')}?`}
+        description={<>Os produtos selecionados saem da lista de estoque. O histórico de movimentações continua guardado, e dá para desfazer logo em seguida.</>}
+        confirmLabel="Excluir"
+        danger
+        onConfirm={removeSelected}
       />
 
       <BulkDialog action={bulk} productIds={[...selected]} facets={facets.data} onClose={() => setBulk(null)} onDone={() => setSelected(new Set())} />

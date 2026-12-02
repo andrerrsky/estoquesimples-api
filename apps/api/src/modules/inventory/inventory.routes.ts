@@ -11,6 +11,7 @@ import { Feature, featureEnabled } from '../billing/plan-limits.js';
 import {
   bulkBodySchema,
   bulkCancelBodySchema,
+  bulkIdsBodySchema,
   cancelMovementBodySchema,
   createMovementBodySchema,
   createProductBodySchema,
@@ -213,6 +214,44 @@ export async function registerInventoryRoutes(app: FastifyInstance): Promise<voi
     async (request) => {
       const ctx = await context(request);
       return inWorkspace(request, (tx) => service.bulk(tx, ctx, request.body));
+    },
+  );
+
+  routes.post(
+    '/workspaces/:workspaceId/products/bulk-delete',
+    {
+      preHandler: read('produtos.excluir'),
+      schema: {
+        tags: ['estoque'],
+        summary: 'Exclui vários produtos de uma vez (o histórico permanece)',
+        security,
+        params: workspaceParams,
+        body: bulkIdsBodySchema,
+        response: { 200: z.any(), ...errors },
+      },
+    },
+    async (request) => {
+      const ctx = await context(request);
+      return inWorkspace(request, (tx) => service.bulkDelete(tx, ctx, request.body.productIds));
+    },
+  );
+
+  routes.post(
+    '/workspaces/:workspaceId/products/bulk-restore',
+    {
+      preHandler: read('produtos.excluir'),
+      schema: {
+        tags: ['estoque'],
+        summary: 'Desfaz a exclusão em massa',
+        security,
+        params: workspaceParams,
+        body: bulkIdsBodySchema,
+        response: { 200: z.any(), ...errors },
+      },
+    },
+    async (request) => {
+      const ctx = await context(request);
+      return inWorkspace(request, (tx) => service.bulkRestore(tx, ctx, request.body.productIds));
     },
   );
 
