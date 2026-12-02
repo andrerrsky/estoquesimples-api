@@ -128,7 +128,14 @@ case "$fase" in
     total="$(rclone size "$IMAGES_SOURCE" --json | jq '.count')"
     [ "${total:-0}" -gt 0 ] || erro "O bucket das fotos está vazio; espelho não executado."
     # Mais exclusões que MAX_DELETE numa noite não é rotina: o rclone para e o job falha.
+    # --size-only: sem ele o rclone lê a data de cada objeto com um HEAD (no B2,
+    # transação Classe B, grátis só até 2.500 por dia). Com 2.903 fotos em
+    # 02/12/2026 o backup de uma noite já estourava o limite gratuito. As fotos
+    # são gravadas com o hash do conteúdo no nome e nunca são reescritas, então
+    # nome + tamanho bastam para saber o que mudou. --fast-list lista o bucket
+    # em poucas chamadas (Classe C) em vez de uma por "pasta".
     rclone sync "$IMAGES_SOURCE" "$IMAGES_DEST" --s3-no-check-bucket --transfers 8 \
+      --size-only --fast-list \
       --max-delete "${MAX_DELETE:-200}" --stats-one-line --stats 60s
     jq -n --argjson fotos "$total" '{fotos: $fotos}' > "$WORKDIR/fotos.json"
     ;;
