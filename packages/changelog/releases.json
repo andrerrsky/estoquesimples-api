@@ -3,6 +3,15 @@
   "updatedAt": "2026-12-02",
   "releases": [
     {
+      "version": 44,
+      "date": "2026-12-02",
+      "title": "Excluir vários produtos de uma vez",
+      "highlights": [
+        "Em Editar ou excluir em massa, marque os produtos (ou toque em Marcar todos os visíveis) e escolha Excluir produtos. O histórico continua guardado, e dá para desfazer logo em seguida."
+      ],
+      "fixes": []
+    },
+    {
       "version": 43,
       "date": "2026-12-02",
       "title": "A análise mostra o seu estoque",

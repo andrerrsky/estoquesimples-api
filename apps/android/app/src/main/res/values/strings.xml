@@ -62,7 +62,7 @@
     <string name="pro_purchase_pending">Sua compra antiga ainda está sendo processada. O acesso PRO entra quando o pagamento for confirmado.</string>
 
     <!-- Bulk Edit Feature (Free) -->
-    <string name="bulk_edit_title">Edição em Massa</string>
+    <string name="bulk_edit_title">Editar ou excluir em massa</string>
     <string name="bulk_edit_success">%s editados</string>
     
     <!-- Analytics Feature (Premium) -->
