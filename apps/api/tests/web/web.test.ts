@@ -413,6 +413,17 @@ describe('estoque pela web', () => {
     const facets = (await context.app.inject({ method: 'GET', url: `${base(ws)}/products/facets`, headers: h })).json();
     expect(facets.categories).toEqual([{ value: 'Mercearia', count: 3 }]);
 
+    // Exclusão em massa (quem quer recomeçar o estoque) e o "Desfazer" dela.
+    const gone = await context.app.inject({ method: 'POST', url: `${base(ws)}/products/bulk-delete`, headers: h, payload: { productIds: all.map((p) => p.id) } });
+    expect(gone.statusCode).toBe(200);
+    expect(gone.json()).toMatchObject({ affected: 3, failed: [] });
+    expect((await context.app.inject({ method: 'GET', url: `${base(ws)}/products`, headers: h })).json().items).toEqual([]);
+    const twice = await context.app.inject({ method: 'POST', url: `${base(ws)}/products/bulk-delete`, headers: h, payload: { productIds: all.map((p) => p.id) } });
+    expect(twice.json()).toMatchObject({ affected: 0 });
+    const back = await context.app.inject({ method: 'POST', url: `${base(ws)}/products/bulk-restore`, headers: h, payload: { productIds: gone.json().deletedIds } });
+    expect(back.json()).toMatchObject({ restored: 3, failed: [] });
+    expect((await context.app.inject({ method: 'GET', url: `${base(ws)}/products`, headers: h })).json().items).toHaveLength(3);
+
     const analysis = await context.app.inject({ method: 'GET', url: `${base(ws)}/reports/analysis`, headers: h });
     expect(analysis.statusCode).toBe(403);
     expect(analysis.json().error.code).toBe('SUBSCRIPTION_REQUIRED');

@@ -248,7 +248,7 @@ grava por rotas REST que **montam operações e as entregam ao mesmo
 
 Rotas (todas em `/v1/workspaces/:workspaceId`): `products` (lista com busca,
 filtros e paginação; `facets`; detalhe; criar; editar; excluir; `restore`;
-`bulk`; `import`), `movements` (lista; criar entrada/saída; `:id/cancel`;
+`bulk`; `bulk-delete` e `bulk-restore`, a exclusão em massa e o "Desfazer" dela; `import`), `movements` (lista; criar entrada/saída; `:id/cancel`;
 `bulk-cancel`), `batches` (lotes em estoque, calculados por FEFO), `reports/summary`, `reports/analysis` (plano Equipe). O
 contrato completo está em `/docs` (OpenAPI).
 
