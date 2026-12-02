@@ -372,6 +372,25 @@ export async function registerInventoryRoutes(app: FastifyInstance): Promise<voi
   );
 
   routes.get(
+    '/workspaces/:workspaceId/reports/analysis/preview',
+    {
+      preHandler: read('produtos.ver'),
+      schema: {
+        tags: ['estoque'],
+        summary: 'Prévia da Análise Avançada com os números do próprio estoque (qualquer plano com nuvem)',
+        security,
+        params: workspaceParams,
+        response: { 200: z.any(), ...errors },
+      },
+    },
+    async (request) => {
+      const ctx = await context(request);
+      await assertCloudAccess(app.services, request);
+      return inWorkspace(request, (tx) => service.analysisPreview(tx, ctx.workspaceId));
+    },
+  );
+
+  routes.get(
     '/workspaces/:workspaceId/reports/analysis',
     {
       preHandler: read('produtos.ver'),

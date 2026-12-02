@@ -136,7 +136,7 @@ describe('resposta automática por IA no suporte', () => {
       // o primeiro nome do cliente e as regras de atendimento do dono.
       const { system, user } = openai.prompts[0]!;
       expect(system).toContain('Plano "Gratuito"');
-      expect(system).toMatch(/produtos sincronizados na nuvem: 50/);
+      expect(system).toMatch(/produtos sincronizados na nuvem: 30/);
       expect(system).toContain('Não existe plano "Pro"');
       expect(system).toContain('Nunca ofereça reembolso, desconto ou cupom.');
       expect(user).toContain('Primeiro nome do cliente: Marina.');
@@ -294,7 +294,7 @@ describe('contexto entregue à IA', () => {
     expect(antes).toContain('análise avançada: sim');
     expect(antes).toContain('identidade visual da empresa: sim');
     // No gratuito, o número é a resposta: 50 produtos e 1 pessoa.
-    expect(antes).toMatch(/Gratuito[\s\S]*produtos sincronizados na nuvem: 50/);
+    expect(antes).toMatch(/Gratuito[\s\S]*produtos sincronizados na nuvem: 30/);
     expect(antes).toMatch(/Gratuito[\s\S]*pessoas na empresa: 1/);
 
     // `plans` é tabela de referência (o reset não a limpa): o preço volta ao

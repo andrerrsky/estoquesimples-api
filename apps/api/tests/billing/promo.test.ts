@@ -80,7 +80,7 @@ const body = (extra: Record<string, unknown> = {}) => ({
   cpfCnpj: CPF,
   email: 'maria@exemplo.com.br',
   cycle: 'YEARLY',
-  billingType: 'PIX',
+  billingType: 'CREDIT_CARD',
   coupon: 'teste26',
   ...extra,
 });
@@ -354,7 +354,7 @@ describe('PIX na página', () => {
 
     expect((await context.app.inject({ method: 'GET', url, headers: owner.authHeader })).statusCode).toBe(404);
 
-    const started = await checkout(owner, ws);
+    const started = await checkout(owner, ws, body({ billingType: 'PIX' }));
     const pix = await context.app.inject({ method: 'GET', url, headers: owner.authHeader });
     expect(pix.statusCode).toBe(200);
     expect(pix.headers['cache-control']).toBe('no-store');

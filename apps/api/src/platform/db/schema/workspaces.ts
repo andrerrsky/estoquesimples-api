@@ -40,6 +40,12 @@ export const workspaces = pgTable(
      * ser atendido de forma incremental sem esconder exclusões.
      */
     tombstoneHorizonSeq: bigint('tombstone_horizon_seq', { mode: 'number' }).notNull().default(0),
+    /**
+     * Mínimo de produtos na nuvem que o plano gratuito garante a esta empresa
+     * (migration 0043): as empresas de antes do teto de 30 guardam os 50 que
+     * tinham. NULL = vale só o limite do plano.
+     */
+    freeProductsFloor: integer('free_products_floor'),
     createdAt: timestamp('created_at', tz).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', tz).notNull().defaultNow(),
     deletedAt: timestamp('deleted_at', tz),

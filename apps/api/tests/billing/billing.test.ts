@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { purchaseTokenAad } from '../../src/platform/crypto/purchase-token.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -314,7 +314,12 @@ describe('estados da assinatura', () => {
     expect(response.json().state).toBe('sem_assinatura');
     expect(response.json().syncAllowed).toBe(true);
     expect(response.json().features['equipe.membros'].enabled).toBe(false);
-    expect(response.json().limits).toEqual({ products: 50, members: 0, images: 100 });
+    // Teto de 30 nas empresas novas (0043)…
+    expect(response.json().limits).toEqual({ products: 30, members: 0, images: 100 });
+    // …e as de antes guardam os 50 que tinham.
+    await context.services.db.execute(sql`UPDATE workspaces SET free_products_floor = 50 WHERE id = ${workspaceId}`);
+    const old = await context.app.inject({ method: 'GET', url: `/v1/workspaces/${workspaceId}/entitlement`, headers: owner.authHeader });
+    expect(old.json().limits.products).toBe(50);
     expect(response.json().usage).toEqual({ products: 0, members: 1, images: 0 });
   });
 

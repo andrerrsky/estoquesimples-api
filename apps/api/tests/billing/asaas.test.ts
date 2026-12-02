@@ -34,7 +34,7 @@ async function criarEmpresa(user: RegisteredUser): Promise<string> {
   return response.json().id;
 }
 
-const checkoutBody = { name: 'Maria da Silva', cpfCnpj: '529.982.247-25', email: 'maria@exemplo.com.br', cycle: 'MONTHLY', billingType: 'PIX' };
+const checkoutBody = { name: 'Maria da Silva', cpfCnpj: '529.982.247-25', email: 'maria@exemplo.com.br', cycle: 'MONTHLY', billingType: 'CREDIT_CARD' };
 
 function checkout(user: RegisteredUser, ws: string, body: Record<string, unknown> = checkoutBody) {
   return context.app.inject({ method: 'POST', url: `/v1/workspaces/${ws}/billing/web/checkout`, headers: user.authHeader, payload: body });
@@ -105,6 +105,19 @@ describe('estado derivado do Asaas (função pura)', () => {
 });
 
 describe('assinatura pela web (Asaas)', () => {
+  it('mensal só no cartão: Pix e boleto mensais são recusados; no anual o Pix segue valendo', async () => {
+    const owner = await registerUser(context);
+    const ws = await criarEmpresa(owner);
+    for (const billingType of ['PIX', 'BOLETO', 'UNDEFINED']) {
+      const refused = await checkout(owner, ws, { ...checkoutBody, billingType });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().error.message).toContain('cartão de crédito');
+    }
+    expect(context.asaas.subscriptions.size).toBe(0);
+    const yearly = await checkout(owner, ws, { ...checkoutBody, cycle: 'YEARLY', billingType: 'PIX' });
+    expect(yearly.statusCode).toBe(200);
+  });
+
   it('contrata, confirma o pagamento por webhook e libera o plano Equipe', async () => {
     const owner = await registerUser(context);
     const ws = await criarEmpresa(owner);

@@ -218,8 +218,7 @@ public class SubscriptionActivity extends BaseActivity {
             }
         });
         webButton.setOnClickListener(v -> WebHandoff.open(this, "/app", this::setBusy));
-        goAccountButton.setOnClickListener(v ->
-                startActivity(new Intent(this, AccountActivity.class)));
+        goAccountButton.setOnClickListener(v -> openAccountAndReturn());
         retryButton.setOnClickListener(v -> retry());
         restoreLegacyProButton.setOnClickListener(v -> restoreLegacyPro());
     }
@@ -301,6 +300,13 @@ public class SubscriptionActivity extends BaseActivity {
         } else if (isPro) {
             heroTitle.setText(R.string.subscription_hero_title_legacy_pro);
             heroSubtitle.setText(R.string.subscription_hero_subtitle_legacy_pro);
+        } else if ("product_limit".equals(origem())) {
+            // Chegou pelo teto: falar do problema que a pessoa acabou de ter.
+            heroTitle.setText(R.string.subscription_hero_title_limit);
+            heroSubtitle.setText(R.string.subscription_hero_subtitle_limit);
+        } else if (origem() != null && origem().startsWith("analysis")) {
+            heroTitle.setText(R.string.subscription_hero_title_analysis);
+            heroSubtitle.setText(R.string.subscription_hero_subtitle_analysis);
         } else {
             heroTitle.setText(R.string.subscription_hero_title);
             heroSubtitle.setText(R.string.subscription_hero_subtitle);
@@ -353,7 +359,13 @@ public class SubscriptionActivity extends BaseActivity {
 
         retryButton.setVisibility(offerLoadFailed && !ativa ? View.VISIBLE : View.GONE);
 
-        webButton.setVisibility(signedInWithWorkspace ? View.VISIBLE : View.GONE);
+        // Só para quem já assina: na tela de compra, um atalho para a web
+        // (onde o preço é outro) seria levar ao pagamento fora da Play.
+        webButton.setVisibility(signedInWithWorkspace && ativa ? View.VISIBLE : View.GONE);
+        View goAccountHint = findViewById(R.id.goAccountHint);
+        if (goAccountHint != null) {
+            goAccountHint.setVisibility(signedInWithWorkspace ? View.GONE : View.VISIBLE);
+        }
 
         if (!signedInWithWorkspace) {
             goAccountButton.setVisibility(View.VISIBLE);
@@ -424,12 +436,21 @@ public class SubscriptionActivity extends BaseActivity {
         // Com o plano pago, falar do que o gratuito oferece só confunde.
         resumo.setVisibility(entitlements.isPaid() ? View.GONE : View.VISIBLE);
         int limite = entitlements.productLimit();
-        String teto = limite == EntitlementManager.SEM_LIMITE || !entitlements.hasSnapshot()
-                ? "até 50 produtos"
-                : "até " + limite + " produtos";
-        resumo.setText("No plano gratuito você já tem: seus dados na nuvem, em todos os seus "
-                + "aparelhos, com " + teto + ". O plano Equipe tira o teto e abre a empresa "
-                + "para outras pessoas.");
+        // Sem retrato do plano ainda, o texto genérico: o teto varia por empresa
+        // (30 nas novas, 50 nas de antes de 02/12/2026) e a API é quem sabe.
+        if (!session.isSignedIn()) {
+            resumo.setText(R.string.subscription_free_summary_signed_out);
+            return;
+        }
+        if (limite == EntitlementManager.SEM_LIMITE || !entitlements.hasSnapshot()) {
+            resumo.setText(R.string.subscription_free_summary);
+            return;
+        }
+        int usados = entitlements.productsUsed();
+        resumo.setText("No plano gratuito você tem seus dados na nuvem, em todos os seus "
+                + "aparelhos, com até " + limite + " produtos"
+                + (usados > 0 ? " (você já usa " + Math.min(usados, limite) + ")" : "")
+                + ". O plano Equipe tira o teto.");
     }
 
     private void updateLegacyFooter() {
@@ -589,9 +610,20 @@ public class SubscriptionActivity extends BaseActivity {
         }
     }
 
+    private String origem() {
+        return getIntent() != null ? getIntent().getStringExtra(EXTRA_ORIGEM) : null;
+    }
+
+    /** Conta (entrar ou criar) a partir daqui volta para esta tela ao terminar. */
+    private void openAccountAndReturn() {
+        Analytics.track(this, "paywall.account_opened", Analytics.props("trigger", origem()));
+        startActivity(new Intent(this, AccountActivity.class)
+                .putExtra(AccountActivity.EXTRA_RETURN_TO_PAYWALL, true));
+    }
+
     private void initiateSubscribe() {
         if (!session.isSignedIn() || session.workspaceId() == null) {
-            startActivity(new Intent(this, AccountActivity.class));
+            openAccountAndReturn();
             return;
         }
         if (!"proprietario".equals(session.role())) {

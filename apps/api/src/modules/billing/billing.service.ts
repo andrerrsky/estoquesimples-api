@@ -428,6 +428,11 @@ export class BillingService {
    * sem o serviço que pagou, e uma tolerância infinita permitiria usar de
    * graça indefinidamente ficando offline.
    */
+  private async freeProductsFloor(workspaceId: string): Promise<number | null> {
+    const [row] = await this.db.select({ floor: workspaces.freeProductsFloor }).from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);
+    return row?.floor ?? null;
+  }
+
   async getEntitlement(workspaceId: string): Promise<EntitlementSnapshot> {
     const rows = await this.db
       .select()
@@ -462,6 +467,15 @@ export class BillingService {
     const features: EntitlementSnapshot['features'] = {};
     for (const feature of featureRows) {
       features[feature.featureKey] = { enabled: feature.enabled, limit: feature.limitValue };
+    }
+    // Empresas de antes do teto de 30 guardam o teto que tinham (0043). Só no
+    // gratuito: no plano pago o limite do plano já é maior ou nenhum.
+    if (planKey === 'gratuito') {
+      const floor = await this.freeProductsFloor(workspaceId);
+      const products = features['produtos.sincronizados'];
+      if (floor !== null && products?.enabled && products.limit !== null && products.limit < floor) {
+        features['produtos.sincronizados'] = { ...products, limit: floor };
+      }
     }
 
     const [usage] = (

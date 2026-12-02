@@ -61,6 +61,7 @@ export const AnalyticsEventName = {
   // Relatórios, importação e exportação
   REPORT_GENERATED: 'report.generated',
   ANALYSIS_VIEWED: 'analysis.viewed',
+  ANALYSIS_PREVIEW_VIEWED: 'analysis.preview_viewed',
   REORDER_VIEWED: 'reorder.viewed',
   REORDER_SHARED: 'reorder.shared',
   IMPORT_COMPLETED: 'import.completed',
@@ -174,6 +175,7 @@ export const ANALYTICS_EVENT_CATALOG: AnalyticsEventDefinition[] = [
   { name: 'low_stock.filter_used', source: 'app', description: 'Filtro "Estoque baixo" acionado.' },
   { name: 'report.generated', source: 'app', description: 'Relatório gerado.', properties: { format: 'pdf | texto' } },
   { name: 'analysis.viewed', source: 'app', description: 'Análise de estoque aberta.' },
+  { name: 'analysis.preview_viewed', source: 'app', description: 'Prévia da Análise Avançada (plano gratuito) com os números do próprio estoque.', properties: { surface: 'web | android', hasNumbers: 'se havia algo a mostrar', stalled: 'produtos parados', runningOut: 'produtos que acabam em 15 dias' } },
   { name: 'reorder.viewed', source: 'app', description: 'Lista de reposição aberta.', properties: { origin: 'menu | relatorios | notificacao', items: 'quantidade', suppliers: 'quantidade' } },
   { name: 'reorder.shared', source: 'app', description: 'Pedido de reposição enviado (WhatsApp ou outro app).', properties: { kind: 'fornecedor | todos' } },
   { name: 'import.completed', source: 'app', description: 'Importação concluída (pelo menos um produto ou movimentação aplicado).', properties: { format: 'csv | json | db', count: 'produtos criados + atualizados', movements: 'movimentações importadas', failed: 'linhas com erro' } },

@@ -631,6 +631,53 @@ export class InventoryService {
     };
   }
 
+  /**
+   * Prévia da Análise Avançada para quem ainda não tem o plano: os números do
+   * próprio estoque que a análise completa explica (quanto dinheiro está
+   * parado e o que vai acabar logo). Mostrar o problema da pessoa, com os
+   * dados dela, vende mais que descrever o recurso — o paywall genérico da
+   * análise levou 58 pessoas em 30 dias e nenhuma assinou (02/12/2026).
+   *
+   * "Parado" = saldo positivo e nenhuma saída em 60 dias, com mais de 60
+   * dias de cadastro (produto recém-criado não é parado). O valor usa o custo
+   * quando informado e, sem ele, o preço de venda — e diz qual usou.
+   */
+  async analysisPreview(tx: Transaction, workspaceId: string) {
+    const [stalled] = (
+      await tx.execute<{ count: number; value: string | null; with_cost: number }>(sql`
+        SELECT count(*)::int AS count,
+               coalesce(sum(p.quantity_cache * coalesce(p.unit_cost, p.unit_value)), 0) AS value,
+               count(*) FILTER (WHERE p.unit_cost IS NOT NULL)::int AS with_cost
+        FROM products p
+        WHERE p.workspace_id = ${workspaceId} AND p.deleted_at IS NULL
+          AND p.quantity_cache > 0
+          AND p.created_at < now() - interval '60 days'
+          AND NOT EXISTS (
+            SELECT 1 FROM stock_movements m
+            WHERE m.workspace_id = p.workspace_id AND m.product_id = p.id
+              AND m.quantity < 0 AND m.occurred_at > now() - interval '60 days'
+          )
+      `)
+    ).rows;
+    const full = await this.analysis(tx, workspaceId);
+    const soon = full.items.filter((item) => item.daysUntilStockOut !== null && item.daysUntilStockOut > 0 && item.daysUntilStockOut <= 15);
+    return {
+      analyzed: full.summary.analyzed,
+      withMovement: full.summary.withMovement,
+      stalled: {
+        count: stalled?.count ?? 0,
+        value: Math.round(num(stalled?.value ?? 0) * 100) / 100,
+        basis: (stalled?.with_cost ?? 0) === (stalled?.count ?? 0) ? 'custo' : (stalled?.with_cost ?? 0) === 0 ? 'venda' : 'misto',
+      },
+      runningOut: {
+        count: soon.length,
+        // Só os três primeiros, para a prévia: o resto é da análise completa.
+        sample: soon.slice(0, 3).map((item) => ({ name: item.name, days: Math.max(1, Math.round(item.daysUntilStockOut ?? 0)) })),
+      },
+      fast: full.summary.fast,
+    };
+  }
+
   // -------------------------------------------------------------------------
   // Escrita
   // -------------------------------------------------------------------------

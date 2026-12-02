@@ -27,7 +27,7 @@ const BENEFITS = [
 ];
 
 const FAQ = [
-  { q: 'É grátis mesmo?', a: 'Sim. Uma pessoa usa grátis, com até 50 produtos na nuvem. O plano Equipe é para quem quer mais gente no mesmo estoque e produtos sem limite.' },
+  { q: 'É grátis mesmo?', a: 'Sim. Uma pessoa usa grátis, com até 30 produtos na nuvem. O plano Equipe tira o limite de produtos e libera a Análise Avançada e conferências sem limite.' },
   { q: 'Preciso instalar alguma coisa?', a: 'Não. Funciona no navegador do celular ou do computador. Se preferir, há também o aplicativo Android, com a mesma conta.' },
   { q: 'Já tenho uma planilha. Perco tudo?', a: 'Não: depois de criar a conta, use "Importar planilha" e traga a lista inteira de uma vez.' },
 ];

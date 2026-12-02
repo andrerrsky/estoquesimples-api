@@ -1,7 +1,19 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-25",
+  "updatedAt": "2026-12-02",
   "releases": [
+    {
+      "version": 43,
+      "date": "2026-12-02",
+      "title": "A análise mostra o seu estoque",
+      "highlights": [
+        "Na tela de Análise, quem ainda não tem o plano Equipe já vê os números do próprio estoque: quanto dinheiro está parado e o que deve acabar nos próximos 15 dias.",
+        "A tela do plano Equipe foi reescrita: mostra primeiro o que muda para quem toca a loja sozinho, com produtos sem limite, Análise Avançada e conferências sem limite."
+      ],
+      "fixes": [
+        "Quem tocava em Assinar sem conta ficava parado na tela de conta depois de entrar. Agora o app volta sozinho para a assinatura."
+      ]
+    },
     {
       "version": 42,
       "date": "2026-11-25",

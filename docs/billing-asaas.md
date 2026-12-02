@@ -177,3 +177,20 @@ API do sandbox.
 | Pagou e continua "Aguardando pagamento" | botão "Já paguei" (reconsulta); logs do webhook no Asaas; job `billing.asaas_reconcile` em Operação › Jobs |
 | Webhook com 401 no Asaas | token do webhook diferente de `ASAAS_WEBHOOK_TOKEN` |
 | Fila do webhook pausada | corrija a causa e reative a fila em Integrações › Webhooks; os eventos acumulados são reenviados e a reconciliação cobre o intervalo |
+
+## Formas de pagamento por ciclo e Pix Automático (02/12/2026)
+
+- **Mensal: só cartão de crédito.** Pix e boleto mensais dependiam de a pessoa
+  lembrar de pagar todo mês. A API recusa `MONTHLY` com outra forma (409) e a
+  página Plano só oferece cartão no mensal, com um lembrete do anual no Pix.
+- **Semestral e anual: Pix, cartão ou boleto.** O Pix é pagamento único.
+- **Pix Automático:** desde 29/10/2026 o Asaas oferece o débito automático do
+  Pix em toda assinatura criada pela API com Pix/boleto/"pergunte ao cliente",
+  sem campo `discount` e sem `pixAutomaticAuthorizationMode: DISABLED`. Não
+  usamos `discount` (o preço promocional é o valor da assinatura), então as
+  nossas assinaturas recebem a oferta: o banco do cliente pergunta, ao pagar,
+  se ele quer autorizar as próximas cobranças. Cuidado: **mudar o valor da
+  assinatura cancela a autorização** — é o que a volta ao preço cheio depois
+  de um cupom faz, e é a razão de o mensal não aceitar Pix. Doc:
+  https://docs.asaas.com/docs/oferta-automática-de-pix-automático-em-assinaturas-via-api
+

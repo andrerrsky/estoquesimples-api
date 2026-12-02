@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bloco de número da prévia da Análise Avançada: tom da marca, bem leve. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#141C679D" />
+    <corners android:radius="@dimen/radius_muted" />
+</shape>

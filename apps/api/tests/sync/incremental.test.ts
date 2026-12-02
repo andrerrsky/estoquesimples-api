@@ -276,7 +276,7 @@ describe('envio incremental', () => {
       expect(direitos.json()).toMatchObject({ syncAllowed: true, planKey: 'gratuito', limits: { products: 2 }, usage: { products: 2 } });
     } finally {
       await context.services.db.execute(
-        sql`UPDATE plan_features SET limit_value = 50 WHERE plan_key = 'gratuito' AND feature_key = 'produtos.sincronizados'`,
+        sql`UPDATE plan_features SET limit_value = 30 WHERE plan_key = 'gratuito' AND feature_key = 'produtos.sincronizados'`,
       );
     }
   });

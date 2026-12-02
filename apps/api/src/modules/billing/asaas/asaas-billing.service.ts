@@ -291,6 +291,14 @@ export class AsaasBillingService {
       // campanha: o valor já foi fixado na fatura que a pessoa tem em mãos.
       if (sameChoice) return this.checkoutResult(live);
     }
+    // Mensal só no cartão (02/12/2026): Pix e boleto mensais dependem de a
+    // pessoa lembrar de pagar todo mês, e o Pix Automático do Asaas se perde
+    // na troca do preço promocional pelo cheio (mudar o valor cancela a
+    // autorização). No semestral e no anual o Pix é pagamento único e segue
+    // valendo. A retomada de uma pendente igual (acima) continua permitida.
+    if (input.cycle === 'MONTHLY' && input.billingType !== 'CREDIT_CARD') {
+      throw conflict(ErrorCode.CONFLICT, 'O plano mensal é cobrado no cartão de crédito, que renova sozinho. Para pagar com Pix ou boleto, escolha o semestral ou o anual.');
+    }
     if (coupon) {
       await this.promotions.assertUsable(coupon, { workspaceId, cpfCnpj: input.cpfCnpj, live });
     }

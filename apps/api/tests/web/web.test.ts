@@ -331,7 +331,7 @@ describe('estoque pela web', () => {
       const imported = await context.app.inject({ method: 'POST', url: `${base(ws)}/products/import`, headers: owner.authHeader, payload: { rows: [{ name: 'D' }, { name: 'E' }] } });
       expect(imported.statusCode).toBe(403);
     } finally {
-      await setLimit(50);
+      await setLimit(30);
     }
 
     const member = await registerUser(context);
@@ -416,6 +416,32 @@ describe('estoque pela web', () => {
     const analysis = await context.app.inject({ method: 'GET', url: `${base(ws)}/reports/analysis`, headers: h });
     expect(analysis.statusCode).toBe(403);
     expect(analysis.json().error.code).toBe('SUBSCRIPTION_REQUIRED');
+  });
+});
+
+describe('prévia da Análise Avançada (plano gratuito)', () => {
+  const base = (workspaceId: string) => `/v1/workspaces/${workspaceId}`;
+
+  it('mostra dinheiro parado só de produto antigo sem saída e o que acaba em 15 dias, sem exigir o plano', async () => {
+    const user = await registerUser(context);
+    const ws = await criarEmpresa(user);
+    const h = user.authHeader;
+    const post = (payload: Record<string, unknown>) => context.app.inject({ method: 'POST', url: `${base(ws)}/products`, headers: h, payload });
+    const parado = (await post({ name: 'Vela', quantity: 10, unitValue: 25, unitCost: 12 })).json();
+    const novo = (await post({ name: 'Recém-chegado', quantity: 8, unitValue: 30 })).json();
+    const giro = (await post({ name: 'Papel kraft', quantity: 60, unitValue: 3.5 })).json();
+    // "Vela" existe há 90 dias; "Recém-chegado" foi criado agora: só a vela é parada.
+    await context.services.db.execute(sql`UPDATE products SET created_at = now() - interval '90 days' WHERE id = ${parado.id}`);
+    // Saída forte no "Papel kraft": acaba em poucos dias.
+    const out = await context.app.inject({ method: 'POST', url: `${base(ws)}/movements`, headers: h, payload: { productId: giro.id, type: 'saida', quantity: 55 } });
+    expect([200, 201]).toContain(out.statusCode);
+
+    const preview = await context.app.inject({ method: 'GET', url: `${base(ws)}/reports/analysis/preview`, headers: h });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json().stalled).toEqual({ count: 1, value: 120, basis: 'custo' });
+    expect(preview.json().runningOut.count).toBe(1);
+    expect(preview.json().runningOut.sample[0].name).toBe('Papel kraft');
+    expect(JSON.stringify(preview.json())).not.toContain(novo.name);
   });
 });
 

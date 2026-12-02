@@ -78,6 +78,14 @@ public class AccountActivity extends BaseActivity {
     private TextView syncStatus;
     /** O aviso da primeira sincronização apareceu nesta visita: some ao sair. */
     private boolean avisoMesclaVisto;
+
+    /**
+     * Aberta pelo paywall ("Criar conta e assinar"): ao terminar de entrar,
+     * volta para a assinatura em vez de deixar a pessoa na tela de conta. Era
+     * onde a intenção de compra se perdia — 189 das 426 aberturas do paywall
+     * em 30 dias foram de quem ainda não tinha conta (02/12/2026).
+     */
+    public static final String EXTRA_RETURN_TO_PAYWALL = "br.com.gameloop.estoquesimples.RETURN_TO_PAYWALL";
     private TextView messageView;
     private ProgressBar progress;
     private TextInputLayout nameLayout;
@@ -786,6 +794,15 @@ public class AccountActivity extends BaseActivity {
                     SyncBootstrap.start(this);
                     render();
                     Toast.makeText(this, mensagemAposEntrar(syncLiberada), Toast.LENGTH_LONG).show();
+                    if (getIntent().getBooleanExtra(EXTRA_RETURN_TO_PAYWALL, false)) {
+                        // Um instante para a pessoa ver que entrou; a assinatura
+                        // reabre por cima (onResume recarrega o plano).
+                        main.postDelayed(() -> {
+                            if (!isFinishing()) {
+                                finish();
+                            }
+                        }, 900);
+                    }
                 });
             } catch (Exception e) {
                 Log.e(TAG, "falha ao escolher a empresa", e);
