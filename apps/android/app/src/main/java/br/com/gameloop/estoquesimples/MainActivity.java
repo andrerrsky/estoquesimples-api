@@ -2070,7 +2070,8 @@ public class MainActivity extends BaseActivity {
      * Mostra opções de edição em massa
      */
     private void showBulkEditOptionsDialog(final java.util.List<String> selectedProducts) {
-        final String[] options = {"Ajustar quantidade (+/-)", "Definir categoria", "Definir fornecedor"};
+        final String[] options = {"Ajustar quantidade (+/-)", "Definir categoria", "Definir fornecedor",
+                "Excluir produtos"};
         
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
         builder.setTitle("Escolha a operação");
@@ -2088,11 +2089,86 @@ public class MainActivity extends BaseActivity {
                     // Definir fornecedor
                     showBulkSetSupplierDialog(selectedProducts);
                     break;
+                case 3:
+                    confirmBulkDelete(selectedProducts);
+                    break;
             }
         });
         builder.show();
     }
     
+    /**
+     * Exclusão em massa: quem quer recomeçar o estoque não precisa excluir um a
+     * um. É a mesma exclusão suave de um produto (o histórico fica, viaja pela
+     * sincronização) e o "Desfazer" devolve todos.
+     */
+    private void confirmBulkDelete(final java.util.List<String> selectedProducts) {
+        int total = selectedProducts.size();
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Excluir " + Texto.plural(total, "produto", "produtos") + "?")
+                .setMessage((total == names.size() ? "Todos os produtos saem" : "Os produtos marcados saem")
+                        + " da lista e dos relatórios atuais. As movimentações já registradas "
+                        + "continuam no histórico, e dá para desfazer logo em seguida.")
+                .setIcon(R.drawable.ic_delete)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Excluir", (d, which) -> performBulkDelete(selectedProducts))
+                .create();
+        dialog.show();
+        android.widget.Button excluir = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        if (excluir != null) {
+            excluir.setTextColor(ContextCompat.getColor(this, R.color.color_error));
+        }
+    }
+
+    private void performBulkDelete(java.util.List<String> selectedProducts) {
+        if (stock == null || !stock.isOpen()) {
+            Toast.makeText(this, "Erro: Banco de dados não disponível", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final java.util.List<String> deleted = new ArrayList<>();
+        synchronized (DB_LOCK) {
+            ProductRepository products = new ProductRepository(stock);
+            for (String name : selectedProducts) {
+                try {
+                    String uuid = products.findUuidByName(name);
+                    if (uuid != null && products.softDelete(uuid)) {
+                        deleted.add(uuid);
+                    }
+                } catch (Exception e) {
+                    Log.e("MainActivity", "Error deleting product in bulk: " + name, e);
+                }
+            }
+        }
+        Analytics.track(this, "bulk_delete.applied", Analytics.props("count", deleted.size()));
+        updateList();
+        LowStockScheduler.checkAndScheduleNotifications(this);
+        com.google.android.material.snackbar.Snackbar undo = Feedback.make(this,
+                Texto.plural(deleted.size(), "produto excluído.", "produtos excluídos."),
+                com.google.android.material.snackbar.Snackbar.LENGTH_LONG);
+        if (undo == null) {
+            return;
+        }
+        undo.setDuration(CustomListView.UNDO_DURATION_MS);
+        if (!deleted.isEmpty()) {
+            undo.setAction("Desfazer", v -> {
+                int restored = 0;
+                synchronized (DB_LOCK) {
+                    ProductRepository repo = new ProductRepository(stock);
+                    for (String uuid : deleted) {
+                        if (repo.restore(uuid)) {
+                            restored++;
+                        }
+                    }
+                }
+                updateList();
+                LowStockScheduler.checkAndScheduleNotifications(MainActivity.this);
+                Feedback.show(MainActivity.this, Texto.plural(restored, "produto voltou", "produtos voltaram")
+                        + " para o estoque.");
+            });
+        }
+        undo.show();
+    }
+
     /**
      * Campo único dos diálogos de edição em massa, no mesmo padrão dos outros
      * diálogos do app (borda, legenda de erro, sem colar nas bordas).
