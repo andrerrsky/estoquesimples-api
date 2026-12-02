@@ -51,6 +51,7 @@ import br.com.gameloop.estoquesimples.sync.SyncBootstrap;
 import br.com.gameloop.estoquesimples.sync.SyncScheduler;
 import br.com.gameloop.estoquesimples.sync.SyncStatus;
 import br.com.gameloop.estoquesimples.sync.TeamClient;
+import br.com.gameloop.estoquesimples.sync.WorkspaceSwitch;
 
 /**
  * Conta e estado da sincronização.
@@ -86,6 +87,8 @@ public class AccountActivity extends BaseActivity {
      * em 30 dias foram de quem ainda não tinha conta (02/12/2026).
      */
     public static final String EXTRA_RETURN_TO_PAYWALL = "br.com.gameloop.estoquesimples.RETURN_TO_PAYWALL";
+    /** Abre a tela já na escolha de outra empresa (atalho do menu da tela inicial). */
+    public static final String EXTRA_SWITCH_WORKSPACE = "br.com.gameloop.estoquesimples.SWITCH_WORKSPACE";
     private TextView messageView;
     private ProgressBar progress;
     private TextInputLayout nameLayout;
@@ -130,6 +133,10 @@ public class AccountActivity extends BaseActivity {
         accounts = new AccountService(this);
 
         bindViews();
+        if (savedInstanceState == null && getIntent().getBooleanExtra(EXTRA_SWITCH_WORKSPACE, false)
+                && session.isSignedIn()) {
+            main.post(this::startSwitch);
+        }
     }
 
     @Override
@@ -213,6 +220,7 @@ public class AccountActivity extends BaseActivity {
         findViewById(R.id.inviteCodeButton).setOnClickListener(v -> promptInviteCode());
         findViewById(R.id.diagnosticsButton).setOnClickListener(v -> showDiagnostics());
         findViewById(R.id.logoutButton).setOnClickListener(v -> confirmLogout());
+        findViewById(R.id.switchWorkspaceButton).setOnClickListener(v -> startSwitch());
         findViewById(R.id.verifyEmailButton).setOnClickListener(v ->
                 EmailVerificationUi.prompt(this, accounts, executor, main, this::render));
     }
@@ -258,6 +266,7 @@ public class AccountActivity extends BaseActivity {
             // Sem empresa escolhida não há plano nem equipe para gerenciar.
             boolean temEmpresa = session.workspaceId() != null;
             findViewById(R.id.planCard).setVisibility(temEmpresa ? View.VISIBLE : View.GONE);
+            findViewById(R.id.switchWorkspaceButton).setVisibility(temEmpresa ? View.VISIBLE : View.GONE);
             findViewById(R.id.verifyEmailButton).setVisibility(
                     session.needsEmailVerification() ? View.VISIBLE : View.GONE);
             if (!session.isEmailVerified()) {
@@ -681,7 +690,7 @@ public class AccountActivity extends BaseActivity {
      */
     private void onSignedIn(List<AccountService.Workspace> workspaces) {
         if (workspaces.isEmpty()) {
-            promptCreateWorkspace();
+            promptCreateWorkspace(false);
             return;
         }
         if (workspaces.size() == 1) {
@@ -702,7 +711,8 @@ public class AccountActivity extends BaseActivity {
                 .show();
     }
 
-    private void promptCreateWorkspace() {
+    /** {@code fromSwitch}: veio de "Trocar de empresa", então dá para desistir. */
+    private void promptCreateWorkspace(boolean fromSwitch) {
         // O setView do AlertDialog cola o conteúdo nas bordas; o título e a
         // mensagem já vêm com recuo. Sem este padding a linha do input atravessa
         // a caixa inteira.
@@ -713,16 +723,21 @@ public class AccountActivity extends BaseActivity {
 
         TextInputLayout campoLayout = FormValidation.addField(caixa, "Nome da empresa", 0);
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setTitle("Criar empresa")
-                .setMessage("Seu estoque será guardado nesta empresa. "
-                        + "Depois você pode convidar outras pessoas para acessá-la.")
+                .setMessage(fromSwitch
+                        ? "Criar outra empresa é grátis. Ela tem estoque e plano próprios."
+                        : "Seu estoque será guardado nesta empresa. "
+                                + "Depois você pode convidar outras pessoas para acessá-la.")
                 .setView(caixa)
-                .setCancelable(false)
+                .setCancelable(fromSwitch)
                 // Listener sobrescrito depois do show(): assim o clique não fecha
                 // o diálogo sozinho quando o nome está vazio.
-                .setPositiveButton("Criar", null)
-                .show();
+                .setPositiveButton("Criar", null);
+        if (fromSwitch) {
+            builder.setNegativeButton("Cancelar", null);
+        }
+        AlertDialog dialog = builder.show();
 
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             if (!FormValidation.required(campoLayout, "Informe o nome da empresa.")) {
@@ -770,7 +785,50 @@ public class AccountActivity extends BaseActivity {
         });
     }
 
+    /**
+     * Passa a trabalhar com {@code workspace}. Se os dados deste aparelho são de
+     * outra empresa, eles são copiados e o banco é esvaziado antes (ver
+     * {@link WorkspaceSwitch}): sem isso, o estoque da anterior subiria para esta.
+     */
     private void selectWorkspace(AccountService.Workspace workspace) {
+        setBusy(true);
+        executor.execute(() -> {
+            boolean limpou = false;
+            try {
+                android.database.sqlite.SQLiteDatabase db = LocalDb.open(this);
+                synchronized (MainActivity.DB_LOCK) {
+                    if (WorkspaceSwitch.needsClear(this, db, workspace.id)) {
+                        SyncScheduler.cancelAll(this);
+                        WorkspaceSwitch.clearLocalData(this, db);
+                        limpou = true;
+                    }
+                }
+                WorkspaceSwitch.rememberOwner(this, workspace.id);
+            } catch (Exception e) {
+                Log.e(TAG, "falha ao preparar o aparelho para outra empresa", e);
+                main.post(() -> {
+                    if (isFinishing()) {
+                        return;
+                    }
+                    setBusy(false);
+                    showMessage("Não foi possível trocar de empresa agora. Nada foi apagado; tente de novo.");
+                });
+                return;
+            }
+            final boolean trocou = limpou;
+            main.post(() -> {
+                if (isFinishing()) {
+                    return;
+                }
+                if (trocou) {
+                    Analytics.track(this, "workspace.switched");
+                }
+                activateWorkspace(workspace);
+            });
+        });
+    }
+
+    private void activateWorkspace(AccountService.Workspace workspace) {
         accounts.selectWorkspace(workspace);
         render();
         setBusy(true);
@@ -1068,9 +1126,108 @@ public class AccountActivity extends BaseActivity {
                 .setMessage("Este aparelho continua sincronizando com "
                         + session.workspaceName() + ". Para usá-lo com "
                         + nova.name + ", saia da conta e entre de novo escolhendo essa empresa.")
-                .setPositiveButton("Entendi", null)
+                .setNegativeButton("Agora não", null)
+                .setPositiveButton("Trocar agora", (d, w) -> startSwitch())
                 .show();
         render();
+    }
+
+    // -------------------------------------------------------------------------
+    // Troca de empresa
+    // -------------------------------------------------------------------------
+
+    /**
+     * Escolher outra empresa sem sair da conta.
+     *
+     * Só é oferecida quando tudo deste aparelho já está na nuvem: a troca
+     * esvazia o banco local e traz o estoque da empresa escolhida.
+     */
+    private void startSwitch() {
+        if (SyncStatus.current().running) {
+            showMessage("Aguarde a sincronização terminar para trocar de empresa.");
+            return;
+        }
+        String bloqueio;
+        synchronized (MainActivity.DB_LOCK) {
+            bloqueio = WorkspaceSwitch.blockReason(LocalDb.open(this));
+        }
+        if (bloqueio != null) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Sincronize antes de trocar")
+                    .setMessage(bloqueio + " Sincronize primeiro para não perder nada; depois é só trocar.")
+                    .setNegativeButton("Voltar", null)
+                    .setPositiveButton("Sincronizar agora", (d, w) -> syncNow())
+                    .show();
+            return;
+        }
+        setBusy(true);
+        executor.execute(() -> {
+            try {
+                List<AccountService.Workspace> todas = accounts.listWorkspaces();
+                main.post(() -> {
+                    if (isFinishing()) {
+                        return;
+                    }
+                    setBusy(false);
+                    chooseWorkspace(todas);
+                });
+            } catch (ApiException e) {
+                main.post(() -> {
+                    if (isFinishing()) {
+                        return;
+                    }
+                    setBusy(false);
+                    if (!ConnectivityPrompt.report(this, e, this::startSwitch)) {
+                        showMessage(friendlyMessage(e));
+                    }
+                });
+            }
+        });
+    }
+
+    private void chooseWorkspace(List<AccountService.Workspace> todas) {
+        String atual = session.workspaceId();
+        List<AccountService.Workspace> outras = new ArrayList<>();
+        List<String> nomes = new ArrayList<>();
+        for (AccountService.Workspace workspace : todas) {
+            if (workspace.id != null && !workspace.id.equals(atual)) {
+                outras.add(workspace);
+                nomes.add(workspace.name + " (" + TeamClient.papelLegivel(workspace.role) + ")");
+            }
+        }
+        nomes.add("+ Criar outra empresa");
+        new AlertDialog.Builder(this)
+                .setTitle("Trocar de empresa")
+                .setItems(nomes.toArray(new String[0]), (dialog, which) -> {
+                    if (which == outras.size()) {
+                        confirmSwitch(null);
+                    } else {
+                        confirmSwitch(outras.get(which));
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    /** {@code destino} nulo: criar uma empresa nova e passar a usá-la. */
+    private void confirmSwitch(AccountService.Workspace destino) {
+        String atual = session.workspaceName() != null ? session.workspaceName() : "a empresa atual";
+        String nova = destino != null ? destino.name : "a nova empresa";
+        new AlertDialog.Builder(this)
+                .setTitle(destino != null ? "Usar " + destino.name + "?" : "Criar outra empresa?")
+                .setMessage("Este aparelho passa a mostrar o estoque de " + nova + ". O estoque de "
+                        + atual + " continua guardado na nuvem e volta quando você trocar de novo. "
+                        + (destino == null ? "A empresa nova começa vazia, no plano gratuito. " : "")
+                        + "Uma cópia de segurança fica neste aparelho.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton(destino != null ? "Trocar" : "Continuar", (d, w) -> {
+                    if (destino != null) {
+                        selectWorkspace(destino);
+                    } else {
+                        promptCreateWorkspace(true);
+                    }
+                })
+                .show();
     }
 
     private void syncNow() {
@@ -1389,6 +1546,10 @@ public class AccountActivity extends BaseActivity {
      */
     private void discardLocalSession() {
         android.database.sqlite.SQLiteDatabase db = LocalDb.open(this);
+        // Sair limpa o sync_meta; a empresa dona destes dados precisa ficar
+        // guardada, senão entrar em outra mandaria este estoque para ela.
+        String dono = new SyncMeta(db).get(SyncMeta.WORKSPACE_ID);
+        WorkspaceSwitch.rememberOwner(this, dono != null ? dono : session.workspaceId());
         db.beginTransaction();
         try {
             new OutboxRepository(db).clear();

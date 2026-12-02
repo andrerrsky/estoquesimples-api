@@ -10,6 +10,11 @@
         app:actionLayout="@layout/action_sync_indicator"
         app:showAsAction="always" />
     <item
+        android:id="@+id/menu_switch_workspace"
+        android:title="Trocar de empresa"
+        android:visible="false"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/menu_bulk_edit"
         android:title="@string/bulk_edit_title"
         app:showAsAction="never" />
