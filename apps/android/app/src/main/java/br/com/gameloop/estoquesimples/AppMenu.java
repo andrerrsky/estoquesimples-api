@@ -24,6 +24,16 @@ public final class AppMenu {
             validades.setVisible(
                     br.com.gameloop.estoquesimples.sync.CompanyOptions.batchesEnabled(activity));
         }
+        MenuItem trocar = menu.findItem(R.id.menu_switch_workspace);
+        if (trocar != null) {
+            br.com.gameloop.estoquesimples.sync.SessionManager session =
+                    br.com.gameloop.estoquesimples.sync.SessionManager.get(activity);
+            boolean temEmpresa = session.isSignedIn() && session.workspaceId() != null;
+            trocar.setVisible(temEmpresa);
+            if (temEmpresa && session.workspaceName() != null) {
+                trocar.setTitle("Trocar de empresa (" + session.workspaceName() + ")");
+            }
+        }
     }
 
     public static boolean handle(Activity activity, MenuItem item) {
@@ -42,6 +52,10 @@ public final class AppMenu {
             return true;
         } else if (id == R.id.menu_account) {
             activity.startActivity(new Intent(activity, AccountActivity.class));
+            return true;
+        } else if (id == R.id.menu_switch_workspace) {
+            activity.startActivity(new Intent(activity, AccountActivity.class)
+                    .putExtra(AccountActivity.EXTRA_SWITCH_WORKSPACE, true));
             return true;
         } else if (id == R.id.menu_subscription) {
             SubscriptionActivity.open(activity, "menu");

@@ -3,6 +3,17 @@
   "updatedAt": "2026-12-02",
   "releases": [
     {
+      "version": 45,
+      "date": "2026-12-02",
+      "title": "Trocar de empresa sem sair da conta",
+      "highlights": [
+        "Quem tem mais de uma empresa troca pelo menu da tela inicial ou em Conta e nuvem. O nome da empresa atual aparece no topo, e criar outra empresa é grátis."
+      ],
+      "fixes": [
+        "Sair da conta e entrar em outra empresa podia levar os produtos da primeira para a segunda. Agora cada empresa fica só com o próprio estoque."
+      ]
+    },
+    {
       "version": 44,
       "date": "2026-12-02",
       "title": "Excluir vários produtos de uma vez",

@@ -674,6 +674,12 @@ public class MainActivity extends BaseActivity {
         super.onResume();
         // Logotipo da empresa (se a marca estiver ativa e o arquivo já tiver sido baixado).
         br.com.gameloop.estoquesimples.branding.BrandApplier.applyLogo(this);
+        // Nome da empresa embaixo do título: quem tem mais de uma vê em qual está.
+        if (getSupportActionBar() != null) {
+            br.com.gameloop.estoquesimples.sync.SessionManager sessao =
+                    br.com.gameloop.estoquesimples.sync.SessionManager.get(this);
+            getSupportActionBar().setSubtitle(sessao.isSignedIn() ? sessao.workspaceName() : null);
+        }
         refreshEntitlementSoon();
         if (bottomNavigationView != null) {
             bottomNavigationView.setSelectedItemId(R.id.navigation_home);
@@ -1918,6 +1924,10 @@ public class MainActivity extends BaseActivity {
         
         if (itemId == R.id.menu_bulk_edit) {
             showBulkEditDialog();
+            return true;
+        } else if (itemId == R.id.menu_switch_workspace) {
+            startActivity(new Intent(this, AccountActivity.class)
+                    .putExtra(AccountActivity.EXTRA_SWITCH_WORKSPACE, true));
             return true;
         } else if (itemId == R.id.menu_analytics) {
             showAnalyticsActivity();

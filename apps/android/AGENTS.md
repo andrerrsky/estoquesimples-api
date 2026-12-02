@@ -69,13 +69,33 @@ administrativo e a aplicação web usam estes mesmos tokens, copiados em
 ## Regras que não se quebram
 
 1. Nunca apagar dado local por causa de resposta da API; desligar a sync só
-   pausa o envio.
+   pausa o envio. A única exceção é a troca de empresa, por escolha de quem
+   usa (ver "Troca de empresa" abaixo).
 2. Movimentação é imutável; erro se corrige com `cancelamento` compensatório.
 3. Direito de sincronizar (e o teto de produtos) vem de `GET /entitlement` e
    vale offline até `offlineValidUntil`; o app não decide sozinho.
 4. Códigos de erro da API são contrato (`error.code`); nunca decidir pelo
    texto da mensagem. `426` = atualizar o app; `SYNC_RESYNC_REQUIRED` =
    recarregar do servidor.
+
+## Troca de empresa (v45)
+
+O aparelho guarda um banco só, de uma empresa. `sync/WorkspaceSwitch` guarda a
+empresa dona desses dados em preferências próprias (`empresa_do_aparelho`),
+que sair da conta não apaga, ao contrário do `sync_meta`. Antes, sair e entrar
+em outra empresa mandava o estoque da primeira para a segunda, pela carga
+inicial ou pelo `LocalMerge`.
+
+- Ao escolher uma empresa (`AccountActivity.selectWorkspace`), se os dados
+  daqui são de outra, o banco é copiado (`LocalBackup`, motivo
+  `troca-de-empresa`) e esvaziado. A empresa nova chega da nuvem, e a anterior
+  fica intacta lá. Sem cópia, nada é apagado.
+- Aparelho sem dono conhecido (nunca sincronizou) continua levando o que tem
+  para a primeira empresa, como antes.
+- "Trocar de empresa" fica em Conta e nuvem e no menu da tela inicial, que
+  mostra a empresa atual como subtítulo. A troca é bloqueada enquanto houver
+  operação na fila (pendente ou recusada) ou carga inicial incompleta, e
+  oferece "Sincronizar agora".
 
 ## Documentos legais e assinatura do app
 
