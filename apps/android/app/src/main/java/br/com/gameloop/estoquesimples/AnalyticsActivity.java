@@ -86,6 +86,201 @@ public class AnalyticsActivity extends BaseActivity {
 
         findViewById(R.id.btnGoProFromAnalytics).setOnClickListener(v ->
                 SubscriptionActivity.open(this, "analysis"));
+        findViewById(R.id.btnPreviewUnlock).setOnClickListener(v ->
+                SubscriptionActivity.open(this, "analysis_preview"));
+        showPreview();
+    }
+
+    /** Números da prévia, calculados no aparelho (funciona sem internet). */
+    static final class Preview {
+        int stalledCount;
+        double stalledValue;
+        int runningOutCount;
+        final List<String[]> sample = new ArrayList<>();
+        /** Dinheiro parado só impressiona a partir de um valor: abaixo dele, o bloco some. */
+        boolean showStalled() {
+            return stalledCount >= 2 && stalledValue >= 100;
+        }
+        boolean hasNumbers() {
+            return showStalled() || runningOutCount > 0;
+        }
+    }
+
+    /**
+     * Quem ainda não tem a Análise vê primeiro os números do próprio estoque:
+     * quanto está parado e o que vai acabar logo, com só o primeiro item
+     * legível. Mostrar o problema da pessoa vende mais que descrever o
+     * recurso (a tela genérica levou 58 pessoas ao paywall em 30 dias e
+     * nenhuma assinou, 02/12/2026). Qualquer falha esconde a prévia e deixa
+     * a explicação de sempre.
+     */
+    private void showPreview() {
+        View card = findViewById(R.id.analyticsPreview);
+        new Thread(() -> {
+            Preview preview = null;
+            try {
+                if (ensureDatabaseAvailable()) {
+                    productAnalyticsMap = new HashMap<>();
+                    collectProductData();
+                    collectHistoryData();
+                    calculateAnalytics();
+                    preview = buildPreview(productAnalyticsMap.values(), System.currentTimeMillis());
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "prévia da análise indisponível", e);
+            }
+            final Preview result = preview;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                boolean show = result != null && result.hasNumbers();
+                Analytics.track(this, "analysis.preview_viewed", Analytics.props(
+                        "surface", "android",
+                        "hasNumbers", show,
+                        "stalled", result != null ? result.stalledCount : 0,
+                        "runningOut", result != null ? result.runningOutCount : 0));
+                if (!show) {
+                    card.setVisibility(View.GONE);
+                    return;
+                }
+                renderPreview(result);
+                card.setVisibility(View.VISIBLE);
+            });
+        }, "analise-previa").start();
+    }
+
+    private static final long DAY_MS = 24L * 60 * 60 * 1000;
+
+    /**
+     * Parado: saldo positivo, nenhuma saída nos últimos 60 dias e o produto
+     * com movimentação há mais de 60 (sem isso, estoque recém-cadastrado
+     * pareceria parado). O valor é o cadastrado no produto, que pode ser
+     * custo ou venda: o app não sabe qual, e o rótulo diz isso. Acaba logo: no ritmo dos últimos 90 dias, zera em até 15 dias.
+     */
+    private static Preview buildPreview(Iterable<ProductAnalytics> products, long now) {
+        Preview preview = new Preview();
+        long oldest = now;
+        for (ProductAnalytics product : products) {
+            for (StockMovement movement : product.movements) {
+                oldest = Math.min(oldest, movement.timestamp);
+            }
+        }
+        boolean longEnough = now - oldest > 30 * DAY_MS;
+        List<ProductAnalytics> soon = new ArrayList<>();
+        for (ProductAnalytics product : products) {
+            if (product.currentStock <= 0) {
+                continue;
+            }
+            boolean recentOutflow = false;
+            for (StockMovement movement : product.movements) {
+                if (movement.timestamp > now - 60 * DAY_MS
+                        && MovementRepository.signedQuantity(movement.type, movement.quantity) < 0) {
+                    recentOutflow = true;
+                    break;
+                }
+            }
+            // Por produto: só é "parado há 60 dias" o que existe há mais de 60
+            // dias. Produto recém-cadastrado numa conta antiga não entra.
+            long first = now;
+            for (StockMovement movement : product.movements) {
+                first = Math.min(first, movement.timestamp);
+            }
+            boolean oldEnough = now - first > 60 * DAY_MS;
+            if (longEnough && oldEnough && !recentOutflow) {
+                preview.stalledCount++;
+                preview.stalledValue += product.currentStock * Math.max(0, product.unitValue);
+            }
+            if (product.avgDailyConsumption > 0 && product.daysUntilStockOut > 0
+                    && product.daysUntilStockOut <= 15) {
+                soon.add(product);
+            }
+        }
+        soon.sort((a, b) -> Double.compare(a.daysUntilStockOut, b.daysUntilStockOut));
+        preview.runningOutCount = soon.size();
+        for (int i = 0; i < Math.min(3, soon.size()); i++) {
+            ProductAnalytics product = soon.get(i);
+            long dias = Math.max(1, Math.round(product.daysUntilStockOut));
+            preview.sample.add(new String[]{product.productName,
+                    "acaba em ~" + dias + (dias == 1 ? " dia" : " dias")});
+        }
+        return preview;
+    }
+
+    private void renderPreview(Preview preview) {
+        View stalledTile = findViewById(R.id.previewStalledTile);
+        if (preview.showStalled()) {
+            ((TextView) findViewById(R.id.previewStalledValue))
+                    .setText(CurrencyHelper.formatCurrency(this, preview.stalledValue));
+            ((TextView) findViewById(R.id.previewStalledLabel)).setText(
+                    "parados em " + preview.stalledCount
+                            + (preview.stalledCount == 1 ? " produto" : " produtos")
+                            + " sem saída há 60 dias (pelo valor cadastrado)");
+            stalledTile.setVisibility(View.VISIBLE);
+        } else {
+            stalledTile.setVisibility(View.GONE);
+        }
+        View soonTile = findViewById(R.id.previewRunningOutTile);
+        if (preview.runningOutCount > 0) {
+            ((TextView) findViewById(R.id.previewRunningOutValue))
+                    .setText(String.valueOf(preview.runningOutCount));
+            ((TextView) findViewById(R.id.previewRunningOutLabel)).setText(
+                    (preview.runningOutCount == 1 ? "produto deve acabar" : "produtos devem acabar")
+                            + " nos próximos 15 dias");
+            soonTile.setVisibility(View.VISIBLE);
+        } else {
+            soonTile.setVisibility(View.GONE);
+        }
+        LinearLayout list = findViewById(R.id.previewList);
+        list.removeAllViews();
+        float density = getResources().getDisplayMetrics().density;
+        for (int i = 0; i < preview.sample.size(); i++) {
+            String[] item = preview.sample.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setBackgroundResource(R.drawable.bg_surface_muted);
+            int pad = (int) (12 * density);
+            row.setPadding(pad, pad, pad, pad);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rowParams.topMargin = i == 0 ? 0 : (int) (6 * density);
+            TextView name = new TextView(this);
+            name.setText(item[0]);
+            name.setSingleLine(true);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            name.setTextAppearance(R.style.TextAppearance_Estoque_Body);
+            name.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            TextView days = new TextView(this);
+            days.setText(item[1]);
+            days.setTextColor(ContextCompat.getColor(this, R.color.color_warning));
+            days.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            days.setTypeface(days.getTypeface(), android.graphics.Typeface.BOLD);
+            days.setPadding((int) (10 * density), 0, 0, 0);
+            row.addView(name);
+            row.addView(days);
+            if (i > 0) {
+                // Só o primeiro fica legível: o resto é da análise completa.
+                obscure(name);
+                row.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            }
+            list.addView(row, rowParams);
+        }
+    }
+
+    /** Esmaece o nome: desfoque no Android 12+, máscara de pontos antes disso. */
+    private static void obscure(TextView view) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            view.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(14f, 14f,
+                    android.graphics.Shader.TileMode.CLAMP));
+        } else {
+            CharSequence text = view.getText();
+            StringBuilder masked = new StringBuilder();
+            for (int i = 0; i < text.length(); i++) {
+                masked.append(Character.isWhitespace(text.charAt(i)) ? ' ' : '•');
+            }
+            view.setText(masked);
+            view.setAlpha(0.55f);
+        }
     }
     
     /**

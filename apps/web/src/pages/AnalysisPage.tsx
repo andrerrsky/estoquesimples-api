@@ -7,7 +7,7 @@ import type { Analysis, AnalysisItem } from '../api/types';
 import { Icon, type IconName } from '../components/Icon';
 import { Badge, Card, Chips, Empty, PageHeader, Pagination, QueryState, Tile } from '../components/ui';
 import { track } from '../lib/analytics';
-import { fmtDate, fmtInteger, fmtQuantity, fmtStock, plural } from '../lib/format';
+import { fmtDate, fmtInteger, fmtMoney, fmtQuantity, fmtStock, plural } from '../lib/format';
 import { inventoryKeys } from '../lib/inventory';
 import type { Tone } from '../lib/labels';
 import { useCurrentWorkspace } from '../workspace/WorkspaceProvider';
@@ -50,11 +50,86 @@ function daysLeft(item: AnalysisItem): string {
   return plural(Math.round(item.daysUntilStockOut), 'dia', 'dias');
 }
 
-/** Explicação do plano no lugar dos dados, para quem ainda não tem a Análise. */
+/** Números do próprio estoque que a análise completa explica (API `reports/analysis/preview`). */
+interface AnalysisPreview {
+  analyzed: number;
+  withMovement: number;
+  stalled: { count: number; value: number; basis: 'custo' | 'venda' | 'misto' };
+  runningOut: { count: number; sample: Array<{ name: string; days: number }> };
+  fast: number;
+}
+
+/**
+ * Quem ainda não tem a Análise vê, primeiro, os números do próprio estoque:
+ * quanto dinheiro está parado e o que vai acabar logo, com o resto do
+ * detalhe esmaecido. Mostrar o problema dela vende mais que descrever o
+ * recurso (o texto genérico levou 58 pessoas ao plano em 30 dias e nenhuma
+ * assinou). Sem dados suficientes, ou se a prévia falhar, fica a explicação.
+ */
 function Upsell() {
+  const { workspaceId, base } = useCurrentWorkspace();
+  const preview = useQuery({
+    queryKey: [...inventoryKeys.reports(workspaceId), 'analysis-preview'],
+    queryFn: () => api.get<AnalysisPreview>(`${base}/reports/analysis/preview`),
+    staleTime: 5 * 60_000,
+    retry: 1,
+  });
+  const data = preview.data;
+  // Dinheiro parado só impressiona a partir de um valor; abaixo dele o bloco some (como no app).
+  const showStalled = data !== undefined && data.stalled.count >= 2 && data.stalled.value >= 100;
+  const hasNumbers = data !== undefined && (showStalled || data.runningOut.count > 0);
+
+  const tracked = useRef(false);
+  useEffect(() => {
+    if (preview.isFetched && !tracked.current) {
+      tracked.current = true;
+      track('analysis.preview_viewed', { surface: 'web', hasNumbers, stalled: data?.stalled.count ?? 0, runningOut: data?.runningOut.count ?? 0 });
+    }
+  }, [preview.isFetched, hasNumbers, data]);
+
   return (
     <div className="page page--narrow">
       <PageHeader title="Análise Avançada" />
+      {hasNumbers && data && (
+        <Card>
+          <div className="teaser" aria-label="Prévia da análise do seu estoque">
+            <p className="teaser__kicker">O que a análise já achou no seu estoque</p>
+            <div className="teaser__tiles">
+              {showStalled && (
+                <div className="teaser__tile">
+                  <span className="teaser__value">{fmtMoney(data.stalled.value)}</span>
+                  <span className="teaser__label">
+                    parados em {plural(data.stalled.count, 'produto', 'produtos')} sem saída há 60 dias
+                    {data.stalled.basis === 'venda' ? ' (pelo preço de venda)' : data.stalled.basis === 'misto' ? ' (custo ou preço de venda)' : ' (pelo custo)'}
+                  </span>
+                </div>
+              )}
+              {data.runningOut.count > 0 && (
+                <div className="teaser__tile">
+                  <span className="teaser__value">{fmtInteger(data.runningOut.count)}</span>
+                  <span className="teaser__label">{data.runningOut.count === 1 ? 'produto deve acabar' : 'produtos devem acabar'} nos próximos 15 dias</span>
+                </div>
+              )}
+            </div>
+            {data.runningOut.sample.length > 0 && (
+              <ul className="teaser__list">
+                {data.runningOut.sample.map((item, index) => (
+                  <li key={`${item.name}-${index}`} className={index === 0 ? undefined : 'teaser__blur'} aria-hidden={index === 0 ? undefined : true}>
+                    <span className="truncate">{item.name}</span>
+                    <span className="teaser__days">acaba em ~{plural(item.days, 'dia', 'dias')}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="row row--wrap">
+              <Link to="/app/plano?origem=analise_previa" className="btn btn--primary">
+                Ver a análise completa
+              </Link>
+              <span className="caption">Lista completa, data em que cada produto acaba e o que comprar primeiro. No plano Equipe.</span>
+            </div>
+          </div>
+        </Card>
+      )}
       <Card>
         <div className="pitch">
           <div className="pitch__head">
@@ -63,9 +138,9 @@ function Upsell() {
             </div>
             <div>
               <Badge tone="brand">Plano Equipe</Badge>
-              <h2 className="pitch__title" style={{ marginTop: 6 }}>Saiba o que comprar antes de faltar</h2>
+              <h2 className="pitch__title" style={{ marginTop: 6 }}>Saiba o que comprar antes de faltar, e o que está parado</h2>
               <p className="muted" style={{ marginTop: 6 }}>
-                A Análise Avançada olha as entradas e saídas dos últimos meses e mostra o ritmo de cada produto. Ela faz parte do plano Equipe.
+                A Análise Avançada olha as entradas e saídas dos últimos meses e mostra o ritmo de cada produto: o que vende, o que encalhou e quando cada um vai acabar.
               </p>
             </div>
           </div>
@@ -84,12 +159,14 @@ function Upsell() {
             ))}
           </div>
 
-          <div className="row row--wrap">
-            <Link to="/app/plano?origem=analise" className="btn btn--primary">
-              Conhecer o plano Equipe
-            </Link>
-            <span className="caption">O plano também libera a equipe e produtos sem limite.</span>
-          </div>
+          {!hasNumbers && (
+            <div className="row row--wrap">
+              <Link to="/app/plano?origem=analise" className="btn btn--primary">
+                Conhecer o plano Equipe
+              </Link>
+              <span className="caption">O plano também tira o limite de produtos e libera conferências sem limite.</span>
+            </div>
+          )}
         </div>
       </Card>
     </div>

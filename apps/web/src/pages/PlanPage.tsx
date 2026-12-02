@@ -27,6 +27,11 @@ type Offer = WorkspacePromo & PromoPrices;
 /** Ciclos aceitos com cupom (docs/black-friday-2026.md). */
 const COUPON_CYCLES: ReadonlySet<Cycle> = new Set(['MONTHLY', 'YEARLY']);
 /** Pix na página: reconsulta a cada 5 s por até 15 min. */
+/** Formas aceitas em cada ciclo (a API confere a mesma regra). */
+function methodsFor(cycle: Cycle): typeof METHODS {
+  return cycle === 'MONTHLY' ? METHODS.filter((item) => item.key === 'CREDIT_CARD') : METHODS;
+}
+
 const PIX_POLL_MS = 5_000;
 /** A cada quantas conferências automáticas pedir reconsulta ao Asaas (~30 s). */
 const PIX_REFRESH_EVERY = 6;
@@ -36,8 +41,14 @@ const CYCLE_LABEL: Record<string, string> = { MONTHLY: 'Mensal', SEMIANNUALLY: '
 const CYCLE_UNIT: Record<string, string> = { MONTHLY: 'por mês', SEMIANNUALLY: 'a cada 6 meses', YEARLY: 'por ano' };
 const PROVIDER_LABEL: Record<string, string> = { asaas: 'Pela web', google_play: 'Google Play' };
 
+/**
+ * Formas de pagamento por ciclo (02/12/2026). O mensal é só no cartão: Pix e
+ * boleto mensais dependem de a pessoa lembrar de pagar todo mês, e a API
+ * recusa a combinação. No semestral e no anual o Pix é pagamento único e o
+ * banco já oferece o Pix Automático para a renovação.
+ */
 const METHODS: Array<{ key: BillingMethod; label: string; hint: string }> = [
-  { key: 'PIX', label: 'Pix', hint: 'Liberado na hora. A cada renovação chega uma nova cobrança Pix por e-mail.' },
+  { key: 'PIX', label: 'Pix', hint: 'Liberado na hora, pagamento único. Ao pagar, seu banco pode oferecer o Pix Automático para a renovação.' },
   { key: 'CREDIT_CARD', label: 'Cartão de crédito', hint: 'Renova sozinho. Digitado na página segura do Asaas.' },
   { key: 'BOLETO', label: 'Boleto', hint: 'A confirmação pode levar até 3 dias úteis.' },
 ];
@@ -65,6 +76,29 @@ function trackPurchaseOnce(sub: { id: string; billingCycle: string | null; price
     // sem armazenamento: registra assim mesmo; o transaction_id evita o dobro no GA
   }
   track('purchase.completed', { cycle: sub.billingCycle ?? 'MONTHLY', value: (sub.priceCents ?? 0) / 100, currency: 'BRL', transaction_id: sub.id, origin: originOf() });
+}
+
+/**
+ * Título da página conforme o que trouxe a pessoa (como no app): quem chegou
+ * pelo teto ou pela análise lê sobre o problema que acabou de ter.
+ */
+function headlineFor(origin: string): { title: string; subtitle: string } {
+  if (origin.startsWith('analise')) {
+    return {
+      title: 'Veja onde está o dinheiro do seu estoque',
+      subtitle: 'A Análise Avançada mostra o que está parado, o que vende mais e quando cada produto vai acabar, com os seus números. Vem no plano Equipe, com produtos sem limite e conferências sem limite.',
+    };
+  }
+  if (origin.startsWith('limite')) {
+    return {
+      title: 'Você chegou ao limite do plano gratuito',
+      subtitle: 'Nada foi apagado. Se você usa o app, a sincronização com a nuvem fica pausada até assinar. Com o plano Equipe ela volta na hora, sem limite de produtos, com a Análise Avançada e conferências sem limite.',
+    };
+  }
+  return {
+    title: 'Cadastre o estoque inteiro e veja onde está o seu dinheiro',
+    subtitle: 'O Equipe tira o limite de produtos, liga a Análise Avançada e libera conferências sem limite. Vale para quem toca a loja sozinho e para quem tem ajuda.',
+  };
 }
 
 function originOf(): string {
@@ -320,10 +354,10 @@ export function PlanPage() {
   return (
     <div className="page">
       <PageHeader
-        title={entitlement?.active ? 'Plano' : 'Coloque sua equipe no mesmo estoque'}
+        title={entitlement?.active ? 'Plano' : headlineFor(originOf()).title}
         subtitle={entitlement?.active
           ? `Assinatura de ${workspace.name}. O plano é da empresa: vale para todas as pessoas da equipe.`
-          : `Plano de ${workspace.name}. Com o Equipe, funcionários e sócios lançam do próprio celular, sem limite de produtos. Uma assinatura vale para a empresa toda.`}
+          : `Plano de ${workspace.name}. ${headlineFor(originOf()).subtitle}`}
       />
 
       {!canManage && (
@@ -905,7 +939,8 @@ function PlanComparison({
   const options = cycleOptions(pricing);
   const monthlyOption = options.find((option) => option.cycle === 'MONTHLY') ?? null;
   const discounted = options.filter((option) => option.months > 1);
-  const headline = monthlyOption ?? options[0] ?? null;
+  // O destaque é o menor valor por mês (o anual): é como o lojista compara preço.
+  const headline = options.reduce<typeof options[number] | null>((best, option) => (best === null || option.perMonthCents < best.perMonthCents ? option : best), null) ?? monthlyOption;
   const saving = maxSavingPct(pricing);
 
   return (
@@ -923,9 +958,10 @@ function PlanComparison({
             {freeProductLimit === undefined ? 'Quantidade limitada de produtos na nuvem' : freeProductLimit === null ? 'Produtos sem limite' : `Até ${fmtInteger(freeProductLimit)} produtos na nuvem`}
           </li>
           <li><Icon name="check" /> Aplicativo Android e navegador com os mesmos dados</li>
-          <li className="off"><Icon name="minus" /> Sem equipe: não dá para convidar outras pessoas</li>
-          {!freeAnalysis && <li className="off"><Icon name="minus" /> Sem análise avançada</li>}
+          {!freeAnalysis && <li className="off"><Icon name="minus" /> Sem Análise Avançada</li>}
+          <li className="off"><Icon name="minus" /> Conferências de estoque limitadas por mês</li>
           <li className="off"><Icon name="minus" /> Sem identidade visual personalizada</li>
+          <li className="off"><Icon name="minus" /> Só você acessa: sem outras pessoas na empresa</li>
         </ul>
       </section>
 
@@ -939,7 +975,14 @@ function PlanComparison({
             <div className="plan-card__price">
               {fmtCents(headline.perMonthCents)} <small>por mês{headline.months > 1 ? ` no ${headline.label.toLowerCase()}` : ''}</small>
             </div>
-            {discounted.length > 0 && headline.months === 1 && (
+            {headline.months > 1 && (
+              <div className="caption" style={{ marginTop: 2 }}>
+                {fmtCents(headline.totalCents)} à vista
+                {monthlyOption ? ` · ou ${fmtCents(monthlyOption.perMonthCents)} no mensal` : ''}
+                {saving > 0 ? ` · economize até ${saving}%` : ''}
+              </div>
+            )}
+            {headline.months === 1 && discounted.length > 0 && (
               <div className="caption" style={{ marginTop: 2 }}>
                 {discounted.map((option) => `${option.label}: ${fmtCents(option.perMonthCents)}/mês`).join(' · ')}
                 {saving > 0 ? ` · economize até ${saving}%` : ''}
@@ -948,17 +991,17 @@ function PlanComparison({
           </div>
         )}
         <ul className="check-list">
-          <li><Icon name="check" /> {paidProductLimit !== null ? `Até ${fmtInteger(paidProductLimit)} produtos na nuvem` : 'Produtos sem limite'}</li>
-          <li><Icon name="check" /> Equipe com papéis: administrador, gerente, operador e somente consulta</li>
-          <li><Icon name="check" /> Todas as pessoas no mesmo estoque, no celular e no computador</li>
-          <li><Icon name="check" /> Análise avançada: giro, previsão de falta e o que repor primeiro</li>
+          <li><Icon name="check" /> {paidProductLimit !== null ? `Até ${fmtInteger(paidProductLimit)} produtos na nuvem` : 'Produtos sem limite na nuvem'}</li>
+          <li><Icon name="check" /> Análise Avançada: o que vende, o que está parado e quanto dinheiro está na prateleira</li>
+          <li><Icon name="check" /> Conferências de estoque ilimitadas, com histórico</li>
           <li><Icon name="check" /> Identidade visual da sua empresa: cores, logotipo e página de entrada própria</li>
           <li><Icon name="check" /> Mais espaço para fotos dos produtos</li>
+          <li><Icon name="check" /> Se alguém for te ajudar: equipe com papéis, sem custo por pessoa</li>
         </ul>
         <div className="plan-card__foot">
           {action}
           {options.length > 0 && current !== 'paid' && (
-            <p className="caption">Pix aqui mesmo; boleto ou cartão na página segura do Asaas. Sem fidelidade: cancele por aqui e use até o fim do período pago. Nada é apagado.</p>
+            <p className="caption">Mensal no cartão, que renova sozinho. Semestral e anual também no Pix (aqui mesmo) ou boleto. Sem fidelidade: cancele por aqui e use até o fim do período pago. Nada é apagado.</p>
           )}
         </div>
       </section>
@@ -1113,6 +1156,19 @@ function CheckoutDialog({
   const [couponError, setCouponError] = useState<string | null>(null);
   const [couponBusy, setCouponBusy] = useState(false);
 
+  const yearlyOption = options.find((option) => option.cycle === 'YEARLY') ?? null;
+  const monthlyFull = options.find((option) => option.cycle === 'MONTHLY')?.totalCents ?? null;
+  // Um ano de mensalidades, para a comparação com o anual (com cupom, o 1º mês promocional).
+  const monthlyYearCents = monthlyFull === null ? null : monthlyFull * 11 + (promoPriceFirst() ?? monthlyFull);
+  function promoPriceFirst(): number | null {
+    return coupon && COUPON_CYCLES.has('MONTHLY') ? coupon.prices.monthly.firstCents : null;
+  }
+
+  // Trocar de ciclo leva a forma de pagamento para uma aceita nele.
+  useEffect(() => {
+    if (!methodsFor(cycle).some((item) => item.key === method)) setMethod(methodsFor(cycle)[0]!.key);
+  }, [cycle, method]);
+
   const couponFits = coupon !== null && COUPON_CYCLES.has(cycle);
   const promoPrice = (target: Cycle): number | null =>
     coupon && COUPON_CYCLES.has(target) ? (target === 'YEARLY' ? coupon.prices.yearly.promoCents : coupon.prices.monthly.firstCents) : null;
@@ -1138,7 +1194,7 @@ function CheckoutDialog({
     const startCycle = wanted ?? (autoCoupon && options.some((option) => option.cycle === 'YEARLY') ? 'YEARLY' : defaultCycle(options));
     setCycle(startCycle);
     track('checkout.opened', { origin: originOf() });
-    setMethod(METHODS.find((item) => item.key === pending?.billingType)?.key ?? 'PIX');
+    setMethod(methodsFor(startCycle).find((item) => item.key === pending?.billingType)?.key ?? methodsFor(startCycle)[0]!.key);
     setName(customer?.name ?? user?.name ?? '');
     setCpfCnpj('');
     setEmail(customer?.email ?? user?.email ?? '');
@@ -1352,9 +1408,23 @@ function CheckoutDialog({
           </button>
         )}
 
+        {cycle === 'MONTHLY' && yearlyOption && (
+          <div className="upsell-nudge" role="note">
+            <p>
+              <strong>Prefere Pix?</strong> No anual você paga uma vez só, {fmtCents(promoPrice('YEARLY') ?? yearlyOption.totalCents)}, e sai por{' '}
+              {fmtCents(Math.round((promoPrice('YEARLY') ?? yearlyOption.totalCents) / 12))}/mês
+              {monthlyYearCents !== null && monthlyYearCents > (promoPrice('YEARLY') ?? yearlyOption.totalCents)
+                ? `: ${fmtCents(monthlyYearCents - (promoPrice('YEARLY') ?? yearlyOption.totalCents))} a menos que 12 mensalidades.`
+                : '.'}
+            </p>
+            <button type="button" className="btn btn--secondary btn--sm" onClick={() => setCycle('YEARLY')}>Mudar para o anual</button>
+          </div>
+        )}
+
         <fieldset className="option-list option-list--grid">
           <legend className="field__label">Forma de pagamento</legend>
-          {METHODS.map((item) => (
+          {cycle === 'MONTHLY' && <p className="caption" style={{ margin: '0 0 6px' }}>O mensal é cobrado no cartão de crédito e renova sozinho, sem você precisar lembrar.</p>}
+          {methodsFor(cycle).map((item) => (
             <label key={item.key} className={`option ${method === item.key ? 'option--selected' : ''}`}>
               <input type="radio" name={`${groupId}-method`} checked={method === item.key} onChange={() => setMethod(item.key)} />
               <span className="option__body">

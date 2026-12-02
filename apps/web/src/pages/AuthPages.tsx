@@ -443,7 +443,7 @@ export function LoginPage({ brandSlug, aside, companyName }: { brandSlug?: strin
   };
 
   return (
-    <AuthLayout aside={aside} title="Entrar" subtitle={(brand?.displayName ?? companyName) ? `Acesse o estoque de ${brand?.displayName ?? companyName} com a sua conta.` : 'Entre com o Google ou com o e-mail e a senha.'} footer={<>Ainda não tem conta? <Link to="/criar-conta">Criar conta grátis</Link></>}>
+    <AuthLayout aside={aside} title="Entrar" subtitle={(brand?.displayName ?? companyName) ? `Acesse o estoque de ${brand?.displayName ?? companyName} com a sua conta.` : 'Entre com o Google ou com o e-mail e a senha.'} footer={<>Ainda não tem conta? <Link to="/criar-conta" state={location.state}>Criar conta grátis</Link></>}>
       {!brandSlug && <GoogleSignIn />}
       <form className="stack" onSubmit={submit}>
         {blocked && <AccountBlockedNotice />}

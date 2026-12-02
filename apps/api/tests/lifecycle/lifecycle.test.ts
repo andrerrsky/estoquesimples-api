@@ -176,16 +176,31 @@ describe('funil de e-mails do ciclo de vida', () => {
     }
   });
 
-  it('limite do plano grátis: aviso em 40 produtos para o dono, uma vez por empresa', async () => {
+  it('limite do plano grátis: aviso a 80% do teto da empresa (30 nas novas, 50 nas de antes), uma vez por empresa', async () => {
     const owner = await webUser(send, 24 * 30, 'Carla');
     const ws = (await send.app.inject({ method: 'GET', url: '/v1/workspaces', headers: owner.authHeader })).json().workspaces[0].id;
     await send.services.db.execute(sql`
       INSERT INTO products (id, workspace_id, name, created_at, change_seq)
-      SELECT gen_random_uuid(), ${ws}, 'Produto ' || g, now() - interval '20 days', next_change_seq(${ws}) FROM generate_series(1, 41) g`);
+      SELECT gen_random_uuid(), ${ws}, 'Produto ' || g, now() - interval '20 days', next_change_seq(${ws}) FROM generate_series(1, 25) g`);
     const result = await new LifecycleService(send.services).run(BUSINESS);
     expect(result.sent).toBe(1);
-    expect(lifecycleMails(send)[0]?.subject).toContain('40 dos 50');
+    expect(lifecycleMails(send)[0]?.subject).toBe('Você já cadastrou 25 dos 30 produtos grátis');
     expect((await rows(send))[0]?.kind).toBe('limit_40');
+
+    // Empresa de antes do teto de 30 (0043): o aviso segue o teto de 50 que ela guarda.
+    const old = await webUser(send, 24 * 30, 'Dora');
+    const oldWs = (await send.app.inject({ method: 'GET', url: '/v1/workspaces', headers: old.authHeader })).json().workspaces[0].id;
+    await send.services.db.execute(sql`UPDATE workspaces SET free_products_floor = 50 WHERE id = ${oldWs}`);
+    await send.services.db.execute(sql`
+      INSERT INTO products (id, workspace_id, name, created_at, change_seq)
+      SELECT gen_random_uuid(), ${oldWs}, 'Produto ' || g, now() - interval '20 days', next_change_seq(${oldWs}) FROM generate_series(1, 35) g`);
+    await new LifecycleService(send.services).run(BUSINESS);
+    expect(lifecycleMails(send).some((mail) => /dos 50/.test(mail.subject))).toBe(false);
+    await send.services.db.execute(sql`
+      INSERT INTO products (id, workspace_id, name, created_at, change_seq)
+      SELECT gen_random_uuid(), ${oldWs}, 'Extra ' || g, now() - interval '20 days', next_change_seq(${oldWs}) FROM generate_series(1, 6) g`);
+    await new LifecycleService(send.services).run(BUSINESS);
+    expect(lifecycleMails(send).at(-1)?.subject).toBe('Você já cadastrou 41 dos 50 produtos grátis');
   });
 
   it('painel: resumo por tipo, lista de envios e textos', async () => {

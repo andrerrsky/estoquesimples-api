@@ -301,3 +301,26 @@
     justify-content: center;
   }
 }
+
+/* Mensal escolhido: lembra que no anual dá para pagar no Pix, uma vez só. */
+.upsell-nudge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--brand-soft);
+}
+.upsell-nudge p {
+  margin: 0;
+  flex: 1 1 260px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.upsell-nudge .btn {
+  flex: 0 0 auto;
+}

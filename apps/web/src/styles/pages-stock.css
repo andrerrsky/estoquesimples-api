@@ -476,3 +476,72 @@
 .history-undo:hover {
   color: var(--accent, var(--brand));
 }
+
+/* Prévia da Análise Avançada (plano gratuito): números do próprio estoque. */
+.teaser {
+  display: grid;
+  gap: 14px;
+}
+.teaser__kicker {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--brand);
+}
+.teaser__tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+.teaser__tile {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: var(--radius-control);
+  background: var(--brand-soft);
+  min-width: 0;
+}
+.teaser__value {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.teaser__label {
+  font-size: 14px;
+  color: var(--text-muted, inherit);
+}
+.teaser__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.teaser__list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  min-width: 0;
+}
+.teaser__days {
+  flex: 0 0 auto;
+  font-size: 13px;
+  color: var(--warning, inherit);
+  font-weight: 600;
+}
+.teaser__blur {
+  filter: blur(5px);
+  user-select: none;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .teaser__tile { transition: transform 120ms ease; }
+}

@@ -201,6 +201,16 @@
             android:text="@string/subscription_go_account"
             android:visibility="gone" />
 
+        <TextView
+            android:id="@+id/goAccountHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center"
+            android:text="@string/subscription_go_account_hint"
+            android:textAppearance="@style/TextAppearance.Estoque.Caption"
+            android:visibility="gone" />
+
         <Button
             android:id="@+id/restoreButton"
             style="@style/Widget.Estoque.Button.Secondary"

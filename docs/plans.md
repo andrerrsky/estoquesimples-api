@@ -5,7 +5,7 @@ Modelo em vigor desde a migration `0013_free_sync` (1º de outubro de 2026).
 | | Gratuito (conta) | Equipe (assinatura, chave `basico`) |
 | --- | --- | --- |
 | Nuvem (`sync.nuvem`) | sim, só o proprietário | sim, toda a equipe |
-| Produtos na nuvem (`produtos.sincronizados`) | até **50** vivos | sem teto |
+| Produtos na nuvem (`produtos.sincronizados`) | até **30** vivos (empresas de antes de 02/12/2026: **50**) | sem teto |
 | Pessoas na empresa (`equipe.membros`) | só o proprietário | sem teto (ajustável) |
 | Aparelhos | sem teto (do próprio dono) | sem teto |
 | Análise Avançada (`analise.avancada`) | não (a Versão PRO antiga libera no aparelho) | sim |
@@ -33,9 +33,21 @@ gratuito é Postgres, tráfego JSON e esse espaço de imagens:
 
 No Railway isso é ordem de centavos por empresa por ano. O teto de produtos
 serve menos para conter custo e mais para que negócios maiores (que são os
-que têm equipe) tenham motivo de assinar; por isso 50, e não 10. Se o volume
+que têm equipe) tenham motivo de assinar; por isso não 10. Se o volume
 de movimentações virar problema, o próximo botão é um teto de histórico no
 gratuito (retenção), não baixar o teto de produtos.
+
+## Teto de 30 para empresas novas (02/12/2026)
+
+Com 50, o lojista solo quase nunca chegava ao teto, que é o momento de maior
+intenção de compra: 24 pessoas bateram nele em 30 dias e 2 assinaram, e 113
+das 133 empresas gratuitas tinham menos de 30 produtos. O teto do plano caiu
+para **30** (migration 0043), mas **só para empresas criadas dali em diante**:
+as que já existiam guardam os 50 em `workspaces.free_products_floor`, para
+nenhuma ter a sincronização pausada por uma regra que mudou debaixo dela (19
+gratuitas tinham de 30 a 50 produtos). `getEntitlement` usa o maior entre o
+limite do plano e esse mínimo; os e-mails `limit_40`/`limit_50` saem a 80% e
+a 100% do teto da própria empresa.
 
 ## Como o limite se comporta
 

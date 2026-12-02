@@ -87,6 +87,8 @@ export interface LifecycleCandidate {
   workspaceId: string | null;
   workspaceName: string | null;
   productCount: number;
+  /** Teto de produtos da empresa, nos avisos de limite. */
+  productLimit?: number | null;
   lowStockCount: number | null;
   dedupeKey: string;
   /** Dados da oferta (campanha) ou da assinatura com cupom (aviso de renovação). */
@@ -179,12 +181,19 @@ export class LifecycleService {
         AND NOT EXISTS (SELECT 1 FROM lifecycle_emails r WHERE r.user_id = u.id AND r.kind = 'reengage_14d' AND r.created_at > now() - interval '90 days')
       UNION ALL
       -- Limite do plano grátis: por empresa do dono, sem assinatura viva (nem pagamento pendente).
-      SELECT CASE WHEN c.n >= 50 THEN 'limit_50' ELSE 'limit_40' END, u.id, u.email, u.name, (u.email_verified_at IS NOT NULL), w.id, w.name, c.n, NULL::int,
-             CASE WHEN c.n >= 50 THEN 'limit_50:' ELSE 'limit_40:' END || w.id::text
+      -- O teto é o da empresa (plano gratuito ou o mínimo que ela guarda, 0043):
+      -- "perto do limite" é 80% dele, "limite" é ele. Os nomes limit_40/limit_50
+      -- ficaram do tempo do teto fixo de 50 e são chaves de dedupe e do painel.
+      SELECT CASE WHEN c.n >= lim.v THEN 'limit_50' ELSE 'limit_40' END, u.id, u.email, u.name, (u.email_verified_at IS NOT NULL), w.id, w.name, c.n, lim.v,
+             CASE WHEN c.n >= lim.v THEN 'limit_50:' ELSE 'limit_40:' END || w.id::text
       FROM workspaces w
       JOIN users u ON u.id = w.owner_user_id
       JOIN LATERAL (SELECT count(*)::int AS n FROM products p WHERE p.workspace_id = w.id AND p.deleted_at IS NULL) c ON true
-      WHERE ${ELIGIBLE} AND ${NO_RECENT} AND w.deleted_at IS NULL AND c.n >= 40
+      JOIN LATERAL (
+        SELECT GREATEST(pf.limit_value, COALESCE(w.free_products_floor, 0))::int AS v
+        FROM plan_features pf WHERE pf.plan_key = 'gratuito' AND pf.feature_key = 'produtos.sincronizados' AND pf.limit_value IS NOT NULL
+      ) lim ON true
+      WHERE ${ELIGIBLE} AND ${NO_RECENT} AND w.deleted_at IS NULL AND c.n >= ceil(lim.v * 0.8)
         AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.workspace_id = w.id AND s.state IN ${sqlList(LIVE_STATES)})
     `);
 
@@ -198,7 +207,9 @@ export class LifecycleService {
         workspaceId: row.workspace_id,
         workspaceName: row.workspace_name,
         productCount: row.product_count,
-        lowStockCount: row.low_stock_count,
+        // Nos avisos de limite a 9ª coluna traz o teto da empresa, não o estoque baixo.
+        lowStockCount: row.kind.startsWith('limit_') ? null : row.low_stock_count,
+        productLimit: row.kind.startsWith('limit_') ? row.low_stock_count : null,
         dedupeKey: row.dedupe_key,
       })),
       ...(await this.renewalCandidates(now)),
@@ -439,6 +450,7 @@ export class LifecycleService {
         workspaceName: candidate.workspaceName,
         emailVerified: candidate.emailVerified,
         productCount: candidate.productCount,
+        productLimit: candidate.productLimit ?? null,
         lowStockCount: candidate.lowStockCount,
         link: (path) =>
           campaignOfKind(candidate.kind) ? this.campaignLink(path, candidate.kind, id) : this.trackedLink(path, candidate.kind, id),

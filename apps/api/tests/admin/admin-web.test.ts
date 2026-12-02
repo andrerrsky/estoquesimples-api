@@ -89,7 +89,7 @@ function checkout(user: RegisteredUser, workspaceId: string) {
     method: 'POST',
     url: `/v1/workspaces/${workspaceId}/billing/web/checkout`,
     headers: user.authHeader,
-    payload: { name: 'Maria da Silva', cpfCnpj: CPF, email: 'maria@exemplo.com.br', cycle: 'MONTHLY', billingType: 'PIX' },
+    payload: { name: 'Maria da Silva', cpfCnpj: CPF, email: 'maria@exemplo.com.br', cycle: 'MONTHLY', billingType: 'CREDIT_CARD' },
   });
 }
 
@@ -259,7 +259,7 @@ describe('painel: assinaturas por provedor', () => {
 
     const web = await get(cookie, '/billing/subscriptions?provider=asaas');
     expect(web.json().total).toBe(1);
-    expect(web.json().items[0]).toMatchObject({ provider: 'asaas', workspaceName: 'Loja da Web', state: 'ativa', billingCycle: 'MONTHLY', billingType: 'PIX', priceCents: 2990, productId: null });
+    expect(web.json().items[0]).toMatchObject({ provider: 'asaas', workspaceName: 'Loja da Web', state: 'ativa', billingCycle: 'MONTHLY', billingType: 'CREDIT_CARD', priceCents: 2990, productId: null });
 
     const play = await get(cookie, '/billing/subscriptions?provider=google_play');
     expect(play.json().total).toBe(1);
@@ -318,13 +318,13 @@ describe('painel: assinaturas por provedor', () => {
     expect(body.asaas).toMatchObject({
       providerSubscriptionId: remote.id,
       billingCycle: 'MONTHLY',
-      billingType: 'PIX',
+      billingType: 'CREDIT_CARD',
       priceCents: 2990,
       environment: 'sandbox',
       customer: { name: 'Maria da Silva', email: 'maria@exemplo.com.br', documentType: 'CPF', documentHint: 'final 25' },
     });
     expect(body.asaas.payments).toHaveLength(1);
-    expect(body.asaas.payments[0]).toMatchObject({ status: 'RECEIVED', valueCents: 2990, billingType: 'PIX', deleted: false });
+    expect(body.asaas.payments[0]).toMatchObject({ status: 'RECEIVED', valueCents: 2990, billingType: 'CREDIT_CARD', deleted: false });
     expect(body.asaas.payments[0].invoiceUrl).toMatch(/^https:\/\//);
     expect(body.asaas.payments[0].paidAt).not.toBeNull();
     expect(body.events[0]).toMatchObject({ provider: 'asaas', eventType: 'PAYMENT_RECEIVED', retryable: false });

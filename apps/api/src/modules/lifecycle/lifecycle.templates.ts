@@ -39,7 +39,7 @@ export const LIFECYCLE_LABELS: Record<LifecycleKind, string> = {
   activation_d8: 'Ativação · dia 8 (último, pessoal)',
   confirm_email: 'Confirmar e-mail (quem já ativou)',
   reengage_14d: 'Reengajamento · 14 dias sem uso',
-  limit_40: 'Plano grátis · 40 de 50 produtos',
+  limit_40: 'Plano grátis · perto do limite de produtos',
   limit_50: 'Plano grátis · limite atingido',
   promo_renewal_monthly_d7: 'Cupom · mensal, 7 dias antes da 1ª mensalidade cheia',
   promo_renewal_yearly_d15: 'Cupom · anual, 15 dias antes da renovação',
@@ -90,6 +90,8 @@ export interface TemplateContext {
   emailVerified: boolean;
   productCount: number;
   lowStockCount: number | null;
+  /** Teto de produtos na nuvem da empresa (avisos de limite). */
+  productLimit?: number | null;
   /** Monta um link rastreável para um caminho da aplicação web. */
   link: (path: string) => string;
   unsubscribeUrl: string;
@@ -315,12 +317,12 @@ export function renderLifecycleEmail(kind: LifecycleKind, ctx: TemplateContext):
     }
     case 'limit_40':
       return {
-        subject: 'Você já cadastrou 40 dos 50 produtos grátis',
+        subject: `Você já cadastrou ${ctx.productCount} dos ${ctx.productLimit ?? 30} produtos grátis`,
         text:
           `${hello(ctx)}\n\n` +
-          `${ctx.workspaceName ?? 'Sua empresa'} já tem ${ctx.productCount} produtos no Estoque Simples. O plano grátis guarda até 50 na nuvem.\n\n` +
-          'Antes de chegar lá, vale conhecer o plano Equipe: produtos sem limite, outras pessoas no mesmo estoque e a Análise Avançada.\n\n' +
-          `Ver o plano: ${ctx.link('/app/plano')}\n\n` +
+          `${ctx.workspaceName ?? 'Sua empresa'} já tem ${ctx.productCount} produtos no Estoque Simples. O plano grátis guarda até ${ctx.productLimit ?? 30} na nuvem.\n\n` +
+          'Antes de chegar lá, vale conhecer o plano Equipe: produtos sem limite, a Análise Avançada (o que vende, o que está parado e quanto dinheiro está na prateleira) e conferências ilimitadas. Se um dia alguém for te ajudar, entra sem custo a mais.\n\n' +
+          `Ver o plano: ${ctx.link('/app/plano?origem=quase_limite_email')}\n\n` +
           'Tem alguma dúvida sobre o plano? Responda este e-mail.' +
           footer(ctx),
       };
@@ -341,8 +343,8 @@ export function renderLifecycleEmail(kind: LifecycleKind, ctx: TemplateContext):
         subject: 'Seu estoque chegou ao limite do plano grátis',
         text:
           `${hello(ctx)}\n\n` +
-          `${ctx.workspaceName ?? 'Sua empresa'} chegou aos 50 produtos do plano grátis. Os que já estão cadastrados continuam aí; para cadastrar mais na nuvem, é preciso o plano Equipe.\n\n` +
-          `Assinar: ${ctx.link('/app/plano')}\n\n` +
+          `${ctx.workspaceName ?? 'Sua empresa'} chegou aos ${ctx.productLimit ?? 30} produtos do plano grátis. Nada foi apagado e o app continua funcionando no aparelho, mas a cópia na nuvem fica pausada até você assinar o plano Equipe, que não tem limite de produtos.\n\n` +
+          `Assinar: ${ctx.link('/app/plano?origem=limite_email')}\n\n` +
           'Se o valor estiver pesando agora, me responda: vejo o que dá para fazer.' +
           footer(ctx),
       };

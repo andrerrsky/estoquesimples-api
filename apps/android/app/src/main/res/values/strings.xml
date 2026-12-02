@@ -17,18 +17,24 @@
     
     <!-- Assinatura (oferta atual) -->
     <string name="subscription_title">Assinatura</string>
-    <string name="subscription_hero_title">Sua equipe inteira no mesmo estoque</string>
-    <string name="subscription_hero_subtitle">A nuvem já é sua de graça. O plano Equipe abre a empresa para funcionários e sócios, tira o teto de produtos e liga a Análise Avançada.</string>
+    <string name="subscription_hero_title">Cadastre o estoque inteiro e veja onde está o seu dinheiro</string>
+    <string name="subscription_hero_subtitle">O plano Equipe tira o limite de produtos, liga a Análise Avançada e libera conferências sem limite. Vale para quem toca a loja sozinho e para quem tem ajuda.</string>
+    <string name="subscription_hero_title_limit">Você chegou ao limite do plano gratuito</string>
+    <string name="subscription_hero_subtitle_limit">Nada foi apagado: o estoque no aparelho continua funcionando. A cópia na nuvem fica pausada até você assinar. Com o plano Equipe ela volta na hora, sem limite de produtos, com a Análise Avançada e conferências sem limite.</string>
+    <string name="subscription_hero_title_analysis">Veja onde está o dinheiro do seu estoque</string>
+    <string name="subscription_hero_subtitle_analysis">A Análise Avançada mostra o que está parado, o que vende mais e quando cada produto vai acabar, com os seus números. Ela vem no plano Equipe, com produtos sem limite.</string>
+    <string name="subscription_go_account_hint">Leva menos de um minuto. Depois você volta direto para cá.</string>
+    <string name="subscription_free_summary_signed_out">Com uma conta grátis, seus dados ficam na nuvem, em todos os seus aparelhos, com um limite de produtos. O plano Equipe tira o teto.</string>
     <string name="subscription_hero_title_active">Plano Equipe ativo</string>
-    <string name="subscription_hero_subtitle_active">Sua equipe pode trabalhar no mesmo estoque, sem teto de produtos. A Análise Avançada de Estoque e a identidade visual da empresa estão liberadas.</string>
-    <string name="subscription_hero_title_legacy_pro">Falta pouco para trabalhar em equipe</string>
-    <string name="subscription_hero_subtitle_legacy_pro">Você já tem os recursos premium e a nuvem é grátis com conta. O plano Equipe adiciona acesso para sua equipe e produtos sem limite.</string>
+    <string name="subscription_hero_subtitle_active">Produtos sem limite, Análise Avançada, conferências sem limite e a identidade visual da empresa estão liberados. Se alguém for te ajudar, entra sem custo a mais.</string>
+    <string name="subscription_hero_title_legacy_pro">Falta pouco para o estoque sem limite</string>
+    <string name="subscription_hero_subtitle_legacy_pro">Você já tem a Análise Avançada neste aparelho. O plano Equipe tira o limite de produtos na nuvem e libera conferências sem limite.</string>
     <string name="subscription_benefits_title">O que o plano Equipe libera</string>
-    <string name="subscription_benefit_sync">Convide funcionários e sócios: todos no mesmo estoque, em tempo real</string>
-    <string name="subscription_benefit_devices">Papéis por pessoa: quem cadastra, quem movimenta, quem só consulta</string>
-    <string name="subscription_benefit_backup">Produtos sem limite na nuvem — o plano gratuito tem teto</string>
-    <string name="subscription_benefit_premium">Análise Avançada de Estoque: enxergue tendências antes de faltar produto</string>
-    <string name="subscription_benefit_brand">Sua marca no app e na web: cores, logotipo e página de entrada da empresa, com mais espaço para fotos</string>
+    <string name="subscription_benefit_sync">Produtos sem limite na nuvem: cadastre o estoque inteiro, no celular e no computador</string>
+    <string name="subscription_benefit_devices">Análise Avançada: o que vende, o que está parado e quanto dinheiro está na prateleira</string>
+    <string name="subscription_benefit_backup">Conferências de estoque sem limite, com histórico de cada balanço</string>
+    <string name="subscription_benefit_premium">Sua marca no app e na web, com mais espaço para fotos dos produtos</string>
+    <string name="subscription_benefit_brand">Se alguém for te ajudar: funcionários e sócios entram sem custo por pessoa</string>
     <string name="subscription_cta">Assinar</string>
     <string name="subscription_cta_with_price">Assinar — %1$s/mês</string>
     <string name="subscription_price_suffix">/ mês</string>
@@ -37,7 +43,7 @@
     <string name="subscription_manage">Gerenciar no Google Play</string>
     <string name="subscription_manage_web">Gerenciar na versão web</string>
     <string name="open_web_version">Abrir a versão web (já conectado)</string>
-    <string name="subscription_go_account">Entrar para assinar</string>
+    <string name="subscription_go_account">Entrar ou criar conta para assinar</string>
     <string name="subscription_retry">Tentar novamente</string>
     <string name="subscription_legal">A cobrança é feita pela Google Play na conta Google deste aparelho. Cancelamento e forma de pagamento ficam no Google Play. Cancelar a assinatura não apaga nada: a empresa volta ao plano gratuito, que continua sincronizando para o proprietário dentro do teto de produtos.</string>
     <string name="subscription_legacy_title">Já adquiriu a antiga Versão PRO?</string>
@@ -46,7 +52,7 @@
     <string name="subscription_legacy_active">Sua antiga Versão PRO está ativa neste aparelho. Os recursos premium permanecem; equipe e produtos sem limite são do plano Equipe.</string>
     <string name="subscription_legacy_recognized">Compra antiga reconhecida. Seus benefícios PRO foram restaurados neste aparelho.</string>
     <string name="menu_subscription">Plano Equipe</string>
-    <string name="subscription_free_summary">No plano gratuito você já tem: seus dados na nuvem, em todos os seus aparelhos, com até 50 produtos. O plano Equipe tira o teto e abre a empresa para outras pessoas.</string>
+    <string name="subscription_free_summary">No plano gratuito você já tem seus dados na nuvem, em todos os seus aparelhos, com um limite de produtos. O plano Equipe tira o teto.</string>
 
     <!-- Restauração da compra única antiga (não é oferta de venda) -->
     <string name="pro_restoring">Verificando compras anteriores…</string>
@@ -60,8 +66,8 @@
     <string name="bulk_edit_success">%s editados</string>
     
     <!-- Analytics Feature (Premium) -->
-    <string name="analytics_title">Análise de Estoque</string>
-    <string name="analytics_locked_message">A Análise Avançada de Estoque oferece previsões de esgotamento, taxa de rotatividade, recomendações de reabastecimento e muito mais.</string>
+    <string name="analytics_title">Onde está o dinheiro do seu estoque</string>
+    <string name="analytics_locked_message">Veja o que está parado, o que vende mais e quando cada produto vai acabar, com os seus números.</string>
     <string name="analytics_unlock_cta">Conhecer o plano Equipe</string>
     <string name="analytics_no_data">Não há dados suficientes para gerar análises. Continue registrando entradas e saídas no histórico.</string>
     <string name="analytics_urgent_restock">Reabastecimento urgente</string>
@@ -113,4 +119,7 @@
     <string name="splash_update_store_missing">Não foi possível abrir a loja neste aparelho.</string>
     <string name="splash_update_skip">Não consigo atualizar agora</string>
     <string name="splash_update_skip_granted">Tudo bem. Você pode usar o app por hoje; amanhã vamos pedir a atualização de novo.</string>
+    <string name="analytics_preview_kicker">O que a análise já achou no seu estoque</string>
+    <string name="analytics_preview_cta">Ver a análise completa</string>
+    <string name="analytics_preview_caption">Lista completa, data em que cada produto acaba e o que comprar primeiro. No plano Equipe.</string>
 </resources>

@@ -54,7 +54,7 @@ costumam dizer "plano pró" querendo dizer Equipe.
 | | Gratuito (com conta) | **Equipe** (assinatura) |
 | --- | --- | --- |
 | Nuvem | sim, **só o proprietário** | sim, toda a equipe |
-| Produtos na nuvem | até **50** | **sem limite** |
+| Produtos na nuvem | até **30** (empresas de antes de 02/12/2026: **50**) | **sem limite** |
 | **Pessoas na empresa** | só o proprietário (1) | **sem limite, e não se cobra por pessoa** |
 | Análise Avançada | não | sim |
 | **Conferência de estoque** | **3 por mês**, completas | ilimitadas, com histórico |
@@ -75,7 +75,7 @@ verdade é essa tela — não o código.
 | Canal | Como se cobra | Valor |
 | --- | --- | --- |
 | App Android | Google Play (`assinatura` / `plano-basico`) | definido no Play Console; oferta de entrada R$ 19,99/mês nos 2 primeiros meses |
-| Web (`/app/plano`) | Asaas (Pix, boleto, cartão) | Mensal **R$ 24,99** · Semestral **R$ 129,90** (R$ 21,65/mês) · Anual **R$ 199,90** (R$ 16,65/mês) |
+| Web (`/app/plano`) | Asaas: mensal **só cartão**; semestral e anual também Pix e boleto | Mensal **R$ 24,99** · Semestral **R$ 129,90** (R$ 21,65/mês) · Anual **R$ 199,90** (R$ 16,65/mês) |
 
 A assinatura é **da empresa** e vale nos dois clientes, qualquer que seja o
 canal de compra.
