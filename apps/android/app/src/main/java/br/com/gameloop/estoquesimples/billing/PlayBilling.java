@@ -7,6 +7,7 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.android.billingclient.api.AccountIdentifiers;
 import com.android.billingclient.api.BillingClient;
 import com.android.billingclient.api.BillingClientStateListener;
 import com.android.billingclient.api.BillingFlowParams;
@@ -364,6 +365,38 @@ public final class PlayBilling implements PurchasesUpdatedListener {
             }
         }
         return null;
+    }
+
+    /**
+     * Assinatura ativa desta conta Google que foi comprada para outra empresa,
+     * ou null.
+     *
+     * <p>A Google Play aceita uma só assinatura do produto por conta Google.
+     * Quem assinou a primeira empresa pela Play e tenta assinar a segunda
+     * recebe um erro genérico do Billing (código 5); a saída é assinar a
+     * segunda pela web. Compras sem {@code obfuscatedAccountId} (antigas) não
+     * contam como de outra empresa: podem ser desta, ainda não vinculada.
+     */
+    @Nullable
+    public static Purchase findSubscriptionOfOtherWorkspace(@NonNull List<Purchase> purchases,
+                                                            @Nullable String workspaceId) {
+        String mine = obfuscatedAccountId(workspaceId);
+        for (Purchase purchase : purchases) {
+            if (!purchase.getProducts().contains(Constants.SUBSCRIPTION_PRODUCT_ID)
+                    || purchase.getPurchaseState() != Purchase.PurchaseState.PURCHASED) {
+                continue;
+            }
+            AccountIdentifiers ids = purchase.getAccountIdentifiers();
+            if (belongsToOtherWorkspace(ids != null ? ids.getObfuscatedAccountId() : null, mine)) {
+                return purchase;
+            }
+        }
+        return null;
+    }
+
+    /** A compra marcada com {@code owner} é de outra empresa que não {@code mine}? */
+    static boolean belongsToOtherWorkspace(@Nullable String owner, @Nullable String mine) {
+        return owner != null && !owner.isEmpty() && !owner.equals(mine);
     }
 
     /** Hash SHA-256 hex do workspaceId, truncado em 64 caracteres. */
