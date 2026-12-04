@@ -159,7 +159,9 @@
     </LinearLayout>
 
     <!-- Aviso de que o estoque está só neste aparelho, para quem usa sem
-         conta e já tem o que perder (MainActivity.updateCloudBanner). -->
+         conta e já tem o que perder (MainActivity.updateCloudBanner).
+         Cartão branco com borda laranja suave: chama atenção sem parecer
+         erro, e o toque em qualquer parte leva a criar a conta. -->
     <LinearLayout
         android:id="@+id/cloudBanner"
         android:layout_width="match_parent"
@@ -168,43 +170,82 @@
         android:layout_marginLeft="@dimen/screen_padding_horizontal"
         android:layout_marginRight="@dimen/screen_padding_horizontal"
         android:layout_marginBottom="@dimen/field_gap"
-        android:background="@drawable/bg_message_warning"
+        android:background="@drawable/bg_cloud_banner"
         android:orientation="horizontal"
-        android:gravity="center_vertical"
         android:clickable="true"
         android:focusable="true"
         android:foreground="?attr/selectableItemBackground"
-        android:paddingLeft="@dimen/group_padding_compact"
-        android:paddingRight="@dimen/group_padding_compact"
-        android:paddingTop="12dp"
-        android:paddingBottom="12dp"
+        android:paddingStart="14dp"
+        android:paddingEnd="4dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="14dp"
         android:visibility="gone">
 
-        <TextView
-            android:id="@+id/cloudBannerText"
+        <FrameLayout
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_cloud_banner_icon">
+
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_cloud_off"
+                android:importantForAccessibility="no"
+                app:tint="@color/color_warning" />
+        </FrameLayout>
+
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text=""
-            android:textColor="@color/color_warning"
-            android:textStyle="bold"
-            android:textSize="14sp" />
+            android:layout_marginStart="12dp"
+            android:orientation="vertical">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/field_gap"
-            android:text="Criar conta"
-            android:textColor="@color/color_warning"
-            android:textStyle="bold"
-            android:textSize="14sp" />
+            <TextView
+                android:id="@+id/cloudBannerText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text=""
+                android:textColor="@color/color_text"
+                android:textStyle="bold"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/cloudBannerSubtitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text=""
+                android:lineSpacingExtra="2dp"
+                android:textColor="@color/color_text_muted"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/cloudBannerCta"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:minHeight="36dp"
+                android:gravity="center_vertical"
+                android:background="@drawable/bg_cloud_banner_cta"
+                android:drawableStart="@drawable/ic_cloud_upload"
+                android:drawablePadding="6dp"
+                app:drawableTint="@color/color_text_on_brand"
+                android:paddingStart="12dp"
+                android:paddingEnd="14dp"
+                android:text="Salvar na nuvem"
+                android:textColor="@color/color_text_on_brand"
+                android:textStyle="bold"
+                android:textSize="13sp" />
+        </LinearLayout>
 
         <ImageView
             android:id="@+id/cloudBannerClose"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_marginStart="4dp"
-            android:padding="6dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginTop="-8dp"
+            android:padding="11dp"
             android:src="@drawable/ic_close"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Fechar aviso" />

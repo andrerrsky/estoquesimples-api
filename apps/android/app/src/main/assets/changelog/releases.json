@@ -1,7 +1,16 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-03",
+  "updatedAt": "2026-12-04",
   "releases": [
+    {
+      "version": 47,
+      "date": "2026-12-04",
+      "title": "Aviso para guardar o estoque na nuvem",
+      "highlights": [
+        "Quem usa o app sem conta vê um aviso novo na lista: mostra quantos produtos estão só neste aparelho e leva, num toque, a salvar tudo na nuvem com uma conta grátis. Dá para fechar, e ele espera mais tempo para voltar a cada vez que é fechado."
+      ],
+      "fixes": []
+    },
     {
       "version": 46,
       "date": "2026-12-03",

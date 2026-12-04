@@ -147,7 +147,7 @@ export const ANALYTICS_EVENT_CATALOG: AnalyticsEventDefinition[] = [
   { name: 'signup.started', source: 'app', description: 'Começou a preencher o cadastro (primeira digitação no formulário).' },
   { name: 'signup.prompt_viewed', source: 'app', description: 'Convite a criar conta mostrado a quem usa o app sem conta (aviso na lista, a partir de 5 produtos).', properties: { surface: 'lista | barra', products: 'quantos produtos a pessoa já tem' } },
   { name: 'signup.prompt_clicked', source: 'app', description: 'Tocou no convite a criar conta (aviso na lista ou nuvem cortada na barra).', properties: { surface: 'lista | barra' } },
-  { name: 'signup.prompt_dismissed', source: 'app', description: 'Fechou o aviso de que o estoque está só no aparelho (volta em uma semana).', properties: { surface: 'lista' } },
+  { name: 'signup.prompt_dismissed', source: 'app', description: 'Fechou o aviso de que o estoque está só no aparelho (desde a v47 volta em 3, 7, 15 e depois 30 dias).', properties: { surface: 'lista | primeiro_produto', dismissals: 'quantas vezes já fechou, contando esta (v47+)' } },
   { name: 'landing.viewed', source: 'app', description: 'Página inicial aberta (web, sem cookie).', properties: { utm_source: 'origem', utm_medium: 'meio', utm_campaign: 'campanha', utm_content: 'anúncio', has_click_id: 'boolean' } },
   { name: 'signup.google_clicked', source: 'app', description: 'Tocou em "Continuar com o Google" (web).', properties: { page: 'caminho da tela' } },
   { name: 'signup.google_onetap', source: 'app', description: 'Escolheu a conta no One Tap do Google (web).', properties: { page: 'caminho da tela' } },
