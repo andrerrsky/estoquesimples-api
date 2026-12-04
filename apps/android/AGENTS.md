@@ -190,6 +190,13 @@ inicial ou pelo `LocalMerge`.
   (`RemoteConfig.hasNewerVersion`). Dispensável, e a dispensa guarda o número
   da versão ([docs/novidades-do-app.md](../../docs/novidades-do-app.md)).
 - No menu, **"Dicas e novidades" virou "Blog"**: é o que a tela sempre foi.
+- **Aviso de estoque local** (`MainActivity.updateCloudBanner`): cartão na
+  lista para quem usa sem conta e tem 5 produtos ou mais (ou acabou de
+  cadastrar o primeiro, no experimento `AccountPrompt`). Desde a v47 o
+  silêncio depois de fechar cresce a cada fechamento — 3, 7, 15 e depois 30
+  dias (`CloudBannerSchedule`, testada) — e nunca some de vez. Em novembro,
+  31% dos aparelhos que o viram tocaram nele; o push com a mesma mensagem
+  quase não era aberto.
 
 ## Fotos dos produtos
 

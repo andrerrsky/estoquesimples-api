@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pílula "Salvar na nuvem" do aviso de estoque local. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="@color/color_ripple_on_brand">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/color_brand" />
+            <corners android:radius="999dp" />
+        </shape>
+    </item>
+</ripple>

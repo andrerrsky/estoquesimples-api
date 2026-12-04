@@ -867,10 +867,10 @@ public class MainActivity extends BaseActivity {
 
     /** Produtos a partir dos quais vale avisar que nada está salvo fora daqui. */
     private static final int CLOUD_BANNER_MIN_PRODUTOS = 5;
-    /** Fechou o aviso: só volta depois de uma semana. */
-    private static final long CLOUD_BANNER_SILENCIO_MS = 7L * 24 * 60 * 60 * 1000;
     private static final String CLOUD_BANNER_PREFS = "cloud_banner";
     private static final String CLOUD_BANNER_FECHADO_EM = "fechado_em";
+    /** Quantas vezes o aviso foi fechado: a régua de silêncio cresce com ela (CloudBannerSchedule). */
+    private static final String CLOUD_BANNER_FECHAMENTOS = "fechamentos";
     /** O convite do primeiro produto é uma vez por aparelho, nunca uma régua. */
     private static final String CLOUD_BANNER_CONVITE_FEITO = "convite_primeiro_produto";
     /** O evento de exibição sai uma vez por processo, não a cada volta à tela. */
@@ -884,7 +884,9 @@ public class MainActivity extends BaseActivity {
      * 9 em cada 10 instalações nunca viram conta, o aviso aparece na própria
      * lista, mas só depois de a pessoa ter um estoque de verdade
      * ({@link #CLOUD_BANNER_MIN_PRODUTOS} produtos) — antes disso não há o
-     * que perder e o aviso seria só barulho. Fechável, volta em uma semana.
+     * que perder e o aviso seria só barulho. Fechável; volta em 3, 7, 15 e
+     * depois a cada 30 dias, conforme a pessoa vai fechando
+     * ({@link CloudBannerSchedule}).
      */
     private void updateCloudBanner() {
         View banner = findViewById(R.id.cloudBanner);
@@ -901,10 +903,8 @@ public class MainActivity extends BaseActivity {
         android.content.SharedPreferences prefs =
                 getSharedPreferences(CLOUD_BANNER_PREFS, MODE_PRIVATE);
         long fechadoEm = prefs.getLong(CLOUD_BANNER_FECHADO_EM, 0L);
-        // Carimbo no futuro é relógio errado, não silêncio: sem o `>= 0` um
-        // aparelho adiantado na hora de fechar esconderia o aviso por meses.
-        long desdeQueFechou = System.currentTimeMillis() - fechadoEm;
-        if (desdeQueFechou >= 0 && desdeQueFechou < CLOUD_BANNER_SILENCIO_MS) {
+        int fechamentos = prefs.getInt(CLOUD_BANNER_FECHAMENTOS, 0);
+        if (!CloudBannerSchedule.podeMostrar(System.currentTimeMillis(), fechadoEm, fechamentos)) {
             banner.setVisibility(View.GONE);
             return;
         }
@@ -935,24 +935,43 @@ public class MainActivity extends BaseActivity {
         TextView texto = findViewById(R.id.cloudBannerText);
         if (texto != null) {
             texto.setText(convite
-                    ? "Se o celular quebrar ou for roubado, seu estoque não vai com ele. Com conta, ele volta."
+                    ? "Seu estoque está só neste aparelho"
                     : "Seus " + produtos + " produtos estão só neste aparelho");
+        }
+        TextView subtitulo = findViewById(R.id.cloudBannerSubtitle);
+        if (subtitulo != null) {
+            subtitulo.setText(convite
+                    ? "Se o celular quebrar ou for roubado, ele não vai junto. Com uma conta grátis, ele volta."
+                    : "Se o celular quebrar ou sumir, o estoque vai junto. Com uma conta grátis, tudo fica salvo na nuvem.");
         }
         banner.setVisibility(View.VISIBLE);
         if (convite) {
             conviteDeContaNaTela = true;
             prefs.edit().putBoolean(CLOUD_BANNER_CONVITE_FEITO, true).apply();
         }
-        banner.setOnClickListener(v -> {
+        View.OnClickListener abrirConta = v -> {
             Analytics.track(this, "signup.prompt_clicked", Analytics.props("surface", superficie));
             startActivity(new Intent(this, AccountActivity.class));
-        });
+        };
+        banner.setOnClickListener(abrirConta);
+        View cta = findViewById(R.id.cloudBannerCta);
+        if (cta != null) {
+            cta.setOnClickListener(abrirConta);
+        }
         View fechar = findViewById(R.id.cloudBannerClose);
         if (fechar != null) {
             fechar.setOnClickListener(v -> {
-                prefs.edit().putLong(CLOUD_BANNER_FECHADO_EM, System.currentTimeMillis()).apply();
+                // Quem fechou numa versão antiga não tem contagem: esse
+                // fechamento conta como o segundo.
+                int total = Math.max(prefs.getInt(CLOUD_BANNER_FECHAMENTOS, 0),
+                        prefs.getLong(CLOUD_BANNER_FECHADO_EM, 0L) > 0 ? 1 : 0) + 1;
+                prefs.edit()
+                        .putLong(CLOUD_BANNER_FECHADO_EM, System.currentTimeMillis())
+                        .putInt(CLOUD_BANNER_FECHAMENTOS, total)
+                        .apply();
                 banner.setVisibility(View.GONE);
-                Analytics.track(this, "signup.prompt_dismissed", Analytics.props("surface", superficie));
+                Analytics.track(this, "signup.prompt_dismissed",
+                        Analytics.props("surface", superficie, "dismissals", total));
             });
         }
         // O convite do primeiro produto sai uma vez por aparelho, então tem
