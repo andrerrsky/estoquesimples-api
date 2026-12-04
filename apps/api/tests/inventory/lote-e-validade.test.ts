@@ -24,9 +24,11 @@ beforeEach(async () => {
 });
 
 /** `YYYY-MM-DD` a tantos dias de hoje, que é como a validade chega e volta. */
+// O dia no fuso do negócio, como o servidor conta "hoje". Em UTC, das 21h à
+// meia-noite de Brasília já é o dia seguinte, e o teste falhava nesse horário.
 function dia(offset: number): string {
   const data = new Date(Date.now() + offset * 86_400_000);
-  return data.toISOString().slice(0, 10);
+  return data.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
 }
 
 async function empresa(user: RegisteredUser): Promise<string> {
