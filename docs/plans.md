@@ -97,3 +97,8 @@ canal. Na web valem os mesmos limites: o teto de produtos é conferido a cada
 cadastro ou importação (403 `PLAN_LIMIT_REACHED`) e, sem o recurso de equipe,
 só o proprietário usa o estoque na nuvem (os demais veem a explicação em vez
 do estoque).
+
+**Duas empresas, uma conta Google.** A Google Play aceita uma só assinatura
+do produto por conta Google. Quem assinou a primeira empresa pela Play assina
+a segunda pela web (Asaas); o app, desde a v46, explica isso e abre a web já
+na empresa certa. Cada empresa continua com a sua assinatura.

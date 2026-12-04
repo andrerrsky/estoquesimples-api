@@ -112,6 +112,11 @@ inicial ou pelo `LocalMerge`.
   empresa também pode ter assinado pela web (Asaas); para o app não muda
   nada — `GET /entitlement` devolve o mesmo retrato, qualquer que seja o
   provedor. Não ofereça gerenciar pela Play uma assinatura que não veio dela.
+  A Play aceita **uma** assinatura do produto por conta Google: quem já
+  assina uma empresa pela Play e tenta a segunda recebe erro 5 do Billing.
+  Desde a v46 o app confere antes (`PlayBilling.findSubscriptionOfOtherWorkspace`,
+  pelo `obfuscatedAccountId` = SHA-256 da empresa) e leva a assinar pela web,
+  já na empresa certa (`WebHandoff`).
 
 ## Integrações com a API
 

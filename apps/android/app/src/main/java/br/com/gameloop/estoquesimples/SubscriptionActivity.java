@@ -109,6 +109,11 @@ public class SubscriptionActivity extends BaseActivity {
     private Button webButton;
     /** A conferência silenciosa com a Google Play já rodou nesta visita. */
     private boolean playChecked;
+    /**
+     * Esta conta Google já assina pela Play para outra empresa. A Play não
+     * vende a segunda assinatura do mesmo produto; esta empresa assina pela web.
+     */
+    private boolean playOwnedByOtherWorkspace;
 
     private final Runnable playConnectTimeout = () -> {
         if (isFinishing() || (playBilling != null && playBilling.isReady())) {
@@ -418,6 +423,12 @@ public class SubscriptionActivity extends BaseActivity {
             if (isFinishing() || error != null || entitlements.isPaid() || linkingInFlight) {
                 return;
             }
+            // A assinatura desta conta Google é de outra empresa: vincular
+            // aqui só daria "token em uso". Guarda para a hora de assinar.
+            if (PlayBilling.findSubscriptionOfOtherWorkspace(purchases, session.workspaceId()) != null) {
+                playOwnedByOtherWorkspace = true;
+                return;
+            }
             Purchase found = PlayBilling.findPurchasedSubscription(purchases);
             if (found != null) {
                 pending.save(found.getPurchaseToken());
@@ -643,6 +654,32 @@ public class SubscriptionActivity extends BaseActivity {
             return;
         }
 
+        if (playOwnedByOtherWorkspace) {
+            showSubscribeOnWeb("already_owned");
+            return;
+        }
+        // Confere antes de abrir a compra: se esta conta Google já assina
+        // para outra empresa, a Play responderia só "erro 5".
+        setBusy(true);
+        playBilling.queryPurchases((purchases, error) -> main.post(() -> {
+            if (isFinishing()) {
+                return;
+            }
+            setBusy(false);
+            if (error == null
+                    && PlayBilling.findSubscriptionOfOtherWorkspace(purchases, session.workspaceId()) != null) {
+                playOwnedByOtherWorkspace = true;
+                showSubscribeOnWeb("already_owned");
+                return;
+            }
+            launchPlaySubscribe();
+        }));
+    }
+
+    private void launchPlaySubscribe() {
+        if (currentOffer == null || playBilling == null || !playBilling.isReady()) {
+            return;
+        }
         String obfuscated = PlayBilling.obfuscatedAccountId(session.workspaceId());
         BillingResult result = playBilling.launchSubscribe(this, currentOffer, obfuscated);
         if (result.getResponseCode() != BillingClient.BillingResponseCode.OK) {
@@ -677,7 +714,22 @@ public class SubscriptionActivity extends BaseActivity {
             });
             return;
         }
-        if (billingResult.getResponseCode() != BillingClient.BillingResponseCode.OK
+        int code = billingResult.getResponseCode();
+        if (code == BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED
+                || code == BillingClient.BillingResponseCode.DEVELOPER_ERROR) {
+            // É o que a Play responde quando esta conta Google já assina o
+            // produto (para outra empresa). A conferência antes da compra
+            // pega quase sempre; isto cobre a corrida.
+            Analytics.track(this, "purchase.failed",
+                    Analytics.props("reason", "already_owned", "code", code));
+            main.post(() -> {
+                setBusy(false);
+                playOwnedByOtherWorkspace = true;
+                showSubscribeOnWeb(null);
+            });
+            return;
+        }
+        if (code != BillingClient.BillingResponseCode.OK
                 || purchases == null) {
             Analytics.track(this, "purchase.failed",
                     Analytics.props("reason", "billing_error", "code", billingResult.getResponseCode()));
@@ -740,6 +792,12 @@ public class SubscriptionActivity extends BaseActivity {
                 setBusy(false);
                 Toast.makeText(this, "Nenhuma assinatura encontrada nesta conta Google.",
                         Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (found == PlayBilling.findSubscriptionOfOtherWorkspace(purchases, session.workspaceId())) {
+                setBusy(false);
+                playOwnedByOtherWorkspace = true;
+                showSubscribeOnWeb(null);
                 return;
             }
             pending.save(found.getPurchaseToken());
@@ -889,6 +947,32 @@ public class SubscriptionActivity extends BaseActivity {
         retryButton.setEnabled(true);
         manageButton.setEnabled(!busy);
         if (webButton != null) webButton.setEnabled(!busy);
+    }
+
+    /**
+     * Explica que a Play aceita uma assinatura por conta Google e leva à web,
+     * já nesta empresa (o {@link WebHandoff} leva a empresa junto). É o mesmo
+     * plano Equipe e vale no app.
+     *
+     * @param trackReason motivo do {@code purchase.failed}, ou null se já foi registrado
+     */
+    private void showSubscribeOnWeb(@Nullable String trackReason) {
+        if (trackReason != null) {
+            Analytics.track(this, "purchase.failed", Analytics.props("reason", trackReason));
+        }
+        String empresa = session.workspaceName();
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Assine esta empresa pela web")
+                .setMessage("Esta conta do Google já tem uma assinatura do Estoque Simples, "
+                        + "usada por outra empresa. A Google Play aceita só uma assinatura por conta."
+                        + "\n\nPara assinar " + (empresa != null && !empresa.isEmpty() ? empresa : "esta empresa")
+                        + ", use a versão web: é o mesmo plano Equipe e vale no aplicativo.")
+                .setPositiveButton("Assinar pela web", (d, w) -> {
+                    Analytics.track(this, "paywall.web_opened", Analytics.props("reason", "already_owned"));
+                    WebHandoff.open(this, "/app/plano", this::setBusy);
+                })
+                .setNegativeButton("Agora não", null)
+                .show();
     }
 
     private void showMessage(String mensagem) {

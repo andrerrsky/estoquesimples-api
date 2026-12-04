@@ -79,6 +79,7 @@ export const AnalyticsEventName = {
 
   // Assinatura
   PAYWALL_VIEWED: 'paywall.viewed',
+  PAYWALL_WEB_OPENED: 'paywall.web_opened',
   PURCHASE_STARTED: 'purchase.started',
   PURCHASE_FAILED: 'purchase.failed',
   PURCHASE_COMPLETED: 'purchase.completed',
@@ -190,12 +191,13 @@ export const ANALYTICS_EVENT_CATALOG: AnalyticsEventDefinition[] = [
   { name: 'sync.pulled', source: 'server', description: 'O aparelho baixou da nuvem alterações feitas em outro aparelho ou na web.', properties: { changes: 'n' } },
   { name: 'sync.conflict_resolved', source: 'server', description: 'Conflito resolvido pelo usuário.', properties: { choice: 'meu | servidor | restaurar' } },
   { name: 'paywall.viewed', source: 'app', description: 'Tela de assinatura exibida.', properties: { trigger: 'de onde veio' } },
+  { name: 'paywall.web_opened', source: 'app', description: 'Android mandou assinar pela web porque a conta Google já assina pela Play para outra empresa (a Play aceita uma assinatura por conta).', properties: { reason: 'already_owned' } },
   { name: 'purchase.started', source: 'app', description: 'Fluxo de compra iniciado.' },
   { name: 'play.clicked', source: 'app', description: 'Clicou no link da Google Play numa página do site (com a origem do anúncio no referrer).', properties: { page: 'página de onde saiu' } },
   { name: 'checkout.opened', source: 'app', description: 'Janela de assinatura da web aberta (escolha de ciclo e pagamento).', properties: { origin: 'de onde veio (plano, limite_produtos, equipe…)' } },
   { name: 'checkout.failed', source: 'app', description: 'Contratação pela web não gerou a fatura (erro de validação ou da API).', properties: { reason: 'campo ou código do erro' } },
   { name: 'purchase.completed', source: 'app', description: 'Pagamento da assinatura confirmado e plano Equipe liberado (web pelo Asaas; Android quando a compra da Google Play é vinculada).', properties: { cycle: 'MONTHLY | SEMIANNUALLY | YEARLY (web)', value: 'valor cobrado em reais (web)', source: 'app | background (Android: na tela ou pela tarefa em segundo plano)' } },
-  { name: 'purchase.failed', source: 'app', description: 'Compra não concluída.', properties: { reason: 'código do Billing' } },
+  { name: 'purchase.failed', source: 'app', description: 'Compra não concluída.', properties: { reason: 'user_canceled | billing_error | launch | already_owned (conta Google já assina para outra empresa)', code: 'código do Billing' } },
   { name: 'subscription.linked', source: 'server', description: 'Assinatura vinculada à empresa.', properties: { planKey: 'plano', state: 'estado' } },
   { name: 'subscription.state_changed', source: 'server', description: 'Estado da assinatura mudou.', properties: { from: 'estado', to: 'estado' } },
   { name: 'low_stock.notified', source: 'app', description: 'Notificação de estoque baixo exibida.', properties: { count: 'produtos' } },

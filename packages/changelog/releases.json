@@ -1,7 +1,16 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-02",
+  "updatedAt": "2026-12-03",
   "releases": [
+    {
+      "version": 46,
+      "date": "2026-12-03",
+      "title": "Assinar a segunda empresa sem erro",
+      "highlights": [],
+      "fixes": [
+        "Quem já assinava uma empresa pela Google Play recebia um erro ao assinar a segunda. A Play aceita só uma assinatura por conta do Google, então agora o app explica e leva direto para assinar pela web, já na empresa certa."
+      ]
+    },
     {
       "version": 45,
       "date": "2026-12-02",
