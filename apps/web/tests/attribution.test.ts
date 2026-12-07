@@ -84,8 +84,9 @@ describe('origem do cadastro (primeiro toque)', () => {
 describe('textos por segmento', () => {
   it('título da página inicial e dica do estoque vazio só para segmentos conhecidos', async () => {
     const { landingTitleFor } = await import('../src/pages/LandingPage');
-    expect(landingTitleFor('salao')).toContain('salão');
-    expect(landingTitleFor('planilha')).toContain('planilha');
+    // Desde dez/2026 os títulos falam da dor, não do ramo nem de planilha.
+    expect(landingTitleFor('salao')).toContain('acabado');
+    expect(landingTitleFor('planilha')).toContain('bate');
     expect(landingTitleFor('qualquer')).toBeNull();
     expect(landingTitleFor(null)).toBeNull();
   });

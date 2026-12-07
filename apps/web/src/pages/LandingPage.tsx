@@ -310,24 +310,34 @@ function useChatReady(): boolean {
 }
 
 /**
- * Título da página inicial por segmento, conforme o `utm_content` do anúncio:
- * quem busca "estoque salão de beleza" vê a página falar de salão. Lista
- * fechada; qualquer outro valor fica com o título padrão.
+ * Título da página inicial conforme o `utm_content` do anúncio. Desde
+ * dez/2026 nenhum fala de um ramo só nem de planilha: a base vai de ateliê a
+ * oficina, ótica e farmácia, e o que todos têm em comum é a dor (produto que
+ * acaba sem ninguém ver, conta que não fecha). Cada título tem duas partes,
+ * separadas pelo primeiro "? " ou ". ": a dor e a resposta, que a página
+ * pinta na cor da marca. Lista fechada; outro valor fica com o padrão.
  */
 const SEGMENT_TITLES: Record<string, string> = {
-  salao: 'Controle de estoque para o seu salão, sem planilha.',
-  roupas: 'Controle de estoque para a sua loja de roupas, no celular.',
-  mercearia: 'Controle de estoque para mercearia e mercadinho.',
-  cosmeticos: 'Controle de estoque para a sua loja de cosméticos.',
-  planilha: 'Troque a planilha de estoque por um app grátis.',
+  salao: 'O cliente pediu e tinha acabado? Isso não acontece mais.',
+  roupas: 'O cliente pediu e tinha acabado? Isso não acontece mais.',
+  mercearia: 'O cliente pediu e tinha acabado? Isso não acontece mais.',
+  cosmeticos: 'O cliente pediu e tinha acabado? Isso não acontece mais.',
+  generico: 'O cliente pediu e tinha acabado? Isso não acontece mais.',
+  planilha: 'O estoque nunca bate no fim do dia? Agora bate.',
+  sitelink_planilha: 'O estoque nunca bate no fim do dia? Agora bate.',
   // Campanha de Pesquisa (10/11/2026): grupos e sitelinks.
-  app: 'App de controle de estoque grátis, no celular e no computador.',
-  generico: 'Controle de estoque simples para pequenas lojas.',
-  sitelink_planilha: 'Troque a planilha de estoque por um app grátis.',
-  sitelink_codigo: 'Leia o código de barras e ache o produto na hora.',
-  sitelink_equipe: 'Toda a sua equipe no mesmo estoque.',
-  sitelink_comece: 'Comece grátis: seu estoque pronto em 2 minutos.',
+  app: 'Venda perdida por falta de produto? No celular, você vê antes.',
+  sitelink_codigo: 'Procurando produto na prateleira? Aponte a câmera e pronto.',
+  sitelink_equipe: 'Cada um anota de um jeito? Agora é um estoque só.',
+  sitelink_comece: 'Pare de perder venda por falta de produto. Comece grátis hoje.',
 };
+
+/** Divide o título no primeiro "? " ou ". ": a dor e a resposta. */
+export function splitTitle(title: string): [string, string | null] {
+  const match = /[?.] /.exec(title);
+  if (!match) return [title, null];
+  return [title.slice(0, match.index + 1), title.slice(match.index + 2)];
+}
 
 export function landingTitleFor(content: string | null): string | null {
   return content ? (SEGMENT_TITLES[content] ?? null) : null;
@@ -384,14 +394,17 @@ const HERO_STATS: { icon: IconName; value: string; label: string }[] = [
   { icon: 'sparkle', value: 'R$ 0', label: 'para começar, sem cartão' },
 ];
 
-/** Para quem é: palavras que as pessoas buscam e em que se reconhecem. */
+/**
+ * Para quem é: ramos que existem na base (Painel › Empresas, dez/2026), não
+ * uma lista de nicho. São palavras em que a pessoa se reconhece.
+ */
 const SEGMENTS: { icon: IconName; label: string }[] = [
-  { icon: 'box', label: 'Mercearia' },
-  { icon: 'tag', label: 'Loja de roupas' },
-  { icon: 'sparkle', label: 'Cosméticos e salão' },
-  { icon: 'heart', label: 'Pet shop' },
-  { icon: 'book', label: 'Papelaria' },
-  { icon: 'building', label: 'Distribuidora' },
+  { icon: 'tag', label: 'Roupas e calçados' },
+  { icon: 'sparkle', label: 'Beleza e cosméticos' },
+  { icon: 'palette', label: 'Ateliê e artesanato' },
+  { icon: 'settings', label: 'Oficina e peças' },
+  { icon: 'heart', label: 'Farmácia e ótica' },
+  { icon: 'box', label: 'Mercado e alimentos' },
 ];
 
 /**
@@ -536,12 +549,17 @@ export function LandingPage() {
         <section className="hm-hero" data-ga-local="hero" aria-labelledby="lp-titulo">
           <div className="hm-hero__text">
             <p className="hm-pill">Controle de estoque para pequenos negócios</p>
-            <h1 className="hm-title" id="lp-titulo">
-              {segmentTitle ?? (
-                <>
-                  Saiba o que tem. <span className="hm-title__accent">Reponha antes de faltar.</span>
-                </>
-              )}
+            <h1 className={segmentTitle && segmentTitle.length > 42 ? 'hm-title hm-title--long' : 'hm-title'} id="lp-titulo">
+              {(() => {
+                const [pain, answer] = splitTitle(segmentTitle ?? 'Saiba o que tem. Reponha antes de faltar.');
+                return answer ? (
+                  <>
+                    {pain} <span className="hm-title__accent">{answer}</span>
+                  </>
+                ) : (
+                  pain
+                );
+              })()}
             </h1>
             <p className="hm-lead">Registre o que entra e o que sai em segundos, no celular ou no computador. O app avisa o que está acabando. Sem planilha e sem caderno.</p>
             <div className="hm-hero__cta">
@@ -596,7 +614,7 @@ export function LandingPage() {
         </section>
 
         <section className="hm-segments" aria-labelledby="hm-segmentos">
-          <h2 className="hm-segments__title" id="hm-segmentos">Feito para quem cuida do próprio balcão</h2>
+          <h2 className="hm-segments__title" id="hm-segmentos">Para qualquer negócio que vende o que tem em estoque</h2>
           <ul className="hm-segments__list">
             {SEGMENTS.map((segment) => (
               <li key={segment.label}>

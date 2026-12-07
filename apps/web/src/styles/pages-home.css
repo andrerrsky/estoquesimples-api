@@ -206,6 +206,9 @@
   max-width: 620px;
   text-wrap: balance;
 }
+.hm-title--long {
+  font-size: clamp(36px, 4.6vw, 56px);
+}
 .hm-title__accent {
   display: block;
   color: var(--brand);
@@ -370,7 +373,7 @@
 /* ---------- Segmentos ---------- */
 .hm-segments {
   max-width: calc(var(--hm-max) - 2 * var(--hm-x));
-  margin: -8px auto 0;
+  margin: 24px auto 0;
   padding: 26px 32px;
   border-radius: 18px;
   background: #fff;
@@ -391,15 +394,15 @@
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 14px 24px;
+  justify-content: center;
+  gap: 14px 30px;
 }
 .hm-segments__list li {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   font-weight: 650;
-  font-size: 16px;
+  font-size: 15px;
   color: var(--hm-ink);
 }
 .hm-segments__list svg {
