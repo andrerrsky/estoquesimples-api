@@ -21,6 +21,11 @@
   font-size: var(--fs-supporting);
   line-height: 1.45;
 }
+/* Link no meio do texto: sublinhado, não só a cor (Lighthouse, link-in-text-block). */
+.cookie-consent__text a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .cookie-consent__actions {
   display: flex;
   flex-shrink: 0;

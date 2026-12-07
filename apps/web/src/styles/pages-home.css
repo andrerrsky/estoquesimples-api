@@ -116,6 +116,7 @@
   z-index: 2;
 }
 .hm-brand {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -144,6 +145,9 @@
 .hm-nav__login:hover {
   color: var(--brand);
   text-decoration: none;
+}
+.hm-nav__signup {
+  white-space: nowrap;
 }
 .hm-nav__actions {
   display: flex;
@@ -341,7 +345,6 @@
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.92);
   box-shadow: var(--hm-shadow);
-  backdrop-filter: blur(6px);
 }
 .hm-stat__icon {
   flex: none;
@@ -446,56 +449,73 @@
   background: linear-gradient(180deg, var(--hm-tint) 0%, var(--hm-tint-2) 100%);
 }
 
-/* A dor, em três cenas */
-.hm-pains {
+/* A dor: comparação em duas colunas, sem ícones. A coluna da esquerda é a
+   cena (texto escuro, aspas tipográficas); a da direita, a resposta, no
+   fundo azul-claro da marca. */
+.hm-compare {
+  border: 1px solid var(--hm-line);
+  border-radius: 20px;
+  overflow: hidden;
+  background: #fff;
+}
+.hm-compare__head,
+.hm-compare__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.hm-compare__head span {
+  padding: 16px 32px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--hm-text);
+  border-bottom: 1px solid var(--hm-line);
+}
+.hm-compare__head span + span {
+  color: var(--brand);
+  background: var(--brand-tint);
+}
+.hm-compare__list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
+  counter-reset: cena;
 }
-.hm-pain {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 26px;
-  border: 1px solid var(--hm-line);
-  border-radius: 18px;
-  background: #fff;
+.hm-compare__row + .hm-compare__row {
+  border-top: 1px solid var(--hm-line);
 }
-.hm-pain__icon {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-.hm-pain__scene {
+.hm-compare__pain,
+.hm-compare__fix {
   margin: 0;
+  padding: 26px 32px;
+}
+.hm-compare__pain {
+  counter-increment: cena;
+  display: flex;
+  gap: 18px;
   font-size: 19px;
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 1.4;
   letter-spacing: -0.01em;
   color: var(--hm-ink);
-  flex: 1;
 }
-.hm-pain__fix {
-  margin: 0;
-  padding-top: 14px;
-  border-top: 1px dashed var(--hm-line);
-  display: flex;
-  gap: 8px;
-  font-size: 15px;
-  line-height: 1.5;
-  color: var(--hm-text);
-}
-.hm-pain__fix svg {
+.hm-compare__pain::before {
+  content: counter(cena, decimal-leading-zero);
   flex: none;
-  margin-top: 3px;
-  color: var(--success);
+  font-family: var(--lp-display);
+  font-size: 15px;
+  line-height: 1.75;
+  color: var(--text-faint);
+}
+.hm-compare__fix {
+  display: flex;
+  align-items: center;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--hm-ink);
+  background: var(--brand-tint);
+  border-left: 3px solid var(--brand);
 }
 
 /* Recursos em colunas, com divisórias, como na referência */
@@ -813,55 +833,80 @@
   color: var(--brand);
 }
 
-/* Rodapé */
+/* Rodapé: marca e redes à esquerda, três colunas de links com título, e uma
+   linha final com o copyright. No tablet a marca ocupa a linha de cima; no
+   celular as colunas ficam duas a duas. */
 .hm-footer {
-  margin-top: 72px;
+  margin-top: 80px;
   border-top: 1px solid var(--hm-line);
+  background: var(--hm-tint-2);
 }
 .hm-footer__inner {
   max-width: var(--hm-max);
   margin: 0 auto;
-  padding: 32px var(--hm-x) 40px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 18px 32px;
+  padding: 56px var(--hm-x) 40px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
+  gap: 40px 32px;
 }
-.hm-footer__brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 700;
-}
-.hm-footer__brand span {
-  font-weight: 400;
+.hm-footer__about p {
+  margin: 14px 0 18px;
+  max-width: 300px;
+  font-size: 14px;
+  line-height: 1.6;
   color: var(--hm-text);
 }
-.hm-footer__links {
+.hm-footer__about .social-links {
+  margin-left: -8px;
+}
+.hm-footer__col h2 {
+  margin: 0 0 14px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--hm-ink);
+}
+.hm-footer__col ul {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  flex: 1;
+  flex-direction: column;
+  gap: 4px;
 }
-.hm-footer__links a,
+.hm-footer__col a,
 .hm-footer__button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
   color: var(--hm-text);
-  font-size: 14px;
+  font-size: 15px;
+  text-align: left;
 }
 .hm-footer__button {
   padding: 0;
   border: 0;
   background: none;
   font: inherit;
-  font-size: 14px;
+  font-size: 15px;
   cursor: pointer;
 }
-.hm-footer__links a:hover,
+.hm-footer__col a:hover,
 .hm-footer__button:hover {
   color: var(--brand);
+  text-decoration: none;
+}
+.hm-footer__bottom {
+  max-width: var(--hm-max);
+  margin: 0 auto;
+  padding: 20px var(--hm-x) 28px;
+  border-top: 1px solid var(--hm-line);
+}
+.hm-footer__bottom p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--hm-text);
 }
 
 /* ---------- Telas médias ---------- */
@@ -897,6 +942,12 @@
 @media (max-width: 920px) {
   .hm-nav__links {
     display: none;
+  }
+  .hm-footer__inner {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .hm-footer__about {
+    grid-column: 1 / -1;
   }
   .hm-nav__actions {
     margin-left: auto;
@@ -1001,16 +1052,6 @@
   .hm-head {
     margin-bottom: 28px;
   }
-  .hm-pains {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-  }
-  .hm-pain {
-    padding: 20px;
-  }
-  .hm-pain__scene {
-    font-size: 17px;
-  }
   .hm-features {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     row-gap: 28px;
@@ -1060,12 +1101,75 @@
   .hm-final__cta .hm-btn {
     width: 100%;
   }
+}
+
+@media (max-width: 860px) {
+  .hm-compare__head {
+    display: none;
+  }
+  .hm-compare__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hm-compare__pain {
+    padding: 22px 20px 14px;
+    font-size: 17px;
+    gap: 12px;
+  }
+  .hm-compare__pain::before {
+    font-size: 13px;
+  }
+  .hm-compare__fix {
+    margin: 0 16px 18px;
+    padding: 14px 16px;
+    border-radius: 12px;
+    font-size: 15px;
+  }
   .hm-footer {
-    margin-top: 40px;
+    margin-top: 48px;
   }
 }
 
-@media (max-width: 380px) {
+@media (max-width: 600px) {
+  .hm-footer__inner {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-top: 40px;
+    gap: 32px 20px;
+  }
+  /* "Conta" ocupa a linha inteira, com os links em duas colunas. */
+  .hm-footer__col:last-child {
+    grid-column: 1 / -1;
+  }
+  .hm-footer__col:last-child ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 20px;
+  }
+  .hm-footer__col:last-child li:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* No celular o botão do topo fica "Criar conta": cabe sem quebrar linha. */
+@media (max-width: 480px) {
+  .hm-nav__extra {
+    display: none;
+  }
+  .hm-nav .hm-btn--sm {
+    padding: 0 14px;
+  }
+  .hm-nav {
+    gap: 12px;
+  }
+  .hm-nav .hm-brand {
+    gap: 8px;
+    font-size: 16px;
+  }
+  .hm-nav .hm-brand .logo {
+    width: 28px;
+    height: 28px;
+  }
+}
+@media (max-width: 350px) {
   .hm-nav__login {
     display: none;
   }

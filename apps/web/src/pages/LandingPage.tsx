@@ -377,8 +377,8 @@ const SECTIONS = [
  */
 const HERO_PHOTO = {
   src: '/assets/landing/empreendedora-v2-737.webp',
-  srcSet: '/assets/landing/empreendedora-v2-420.webp 420w, /assets/landing/empreendedora-v2-737.webp 737w',
-  sizes: '(max-width: 860px) 300px, 420px',
+  srcSet: '/assets/landing/empreendedora-v2-420.webp 420w, /assets/landing/empreendedora-v2-560.webp 560w, /assets/landing/empreendedora-v2-737.webp 737w',
+  sizes: '(max-width: 860px) 260px, 330px',
   width: 737,
   height: 1341,
 };
@@ -412,19 +412,16 @@ const SEGMENTS: { icon: IconName; label: string }[] = [
  * escritos por nós, não depoimentos; cada resposta cita um recurso que existe
  * no plano Gratuito.
  */
-const PAINS: { icon: IconName; scene: string; fix: string }[] = [
+const PAINS: { scene: string; fix: string }[] = [
   {
-    icon: 'alert',
     scene: 'O produto acabou e você só descobriu com o cliente no balcão.',
     fix: 'O app destaca o que chegou no mínimo. Você repõe antes de faltar.',
   },
   {
-    icon: 'history',
     scene: 'No fim do dia, o caderno diz uma coisa e a prateleira, outra.',
     fix: 'Cada entrada e saída fica registrada. Errou? Estorna e o histórico mostra.',
   },
   {
-    icon: 'chart',
     scene: 'Tem dinheiro parado em mercadoria que ninguém compra.',
     fix: 'O relatório mostra quanto vale o estoque, por produto e por categoria.',
   },
@@ -539,7 +536,9 @@ export function LandingPage() {
           ) : (
             <>
               <a href="/entrar" className="hm-nav__login">Entrar</a>
-              <a href="/criar-conta" className="hm-btn hm-btn--primary hm-btn--sm">Criar conta grátis</a>
+              <a href="/criar-conta" className="hm-btn hm-btn--primary hm-btn--sm hm-nav__signup">
+                Criar conta<span className="hm-nav__extra"> grátis</span>
+              </a>
             </>
           )}
         </div>
@@ -627,21 +626,28 @@ export function LandingPage() {
         <section className="hm-section" aria-labelledby="hm-dor">
           <div className="hm-head">
             <h2 className="hm-h2" id="hm-dor">Estoque de cabeça sai caro.</h2>
-            <p className="hm-sub">Três cenas que todo lojista conhece.</p>
+            <p className="hm-sub">Três cenas que todo lojista conhece, e o que muda com o app.</p>
           </div>
-          <ul className="hm-pains">
-            {PAINS.map((pain) => (
-              <li key={pain.icon} className="hm-pain">
-                <span className="hm-pain__icon" aria-hidden="true">
-                  <Icon name={pain.icon} size={20} />
-                </span>
-                <p className="hm-pain__scene">{pain.scene}</p>
-                <p className="hm-pain__fix">
-                  <Icon name="check" size={16} aria-hidden="true" /> {pain.fix}
-                </p>
-              </li>
-            ))}
-          </ul>
+          <div className="hm-compare">
+            <div className="hm-compare__head" aria-hidden="true">
+              <span>Sem controle</span>
+              <span>Com o Estoque Simples</span>
+            </div>
+            <ol className="hm-compare__list">
+              {PAINS.map((pain) => (
+                <li key={pain.scene} className="hm-compare__row">
+                  <p className="hm-compare__pain">
+                    <span className="sr-only">Sem controle: </span>
+                    {pain.scene}
+                  </p>
+                  <p className="hm-compare__fix">
+                    <span className="sr-only">Com o Estoque Simples: </span>
+                    {pain.fix}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </div>
         </section>
 
         <section className="hm-section" id="recursos" aria-labelledby="hm-recursos">
@@ -785,34 +791,56 @@ export function LandingPage() {
 
       <footer className="hm-footer">
         <div className="hm-footer__inner">
-          <div className="hm-footer__brand">
-            <Logo size={26} /> Estoque Simples <span>© {year}</span>
+          <div className="hm-footer__about">
+            <a href="/" className="hm-brand">
+              <Logo size={30} /> Estoque Simples
+            </a>
+            <p>Controle de estoque para pequenos negócios, no celular e no computador.</p>
+            <SocialLinks />
           </div>
-          <ul className="hm-footer__links">
-            <li><a href="/blog">Blog</a></li>
-            <li><a href="/planilha-de-controle-de-estoque">Planilha grátis</a></li>
-            <li><a href="/ajuda">Central de ajuda</a></li>
-            {/* Só quando o chat está na página (telas largas): no celular o
-                visitante não tem canal sem conta, e a Central de ajuda já está ao lado. */}
-            {chatReady && (
+          <nav className="hm-footer__col" aria-labelledby="hm-rodape-produto">
+            <h2 id="hm-rodape-produto">Produto</h2>
+            <ul>
+              <li><a href="#recursos">Recursos</a></li>
+              <li><a href="#planos">Planos</a></li>
+              <li><a href="/plataformas">Onde usar</a></li>
+              <li><a href="/video">Vídeo</a></li>
+            </ul>
+          </nav>
+          <nav className="hm-footer__col" aria-labelledby="hm-rodape-ajuda">
+            <h2 id="hm-rodape-ajuda">Ajuda</h2>
+            <ul>
+              <li><a href="/ajuda">Central de ajuda</a></li>
+              {/* Só quando o chat está na página (telas largas): no celular o
+                  visitante não tem canal sem conta, e a Central de ajuda já está ao lado. */}
+              {chatReady && (
+                <li>
+                  <button type="button" className="hm-footer__button" onClick={openSupportChat}>
+                    Fale com o suporte
+                  </button>
+                </li>
+              )}
+              <li><a href="/blog">Blog</a></li>
+              <li><a href="/planilha-de-controle-de-estoque">Planilha grátis</a></li>
+            </ul>
+          </nav>
+          <nav className="hm-footer__col" aria-labelledby="hm-rodape-conta">
+            <h2 id="hm-rodape-conta">Conta</h2>
+            <ul>
+              <li><a href="/entrar">Entrar</a></li>
+              <li><a href="/criar-conta">Criar conta</a></li>
+              <li><a href="/termos">Termos de Uso</a></li>
+              <li><a href="/privacidade">Privacidade</a></li>
               <li>
-                <button type="button" className="hm-footer__button" onClick={openSupportChat}>
-                  Fale com o suporte
+                <button type="button" className="hm-footer__button" onClick={openCookiePreferences}>
+                  Preferências de cookies
                 </button>
               </li>
-            )}
-            <li><a href="/plataformas">Onde usar</a></li>
-            <li><a href="/video">Vídeo</a></li>
-            <li><a href="/termos">Termos de Uso</a></li>
-            <li><a href="/privacidade">Política de Privacidade</a></li>
-            <li>
-              <button type="button" className="hm-footer__button" onClick={openCookiePreferences}>
-                Preferências de cookies
-              </button>
-            </li>
-            <li><a href="/entrar">Entrar</a></li>
-          </ul>
-          <SocialLinks />
+            </ul>
+          </nav>
+        </div>
+        <div className="hm-footer__bottom">
+          <p>© {year} Estoque Simples. Todos os direitos reservados.</p>
         </div>
       </footer>
     </div>
