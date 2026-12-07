@@ -31,8 +31,11 @@ interface BrandAside {
 /** Moldura das telas de entrada: a marca à esquerda, o formulário à direita. */
 function AuthLayout({ title, subtitle, children, footer, aside }: { title: string; subtitle?: ReactNode; children: ReactNode; footer?: ReactNode; aside?: BrandAside }) {
   const brand = useBrand();
+  // Sem marca de empresa, a moldura usa o visual da página inicial (fundo
+  // claro e a mesma foto); a página de entrada de uma empresa continua na cor dela.
+  const home = !brand && !aside;
   return (
-    <div className="auth">
+    <div className={home ? 'auth auth--home' : 'auth'}>
       <aside className="auth__aside">
         <Link to="/" className="auth__brand">
           <BrandMark size={36} />
@@ -44,12 +47,26 @@ function AuthLayout({ title, subtitle, children, footer, aside }: { title: strin
           </div>
         ) : (
           <div>
-            <p className="auth__headline">Seu estoque em dia, em qualquer aparelho.</p>
+            <p className="auth__headline">
+              Saiba o que tem. <span className="auth__accent">Reponha antes de faltar.</span>
+            </p>
             <ul className="auth__points">
-              <li><Icon name="check" /> Produtos, entradas e saídas com histórico de tudo</li>
-              <li><Icon name="check" /> Os mesmos dados no Android, na web e no iPhone (como web app)</li>
-              <li><Icon name="check" /> Grátis para você; plano Equipe para trabalhar em grupo</li>
+              <li><Icon name="check" /> Entradas, saídas e histórico de tudo</li>
+              <li><Icon name="check" /> Aviso do que está acabando</li>
+              <li><Icon name="check" /> Android, iPhone e computador com a mesma conta</li>
             </ul>
+          </div>
+        )}
+        {home && (
+          <div className="auth__art" aria-hidden="true">
+            <span className="auth__blob" />
+            <img className="auth__photo" src="/assets/landing/empreendedora-v2-420.webp" width={420} height={764} alt="" loading="lazy" />
+            <span className="auth__stat">
+              <Icon name="users" size={18} />
+              <span>
+                <strong>+100 mil</strong> usuários na Google Play
+              </span>
+            </span>
           </div>
         )}
         <p className="auth__foot">
