@@ -20,7 +20,7 @@ const SITE = 'https://estoquesimples.com.br';
 // não precisa de preload: sai.
 const html = render().replace(/^(<link\b[^>]*>)+/, '');
 if (!html.includes('id="lp-titulo"')) throw new Error('prerender: a página inicial não foi renderizada');
-if (!html.startsWith('<div class="lp">')) throw new Error('prerender: o HTML não começa pela página (hidratação falharia)');
+if (!/^<div class="lp[ "]/.test(html)) throw new Error('prerender: o HTML não começa pela página (hidratação falharia)');
 
 // A base é o landing.html que o Vite acabou de gerar (com a entrada leve e
 // os preloads dos seus pedaços), não o index.html da aplicação.

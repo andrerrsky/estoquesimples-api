@@ -3,12 +3,14 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { useAuthOptional } from '../auth/context';
 import { Icon, Logo, type IconName } from '../components/Icon';
 import { SocialLinks } from '../components/SocialLinks';
-import { ROLE_LABEL } from '../lib/labels';
 import { fmtCents } from '../lib/format';
 import { cycleOptions, lowestPerMonth } from '../lib/pricing';
 import type { WebPricing } from '../api/types';
 
+// pages-public.css continua aqui: /video e /planilha reaproveitam a folha
+// de estilo gerada para esta página (scripts/prerender.mjs).
 import '../styles/pages-public.css';
+import '../styles/pages-home.css';
 import { openCookiePreferences } from '../lib/ga';
 
 /**
@@ -69,18 +71,8 @@ const SAMPLE_PRODUCTS = [
   { name: 'Leite integral 1 L', meta: 'Bebidas', quantity: '60', unit: 'un', low: false, featured: false },
 ];
 
-const SAMPLE_MOVEMENTS = [
-  { label: 'Entrada', tone: 'in', name: 'Café torrado 500 g', sub: '09:14 · Marina', amount: '+12 un', reversed: false },
-  { label: 'Saída', tone: 'out', name: 'Açúcar cristal 1 kg', sub: '10:02 · João', amount: '-3 un', reversed: false },
-  { label: 'Saída', tone: 'out', name: 'Leite integral 1 L', sub: '10:40 · João · estornada', amount: '-6 un', reversed: true },
-  { label: 'Estorno', tone: 'neutral', name: 'Leite integral 1 L', sub: '10:52 · João', amount: '+6 un', reversed: false },
-];
-
-const SAMPLE_CATEGORIES = [
-  { name: 'Mercearia', value: 'R$ 883,62', share: 100 },
-  { name: 'Bebidas', value: 'R$ 329,40', share: 37 },
-  { name: 'Utilidades', value: 'R$ 26,00', share: 3 },
-];
+/** Título da aba; o mesmo do <title> de landing.html. */
+const PAGE_TITLE = 'Controle de estoque grátis no celular e na web · Estoque Simples';
 
 /**
  * Quando a página roda na entrada leve (`landing-main.tsx`), sem o
@@ -88,16 +80,6 @@ const SAMPLE_CATEGORIES = [
  * ainda não se sabe (trata como visitante).
  */
 export const LandingSessionContext = createContext<boolean | null>(null);
-
-/** Atalhos das seções: na barra em telas largas e numa linha que quebra no celular. */
-const SECTIONS = [
-  { href: '#video', label: 'Vídeo' },
-  { href: '#recursos', label: 'Recursos' },
-  { href: '#plataformas', label: 'Plataformas' },
-  { href: '#planos', label: 'Planos' },
-  { href: '#duvidas', label: 'Dúvidas' },
-  { href: '/blog', label: 'Blog' },
-];
 
 /**
  * A quantidade do produto em destaque, nos dois aparelhos: uma vez, logo
@@ -262,110 +244,12 @@ function VideoSection() {
   );
 }
 
-/** Histórico em miniatura: entrada, saídas e um estorno, com as cores da tela real. */
-function HistoryArt() {
-  return (
-    <div className="lp-panel" role="img" aria-label="Histórico: uma entrada, duas saídas e o estorno de uma saída lançada por engano, cada linha com horário e quem lançou.">
-      <div className="card card--flush">
-        <div className="lp-panel__head">
-          Histórico <span>hoje</span>
-        </div>
-        <div className="list">
-          {SAMPLE_MOVEMENTS.map((movement) => (
-            <div key={`${movement.name}-${movement.sub}`} className={`list__item lp-move ${movement.reversed ? 'lp-move--reversed' : ''}`}>
-              <span className={`type-badge type-badge--${movement.tone}`}>{movement.label}</span>
-              <div className="list__main">
-                <div className="list__title">{movement.name}</div>
-                <div className="list__sub">{movement.sub}</div>
-              </div>
-              <span className={`movement movement--${movement.tone}`}>{movement.amount}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Relatório em miniatura: os dois números que mais importam e a divisão por categoria. */
-function ReportArt() {
-  return (
-    <div className="lp-panel" role="img" aria-label="Relatório: valor total em estoque, quantos produtos precisam de reposição e o valor por categoria, com um botão para exportar em CSV.">
-      <div className="lp-tiles">
-        <div className="tile">
-          <div className="tile__label">Valor em estoque</div>
-          <div className="tile__value">R$ 1.239,02</div>
-          <div className="tile__foot">4 produtos</div>
-        </div>
-        <div className="tile tile--alert">
-          <div className="tile__label">Para repor</div>
-          <div className="tile__value">1</div>
-          <div className="tile__foot">abaixo do mínimo</div>
-        </div>
-      </div>
-      <div className="card">
-        <div className="card__header">
-          <div className="card__title">Valor por categoria</div>
-        </div>
-        <div className="hbars">
-          {SAMPLE_CATEGORIES.map((category) => (
-            <div key={category.name} className="hbar">
-              <span>{category.name}</span>
-              <span className="num strong">{category.value}</span>
-              <div className="hbar__track">
-                <div className="hbar__fill" style={{ width: `${category.share}%` }} />
-              </div>
-            </div>
-          ))}
-        </div>
-        <div className="lp-panel__foot">
-          <span className="btn btn--secondary btn--sm">
-            <Icon name="download" size={15} /> Exportar CSV
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Um recurso: ícone de traço na cor da marca, sem caixa, e o texto ao lado. */
-function Point({ icon, title, children }: { icon: IconName; title: string; children: ReactNode }) {
-  return (
-    <li className="lp-point">
-      <Icon name={icon} size={22} className="lp-point__icon" aria-hidden="true" />
-      <div>
-        <h3 className="lp-point__title">{title}</h3>
-        <p>{children}</p>
-      </div>
-    </li>
-  );
-}
-
 function PlayLink({ className, children }: { className: string; children: ReactNode }) {
   return (
     <a href={PLAY_URL} target="_blank" rel="noopener noreferrer" className={className}>
       {children}
       <span className="sr-only"> (abre em outra aba)</span>
     </a>
-  );
-}
-
-/**
- * "4,5 ★ na Google Play": a única prova social da página, com número real.
- * As estrelas preenchem 90% (4,5 de 5), não cinco inteiras: o desenho não
- * pode prometer mais do que o número ao lado.
- */
-function PlayRating({ className }: { className?: string }) {
-  return (
-    <PlayLink className={`lp-rating ${className ?? ''}`}>
-      <span className="lp-rating__stars" aria-hidden="true">
-        ★★★★★<span className="lp-rating__fill" style={{ width: '90%' }}>★★★★★</span>
-      </span>
-      <span className="sr-only">nota {PLAY_RATING.stars} de 5 na Google Play, </span>
-      <span>
-        <strong>{PLAY_RATING.users}</strong> · <strong>{PLAY_RATING.count}</strong>
-      </span>
-    </PlayLink>
   );
 }
 
@@ -398,82 +282,6 @@ const FAQ = [
 ];
 
 /**
- * Três situações comuns de quem controla estoque na mão e o que o app faz
- * em cada uma. São exemplos escritos por nós, não depoimentos: a página diz
- * isso, e cada "o que o app faz" cita só recursos que existem.
- */
-const CASES = [
-  {
-    icon: 'box' as IconName,
-    who: 'Mercearia',
-    situation: 'O arroz acabou na sexta e só deu para perceber no sábado, com o cliente na frente.',
-    how: 'Cada produto tem um estoque mínimo. Quando o arroz chega nele, aparece destacado na lista, entra no relatório de reposição e, no aplicativo Android, vira um aviso no celular.',
-  },
-  {
-    icon: 'users' as IconName,
-    who: 'Loja de roupas',
-    situation: 'Duas pessoas no balcão, cada uma anotando a venda de um jeito, e no fim do dia a conta não fecha.',
-    how: 'No plano Equipe, cada pessoa lança do próprio celular, com papel definido (quem só consulta, quem movimenta, quem administra). O histórico guarda cada lançamento e, na web, quem fez.',
-  },
-  {
-    icon: 'chart' as IconName,
-    who: 'Pet shop',
-    situation: 'A ração de 10 kg é o produto mais caro da loja e ninguém sabe quanto dinheiro está parado na prateleira.',
-    how: 'O relatório mostra o valor em estoque por produto e por categoria. A saída se registra pelo código de barras, em segundos, e o número fica certo para o próximo pedido.',
-  },
-];
-
-function CasesSection() {
-  return (
-    <section className="landing__section" id="exemplos" aria-labelledby="lp-exemplos">
-      <div className="lp-cases__head">
-        <p className="lp-kicker">Na prática</p>
-        <h2 className="landing__h2" id="lp-exemplos">Três balcões, o mesmo problema.</h2>
-        <p className="lp-lead">Exemplos escritos por nós, não depoimentos: situações comuns de quem controla estoque na mão e o que o app faz em cada uma.</p>
-      </div>
-      <div className="lp-cases">
-        {CASES.map((item) => (
-          <article key={item.who} className="lp-case">
-            <p className="lp-case__who">
-              <Icon name={item.icon} size={20} aria-hidden="true" /> {item.who}
-            </p>
-            <h3 className="lp-case__situation">{item.situation}</h3>
-            <p className="lp-case__how">
-              <span className="lp-case__label">No app</span>
-              {item.how}
-            </p>
-          </article>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function FaqSection() {
-  return (
-    <section className="landing__section lp-faq" id="duvidas" aria-labelledby="lp-duvidas">
-      <div className="lp-faq__head">
-        <h2 className="landing__h2" id="lp-duvidas">O que mais perguntam antes de criar a conta.</h2>
-        <a href="/ajuda" className="lp-textlink">
-          Ver todas as perguntas na Central de ajuda <Icon name="arrowRight" size={16} />
-        </a>
-      </div>
-      <div className="lp-faq__list">
-        {FAQ.map((item) => (
-          <details key={item.id} className="lp-faq__item">
-            <summary className="lp-faq__q">
-              {item.question}
-              <Icon name="chevronDown" size={20} className="lp-faq__chevron" aria-hidden="true" />
-            </summary>
-            <p className="lp-faq__a">{item.answer}</p>
-          </details>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-/**
  * Abre o chat de suporte. Na página inicial o balão é o de `landing-extras`,
  * que escuta o evento; na aplicação completa é o `SupportChat`, clicado pelo
  * balão visível. Já aberto, o foco vai para a conversa.
@@ -501,23 +309,6 @@ function useChatReady(): boolean {
   return ready;
 }
 
-/**
- * Página inicial pública (estoquesimples.com.br). Não busca nada na API: só
- * lê a sessão que o AuthProvider já retoma. Quem está com a conta aberta não
- * é redirecionado — pode querer ler a página —, mas os botões principais
- * passam a levar direto ao estoque.
- *
- * Também é renderizada no build, sem navegador (`src/entry-prerender.tsx`),
- * para o HTML de `/` chegar pronto a buscadores e a quem compartilha o link;
- * no navegador a entrada leve (`landing-main.tsx`) hidrata esse HTML sem o
- * resto da aplicação. Por isso os links são <a> comuns (não há roteador) e
- * nada aqui pode depender de `window` na renderização, só em efeitos.
- *
- * Tudo o que está escrito aqui existe no produto. O limite de produtos do
- * plano gratuito fica de fora (configurável no servidor). O preço do plano
- * Equipe vem da API pública (`/v1/public/pricing`) depois de carregar; sem
- * resposta, o card continua sem valor, como antes.
- */
 /**
  * Título da página inicial por segmento, conforme o `utm_content` do anúncio:
  * quem busca "estoque salão de beleza" vê a página falar de salão. Lista
@@ -560,6 +351,135 @@ function usePublicPricing(): WebPricing | null {
   return pricing;
 }
 
+/** Atalhos das seções na barra (telas largas). */
+const SECTIONS = [
+  { href: '#recursos', label: 'Recursos' },
+  { href: '#plataformas', label: 'Como funciona' },
+  { href: '#planos', label: 'Planos' },
+  { href: '#duvidas', label: 'Dúvidas' },
+  { href: '/blog', label: 'Blog' },
+];
+
+/**
+ * Foto da abertura: gerada por IA (Leonardo, dez/2026) e recortada, com nome
+ * versionado porque /assets/ tem cache de um ano. Não é cliente nem
+ * depoimento: a página não põe nome nem fala na boca dela.
+ */
+const HERO_PHOTO = {
+  src: '/assets/landing/empreendedora-v2-737.webp',
+  srcSet: '/assets/landing/empreendedora-v2-420.webp 420w, /assets/landing/empreendedora-v2-737.webp 737w',
+  sizes: '(max-width: 860px) 300px, 420px',
+  width: 737,
+  height: 1341,
+};
+
+/**
+ * Números ao lado da foto. Só o que dá para conferir: os usuários vêm da
+ * Google Play (PLAY_RATING), o app Android é offline-first e "R$ 0" é o
+ * plano Gratuito.
+ */
+const HERO_STATS: { icon: IconName; value: string; label: string }[] = [
+  { icon: 'users', value: PLAY_RATING.users.replace(' usuários', ''), label: 'usuários na Google Play' },
+  { icon: 'cloudOff', value: 'Offline', label: 'o app Android funciona sem internet' },
+  { icon: 'sparkle', value: 'R$ 0', label: 'para começar, sem cartão' },
+];
+
+/** Para quem é: palavras que as pessoas buscam e em que se reconhecem. */
+const SEGMENTS: { icon: IconName; label: string }[] = [
+  { icon: 'box', label: 'Mercearia' },
+  { icon: 'tag', label: 'Loja de roupas' },
+  { icon: 'sparkle', label: 'Cosméticos e salão' },
+  { icon: 'heart', label: 'Pet shop' },
+  { icon: 'book', label: 'Papelaria' },
+  { icon: 'building', label: 'Distribuidora' },
+];
+
+/**
+ * A dor, em três cenas de balcão, e o que o app faz em cada uma. Exemplos
+ * escritos por nós, não depoimentos; cada resposta cita um recurso que existe
+ * no plano Gratuito.
+ */
+const PAINS: { icon: IconName; scene: string; fix: string }[] = [
+  {
+    icon: 'alert',
+    scene: 'O produto acabou e você só descobriu com o cliente no balcão.',
+    fix: 'O app destaca o que chegou no mínimo. Você repõe antes de faltar.',
+  },
+  {
+    icon: 'history',
+    scene: 'No fim do dia, o caderno diz uma coisa e a prateleira, outra.',
+    fix: 'Cada entrada e saída fica registrada. Errou? Estorna e o histórico mostra.',
+  },
+  {
+    icon: 'chart',
+    scene: 'Tem dinheiro parado em mercadoria que ninguém compra.',
+    fix: 'O relatório mostra quanto vale o estoque, por produto e por categoria.',
+  },
+];
+
+/** Recursos: uma linha cada. Tudo existe hoje; o último é do plano Equipe e diz isso. */
+const FEATURES: { icon: IconName; title: string; text: string }[] = [
+  { icon: 'transfer', title: 'Entrada e saída', text: 'Vendeu ou chegou mercadoria? Poucos toques e o saldo se acerta.' },
+  { icon: 'bell', title: 'Estoque baixo', text: 'Defina o mínimo e veja o que repor antes de faltar.' },
+  { icon: 'barcode', title: 'Código de barras', text: 'Aponte a câmera e ache o produto na hora.' },
+  { icon: 'chart', title: 'Relatórios', text: 'Valor em estoque, reposição e movimento por período.' },
+  { icon: 'cloudOff', title: 'Sem internet', text: 'No Android funciona offline e sincroniza depois.' },
+  { icon: 'users', title: 'Equipe', text: 'No plano Equipe, quantas pessoas quiser, sem custo por pessoa.' },
+];
+
+/** O que aparece na tela, ao lado da ilustração do app. */
+const INSIDE: { icon: IconName; title: string; text: string }[] = [
+  { icon: 'search', title: 'Busca e filtros', text: 'Nome, código ou categoria' },
+  { icon: 'layers', title: 'Lote e validade', text: 'Quando o produto vence' },
+  { icon: 'upload', title: 'Importa planilha', text: 'Sem digitar tudo de novo' },
+  { icon: 'monitor', title: 'Celular e computador', text: 'A mesma conta nos dois' },
+];
+
+/** Estrelas da Google Play: preenchem 90% (4,5 de 5), não cinco inteiras. */
+function Stars() {
+  return (
+    <span className="hm-stars" aria-hidden="true">
+      ★★★★★<span className="hm-stars__fill" style={{ width: '90%' }}>★★★★★</span>
+    </span>
+  );
+}
+
+function SignupCta({ authed, className, children }: { authed: boolean; className: string; children?: ReactNode }) {
+  return authed ? (
+    <a href="/app" className={className}>
+      Abrir meu estoque <Icon name="arrowRight" size={18} />
+    </a>
+  ) : (
+    <a href="/criar-conta" className={className}>
+      {children ?? 'Criar conta grátis'} <Icon name="arrowRight" size={18} />
+    </a>
+  );
+}
+
+function FaqSection() {
+  return (
+    <section className="hm-section hm-faq" id="duvidas" aria-labelledby="hm-duvidas">
+      <div className="hm-faq__head">
+        <h2 className="hm-h2" id="hm-duvidas">Perguntas de quem está começando</h2>
+        <a href="/ajuda" className="hm-textlink">
+          Central de ajuda <Icon name="arrowRight" size={16} />
+        </a>
+      </div>
+      <div className="hm-faq__list">
+        {FAQ.map((item) => (
+          <details key={item.id} className="hm-faq__item">
+            <summary className="hm-faq__q">
+              {item.question}
+              <Icon name="chevronDown" size={20} className="hm-faq__chevron" aria-hidden="true" />
+            </summary>
+            <p className="hm-faq__a">{item.answer}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function LandingPage() {
   const fromShell = useAuthOptional()?.status === 'authed';
   const fromLanding = useContext(LandingSessionContext);
@@ -577,273 +497,244 @@ export function LandingPage() {
   useEffect(() => setSegmentTitle(landingTitleFor(new URLSearchParams(window.location.search).get('utm_content'))), []);
 
   useEffect(() => {
-    document.title = 'Estoque Simples · Controle de estoque no celular e na web';
+    document.title = PAGE_TITLE;
     return () => {
       document.title = 'Estoque Simples';
     };
   }, []);
 
+  const lowest = pricing ? lowestPerMonth(pricing) : null;
+
   return (
-    <div className="lp">
+    <div className="lp hm">
       <a className="lp-skip" href="#conteudo">
         Pular para o conteúdo
       </a>
 
-      <header className="landing__hero lp-on-brand" data-ga-local="menu">
-        <div className="landing__nav">
-          <a href="/" className="lp-brand">
-            <Logo size={34} /> Estoque Simples
-          </a>
-          <nav className="lp-nav__links" aria-label="Seções da página">
-            {SECTIONS.map((section) => (
-              <a key={section.href} className="lp-nav__link" href={section.href}>{section.label}</a>
-            ))}
-          </nav>
-          <div className="lp-nav__actions">
-            {authed ? (
-              <a href="/app" className="btn btn--on-brand">Abrir meu estoque</a>
-            ) : (
-              <>
-                <a href="/entrar" className="btn btn--outline-on-brand">Entrar</a>
-                <a href="/criar-conta" className="btn btn--on-brand lp-nav__signup">Criar conta grátis</a>
-              </>
-            )}
-          </div>
+      <header className="hm-nav" data-ga-local="menu">
+        <a href="/" className="hm-brand">
+          <Logo size={32} /> Estoque Simples
+        </a>
+        <nav className="hm-nav__links" aria-label="Seções da página">
+          {SECTIONS.map((section) => (
+            <a key={section.href} href={section.href}>{section.label}</a>
+          ))}
+        </nav>
+        <div className="hm-nav__actions">
+          {authed ? (
+            <a href="/app" className="hm-btn hm-btn--primary hm-btn--sm">Abrir meu estoque</a>
+          ) : (
+            <>
+              <a href="/entrar" className="hm-nav__login">Entrar</a>
+              <a href="/criar-conta" className="hm-btn hm-btn--primary hm-btn--sm">Criar conta grátis</a>
+            </>
+          )}
         </div>
       </header>
 
       <main id="conteudo">
-        <section className="landing__hero lp-on-brand" data-ga-local="hero">
-          <div className="landing__hero-inner">
-            <div className="lp-hero__text">
-              <p className="lp-eyebrow">Controle de estoque para mercearia, loja, pet shop e qualquer balcão</p>
-              <h1 className="landing__title" id="lp-titulo">{segmentTitle ?? 'Saiba o que tem na prateleira sem contar tudo de novo.'}</h1>
-              <p className="landing__lead">
-                Cadastre os produtos, lance o que entra e o que sai e veja o que está acabando. No celular e no computador, com a mesma conta.
-              </p>
-              <div className="landing__cta">
-                {authed ? (
-                  <>
-                    <a href="/app" className="btn btn--on-brand btn--lg">
-                      Abrir meu estoque <Icon name="arrowRight" size={18} />
-                    </a>
-                    <a href="/plataformas" className="btn btn--outline-on-brand btn--lg">Onde usar</a>
-                  </>
-                ) : (
-                  <>
-                    <a href="/criar-conta" className="btn btn--on-brand btn--lg">Criar conta grátis</a>
-                    <a href="/entrar" className="btn btn--outline-on-brand btn--lg">Já tenho conta</a>
-                  </>
-                )}
-              </div>
-              <p className="lp-hero__note">{authed ? 'Você já entrou na sua conta neste navegador.' : 'Grátis para uma pessoa, sem cartão de crédito.'}</p>
-              <PlayRating className="lp-rating--on-brand" />
+        <section className="hm-hero" data-ga-local="hero" aria-labelledby="lp-titulo">
+          <div className="hm-hero__text">
+            <p className="hm-pill">Controle de estoque para pequenos negócios</p>
+            <h1 className="hm-title" id="lp-titulo">
+              {segmentTitle ?? (
+                <>
+                  Saiba o que tem. <span className="hm-title__accent">Reponha antes de faltar.</span>
+                </>
+              )}
+            </h1>
+            <p className="hm-lead">Registre o que entra e o que sai em segundos, no celular ou no computador. O app avisa o que está acabando. Sem planilha e sem caderno.</p>
+            <div className="hm-hero__cta">
+              <SignupCta authed={authed} className="hm-btn hm-btn--primary hm-btn--lg" />
+              <a href="#video" className="hm-play">
+                <span className="hm-play__icon" aria-hidden="true">
+                  <svg width="12" height="12" viewBox="0 0 12 12"><path d="M3 1.5v9l7.5-4.5z" fill="currentColor" /></svg>
+                </span>
+                Ver em 2 minutos
+              </a>
             </div>
-            <HeroArt />
+            <PlayLink className="hm-proof">
+              <span className="hm-proof__icon" aria-hidden="true">
+                <Logo size={26} />
+              </span>
+              <span>
+                <Stars />
+                <span className="sr-only">nota {PLAY_RATING.stars} de 5, </span>
+                <span className="hm-proof__text">
+                  <strong>{PLAY_RATING.stars}</strong> na Google Play · {PLAY_RATING.count}
+                </span>
+              </span>
+            </PlayLink>
+          </div>
+
+          <div className="hm-hero__art">
+            <div className="hm-blob" aria-hidden="true" />
+            <img
+              className="hm-hero__photo"
+              src={HERO_PHOTO.src}
+              srcSet={HERO_PHOTO.srcSet}
+              sizes={HERO_PHOTO.sizes}
+              width={HERO_PHOTO.width}
+              height={HERO_PHOTO.height}
+              alt="Dona de uma pequena loja, de avental jeans claro, sorrindo de braços cruzados com o celular na mão"
+              fetchPriority="high"
+            />
+            <ul className="hm-stats" aria-label="Estoque Simples em números">
+              {HERO_STATS.map((stat) => (
+                <li key={stat.value} className="hm-stat">
+                  <span className="hm-stat__icon" aria-hidden="true">
+                    <Icon name={stat.icon} size={18} />
+                  </span>
+                  <span>
+                    <strong>{stat.value}</strong>
+                    <span>{stat.label}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
         </section>
 
-        {/* No celular a barra não tem espaço para os atalhos: eles vêm aqui, numa linha rolável. */}
-        <nav className="lp-sections" aria-label="Seções da página">
-          {SECTIONS.map((section) => (
-            <a key={section.href} className="lp-chip" href={section.href}>{section.label}</a>
-          ))}
-        </nav>
+        <section className="hm-segments" aria-labelledby="hm-segmentos">
+          <h2 className="hm-segments__title" id="hm-segmentos">Feito para quem cuida do próprio balcão</h2>
+          <ul className="hm-segments__list">
+            {SEGMENTS.map((segment) => (
+              <li key={segment.label}>
+                <Icon name={segment.icon} size={20} /> {segment.label}
+              </li>
+            ))}
+          </ul>
+        </section>
 
-        <VideoSection />
+        <section className="hm-section" aria-labelledby="hm-dor">
+          <div className="hm-head">
+            <h2 className="hm-h2" id="hm-dor">Estoque de cabeça sai caro.</h2>
+            <p className="hm-sub">Três cenas que todo lojista conhece.</p>
+          </div>
+          <ul className="hm-pains">
+            {PAINS.map((pain) => (
+              <li key={pain.icon} className="hm-pain">
+                <span className="hm-pain__icon" aria-hidden="true">
+                  <Icon name={pain.icon} size={20} />
+                </span>
+                <p className="hm-pain__scene">{pain.scene}</p>
+                <p className="hm-pain__fix">
+                  <Icon name="check" size={16} aria-hidden="true" /> {pain.fix}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
 
-        <section className="landing__section" id="recursos" aria-labelledby="lp-dia-a-dia">
-          <div className="lp-split">
-            <div>
-              <h2 className="landing__h2" id="lp-dia-a-dia">Tudo o que entra e tudo o que sai fica registrado.</h2>
-              <p className="lp-lead">Você sabe quanto tem de cada produto, o que mudou e, na web, quem lançou. Sem caderno e sem planilha para conferir no fim do dia.</p>
-              <ul className="lp-points">
-                <Point icon="tag" title="Produtos e categorias">
-                  Cadastre com preço, unidade, código de barras e estoque mínimo. Separe por categoria, fornecedor e localização para achar tudo rápido.
-                </Point>
-                <Point icon="history" title="Entradas e saídas com histórico">
-                  Cada movimentação guarda a quantidade, a data e, na web, quem lançou. Lançou errado? Faça o estorno: o histórico mostra o lançamento e a correção.
-                </Point>
-                <Point icon="alert" title="Aviso de estoque baixo">
-                  Defina o mínimo de cada produto. O que ficar abaixo dele aparece destacado na lista e entra no relatório de reposição.
-                </Point>
+        <section className="hm-section" id="recursos" aria-labelledby="hm-recursos">
+          <h2 className="hm-h2 hm-h2--wide" id="hm-recursos">Tudo o que o seu balcão precisa, sem complicar</h2>
+          <ul className="hm-features">
+            {FEATURES.map((feature) => (
+              <li key={feature.title} className="hm-feature">
+                <span className="hm-feature__icon" aria-hidden="true">
+                  <Icon name={feature.icon} size={24} />
+                </span>
+                <h3 className="hm-feature__title">{feature.title}</h3>
+                <p>{feature.text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <div className="hm-band">
+          <section className="hm-section hm-inside" id="plataformas" aria-labelledby="hm-dentro">
+            <div className="hm-inside__text">
+              <h2 className="hm-h2" id="hm-dentro">Por dentro do Estoque Simples</h2>
+              <p className="hm-sub">Um estoque só, no Android e no navegador.</p>
+              <ul className="hm-inside__list">
+                {INSIDE.map((item) => (
+                  <li key={item.title}>
+                    <span className="hm-inside__icon" aria-hidden="true">
+                      <Icon name={item.icon} size={20} />
+                    </span>
+                    <strong>{item.title}</strong>
+                    <span>{item.text}</span>
+                  </li>
+                ))}
               </ul>
-            </div>
-            <div className="lp-split__art">
-              <HistoryArt />
-            </div>
-          </div>
-        </section>
-
-        <div className="lp-band--tint">
-          <section className="landing__section" aria-labelledby="lp-relatorios">
-            <div className="lp-split lp-split--reverse">
-              <div>
-                <h2 className="landing__h2" id="lp-relatorios">Números prontos para decidir o que comprar.</h2>
-                <p className="lp-lead">O resumo do estoque se monta sozinho a partir do que você lança. E, quando precisar, os dados entram e saem em planilha.</p>
-                <ul className="lp-points">
-                  <Point icon="chart" title="Relatórios do estoque">
-                    Valor total em estoque, o que precisa de reposição, entradas e saídas por período e a divisão por categoria.
-                  </Point>
-                  <Point icon="download" title="Exportação em CSV">
-                    Baixe a lista de produtos e as movimentações em CSV e abra no Excel ou no Google Planilhas.
-                  </Point>
-                  <Point icon="upload" title="Importação de planilha">
-                    Já tem os produtos numa planilha? Salve em CSV e importe todos de uma vez, em vez de digitar um por um.
-                  </Point>
-                </ul>
+              <div className="hm-inside__cta">
+                <PlayLink className="hm-btn hm-btn--dark">
+                  Baixar na Google Play <Icon name="external" size={16} />
+                </PlayLink>
+                <a href="/plataformas" className="hm-textlink">
+                  Usar no iPhone ou no computador <Icon name="arrowRight" size={16} />
+                </a>
               </div>
-              <div className="lp-split__art">
-                <ReportArt />
-              </div>
+            </div>
+            <div className="hm-inside__art">
+              <HeroArt />
             </div>
           </section>
         </div>
 
-        <CasesSection />
+        <div className="hm-video">
+          <VideoSection />
+        </div>
 
-        <section className="landing__section landing__section--dense" id="plataformas" aria-labelledby="lp-plataformas">
-          <div className="lp-platforms__head">
-            <p className="lp-kicker">Plataformas</p>
-            <h2 className="landing__h2" id="lp-plataformas">No Android e em qualquer navegador, com a mesma conta.</h2>
-            <p className="lp-lead">O estoque é um só. Escolha o que combina com o seu aparelho.</p>
-          </div>
-          <div className="lp-platforms">
-            <div className="lp-platform lp-platform--android">
-              <div className="lp-platform__art" aria-hidden="true">
-                <div className="lp-phone lp-phone--static">
-                  <div className="lp-phone__bar">Estoque Simples</div>
-                  <div className="lp-phone__body">
-                    <div className="lp-phone__search">
-                      <Icon name="search" size={12} /> Buscar ou ler código <Icon name="barcode" size={13} />
-                    </div>
-                    <div className="lp-phone__card">
-                      <div className="lp-phone__name">Leite integral 1 L</div>
-                      <div className="lp-phone__qty">
-                        60 <small>un</small>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="lp-phone__nav">
-                    <Icon name="box" size={15} />
-                    <Icon name="history" size={15} />
-                    <Icon name="chart" size={15} />
-                    <Icon name="menu" size={15} />
-                  </div>
+        <div className="hm-band">
+          <section className="hm-section" id="planos" aria-labelledby="hm-planos">
+            <div className="hm-head hm-head--center">
+              <h2 className="hm-h2" id="hm-planos">Comece grátis. Assine se precisar.</h2>
+              <p className="hm-sub">Mudar de plano não apaga nada.</p>
+            </div>
+            <div className="hm-plans">
+              <div className="hm-plan">
+                <h3 className="hm-plan__name">Gratuito</h3>
+                <p className="hm-plan__for">Para quem cuida do estoque sozinho.</p>
+                <p className="hm-plan__price">
+                  R$ 0 <small>sem prazo</small>
+                </p>
+                <ul className="hm-check">
+                  <li><Icon name="check" /> Produtos, entradas, saídas e histórico</li>
+                  <li><Icon name="check" /> Aviso de estoque baixo e relatórios</li>
+                  <li><Icon name="check" /> Android e web com a mesma conta</li>
+                  <li className="hm-check__limit"><Icon name="info" /> Limite de produtos e fotos na nuvem</li>
+                </ul>
+                {authed ? (
+                  <a href="/app" className="hm-btn hm-btn--outline hm-btn--block">Abrir meu estoque</a>
+                ) : (
+                  <a href="/criar-conta" className="hm-btn hm-btn--outline hm-btn--block">Criar conta grátis</a>
+                )}
+              </div>
+
+              <div className="hm-plan hm-plan--featured">
+                <div className="hm-plan__head">
+                  <h3 className="hm-plan__name">Equipe</h3>
+                  <span className="hm-plan__badge">Assinatura</span>
                 </div>
-              </div>
-              <div>
-                <h3 className="lp-platform__title">Aplicativo Android</h3>
-                <p>Guarda tudo no aparelho e funciona até sem internet. Quando a conexão volta, sincroniza com a sua conta. Tem fotos, leitura de código de barras pela câmera e aviso de estoque baixo.</p>
-                <PlayLink className="btn btn--primary lp-platform__cta">
-                  Baixar na Google Play <Icon name="external" size={16} />
-                </PlayLink>
-                <PlayRating />
-              </div>
-            </div>
-            <div className="lp-platform lp-platform--web">
-              <h3 className="lp-platform__title">No navegador: computador, iPhone e iPad</h3>
-              <p>Abre em qualquer navegador, sem instalar nada: cadastro, conferência, relatórios e a assinatura do plano por Pix, boleto ou cartão. No computador, tudo isso em tela grande.</p>
-              <p>No iPhone e no iPad, adicione à tela inicial e use como aplicativo. Ainda não temos app na App Store.</p>
-              <div className="lp-platform__actions">
-                <a href={authed ? '/app' : '/criar-conta'} className="btn btn--secondary lp-platform__cta">
-                  {authed ? 'Abrir meu estoque' : 'Criar conta e entrar'}
-                </a>
-                <a href="/plataformas#plat-instalar" className="lp-textlink">
-                  Como instalar na tela inicial <Icon name="arrowRight" size={16} />
-                </a>
-              </div>
-            </div>
-          </div>
-
-          <div className="lp-extras">
-            <Icon name="barcode" size={22} className="lp-point__icon" aria-hidden="true" />
-            <div>
-              <h3 className="lp-point__title">Leitura de código de barras nos dois</h3>
-              <p>No aplicativo, aponte a câmera do celular. No computador, um leitor USB funciona direto no campo de busca (em alguns navegadores, a câmera também).</p>
-            </div>
-          </div>
-        </section>
-
-        <div className="lp-band--tint">
-          <section className="landing__section landing__section--roomy" id="planos" aria-labelledby="lp-planos">
-            <div className="lp-plans">
-              <div>
-                <p className="lp-kicker">Planos</p>
-                <h2 className="landing__h2" id="lp-planos">Comece grátis. Assine quando a equipe crescer.</h2>
-                <p className="lp-lead">A conta gratuita não tem prazo. Mudar de plano não apaga nada: seus produtos e o histórico continuam guardados.</p>
-              </div>
-
-              <div className="lp-plans__cards">
-                <div className="card lp-plan">
-                  <div>
-                    <h3 className="lp-plan__name">Gratuito</h3>
-                    <p className="lp-plan__for">Para quem cuida do estoque sozinho.</p>
-                  </div>
-                  <ul className="check-list">
-                    <li><Icon name="check" /> Estoque na nuvem para uma pessoa</li>
-                    <li><Icon name="check" /> Produtos, entradas e saídas, histórico e relatórios</li>
-                    <li><Icon name="check" /> Importação e exportação em CSV</li>
-                    <li><Icon name="check" /> Android e web (no iPhone, iPad e computador) com a mesma conta</li>
-                    <li className="lp-limit"><Icon name="info" /> Com limite de produtos e de espaço para fotos na nuvem</li>
-                  </ul>
-                  <p className="lp-plan__note">Sem prazo e sem cartão. Quando a equipe crescer, você muda de plano sem perder nada.</p>
-                  {authed ? (
-                    <a href="/app" className="btn btn--secondary btn--block">Abrir meu estoque</a>
+                <p className="hm-plan__for">Para crescer sem limite de produtos.</p>
+                {/* Altura reservada: o preço chega depois do JavaScript e o card não pula. */}
+                <div className="hm-plan__price" aria-live="polite">
+                  {pricing && lowest !== null ? (
+                    <>
+                      <small>a partir de</small> {fmtCents(lowest)}
+                      <small>/mês</small>
+                      <span className="hm-plan__price-sub">
+                        {cycleOptions(pricing)
+                          .map((option) => (option.months === 1 ? `${fmtCents(option.totalCents)} no mensal` : `${fmtCents(option.perMonthCents)}/mês no ${option.label.toLowerCase()}`))
+                          .join(' · ')}
+                      </span>
+                    </>
                   ) : (
-                    <a href="/criar-conta" className="btn btn--secondary btn--block">Criar conta grátis</a>
+                    <small>Pix, boleto ou cartão</small>
                   )}
                 </div>
-
-                <div className="card lp-plan lp-plan--featured">
-                  <div>
-                    <div className="lp-plan__head">
-                      <h3 className="lp-plan__name">Equipe</h3>
-                      <span className="badge badge--solid">Assinatura</span>
-                    </div>
-                    <p className="lp-plan__for">Para quem trabalha com mais gente.</p>
-                    {/* Altura reservada: o preço chega depois do JavaScript e o card não pula. */}
-                    <div className="lp-plan__price" aria-live="polite">
-                      {pricing && lowestPerMonth(pricing) !== null ? (
-                        <>
-                          <span className="lp-plan__price-from">a partir de</span> {fmtCents(lowestPerMonth(pricing))}<small>/mês</small>
-                          <div className="lp-plan__price-sub">
-                            {cycleOptions(pricing).map((option) => (option.months === 1 ? `${fmtCents(option.totalCents)} no mensal` : `${fmtCents(option.perMonthCents)}/mês no ${option.label.toLowerCase()}${option.savingPct > 0 ? ` (−${option.savingPct}%)` : ''}`)).join(' · ')}
-                          </div>
-                        </>
-                      ) : (
-                        <span className="lp-plan__price-from">Pix, boleto ou cartão, por mês, semestre ou ano</span>
-                      )}
-                    </div>
-                  </div>
-                  <ul className="check-list">
-                    <li><Icon name="check" /> Tudo do plano Gratuito</li>
-                    <li><Icon name="check" /> Produtos sem limite</li>
-                    <li>
-                      <Icon name="check" />
-                      <div>
-                        Equipe com papéis e permissões: convide por e-mail e escolha o que cada pessoa pode fazer
-                        {/* Proprietário fica de fora: não se atribui por convite, só por transferência. */}
-                        <ul className="lp-roles" aria-label="Papéis que você pode atribuir">
-                          {Object.entries(ROLE_LABEL)
-                            .filter(([key]) => key !== 'proprietario')
-                            .map(([key, role]) => (
-                              <li key={key} className="badge">{role}</li>
-                            ))}
-                        </ul>
-                      </div>
-                    </li>
-                    <li><Icon name="check" /> Análise avançada: giro dos produtos e previsão de quando cada um acaba</li>
-                    <li><Icon name="check" /> Sua marca: cores, logotipo e página de entrada própria da empresa</li>
-                    <li><Icon name="check" /> Mais espaço para fotos dos produtos</li>
-                  </ul>
-                  <p className="lp-plan__note">Uma pessoa assina e toda a equipe usa. Pix, boleto ou cartão; sem fidelidade. Comece grátis e assine só quando precisar.</p>
-                  {authed ? (
-                    <a href="/app/plano" className="btn btn--primary btn--block">Ver o plano Equipe</a>
-                  ) : (
-                    <a href="/criar-conta?depois=/app/plano" className="btn btn--primary btn--block">Criar conta e assinar</a>
-                  )}
-                </div>
+                <ul className="hm-check">
+                  <li><Icon name="check" /> Tudo do Gratuito, com produtos sem limite</li>
+                  <li><Icon name="check" /> Pessoas sem limite, sem custo por pessoa</li>
+                  <li><Icon name="check" /> Análise avançada: giro e previsão de fim</li>
+                  <li><Icon name="check" /> Sua marca, cores e logotipo</li>
+                </ul>
+                {authed ? (
+                  <a href="/app/plano" className="hm-btn hm-btn--primary hm-btn--block">Ver o plano Equipe</a>
+                ) : (
+                  <a href="/criar-conta?depois=/app/plano" className="hm-btn hm-btn--primary hm-btn--block">Criar conta e assinar</a>
+                )}
               </div>
             </div>
           </section>
@@ -851,34 +742,35 @@ export function LandingPage() {
 
         <FaqSection />
 
-        <section className="lp-cta lp-on-brand" data-ga-local="cta_final">
-          <div className="lp-cta__inner">
-            <div>
-              <h2 id="lp-comecar">Comece pelo primeiro produto.</h2>
-              <p>Crie a conta, cadastre o que está na prateleira e acompanhe daqui para a frente.</p>
+        <section className="hm-section hm-final" data-ga-local="cta_final" aria-labelledby="lp-comecar">
+          <div className="hm-final__card">
+            <span className="hm-final__badge" aria-hidden="true">
+              <Icon name="box" size={40} />
+            </span>
+            <div className="hm-final__text">
+              <h2 className="hm-h2" id="lp-comecar">
+                Comece pelo primeiro produto.
+                <br />
+                Em 2 minutos está no ar.
+              </h2>
+              <p>Cadastre o que está na prateleira e acompanhe daqui para a frente.</p>
             </div>
-            <div className="landing__cta">
-              {authed ? (
-                <a href="/app" className="btn btn--on-brand btn--lg">
-                  Abrir meu estoque <Icon name="arrowRight" size={18} />
-                </a>
-              ) : (
-                <>
-                  <a href="/criar-conta" className="btn btn--on-brand btn--lg">Criar conta grátis</a>
-                  <a href="/entrar" className="btn btn--outline-on-brand btn--lg">Entrar</a>
-                </>
-              )}
+            <div className="hm-final__cta">
+              <SignupCta authed={authed} className="hm-btn hm-btn--primary hm-btn--lg">Começar grátis</SignupCta>
+              <p className="hm-final__note">
+                <Icon name="shield" size={16} /> Grátis para uma pessoa. Sem cartão.
+              </p>
             </div>
           </div>
         </section>
       </main>
 
-      <footer className="landing__footer">
-        <div className="lp-footer__inner">
-          <div className="lp-footer__brand">
+      <footer className="hm-footer">
+        <div className="hm-footer__inner">
+          <div className="hm-footer__brand">
             <Logo size={26} /> Estoque Simples <span>© {year}</span>
           </div>
-          <ul className="lp-footer__links">
+          <ul className="hm-footer__links">
             <li><a href="/blog">Blog</a></li>
             <li><a href="/planilha-de-controle-de-estoque">Planilha grátis</a></li>
             <li><a href="/ajuda">Central de ajuda</a></li>
@@ -886,16 +778,17 @@ export function LandingPage() {
                 visitante não tem canal sem conta, e a Central de ajuda já está ao lado. */}
             {chatReady && (
               <li>
-                <button type="button" className="lp-footer__button" onClick={openSupportChat}>
+                <button type="button" className="hm-footer__button" onClick={openSupportChat}>
                   Fale com o suporte
                 </button>
               </li>
             )}
             <li><a href="/plataformas">Onde usar</a></li>
+            <li><a href="/video">Vídeo</a></li>
             <li><a href="/termos">Termos de Uso</a></li>
             <li><a href="/privacidade">Política de Privacidade</a></li>
             <li>
-              <button type="button" className="lp-footer__button" onClick={openCookiePreferences}>
+              <button type="button" className="hm-footer__button" onClick={openCookiePreferences}>
                 Preferências de cookies
               </button>
             </li>

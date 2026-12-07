@@ -102,6 +102,22 @@ estava. Para a hidratação bater, a `LandingPage` não pode depender de
 (`ToastProvider`) e o chat da raiz da aplicação só entram depois do primeiro
 render. O `prerender.mjs` recusa um HTML que não comece pela página.
 
+### Visual da página inicial (dez/2026)
+
+A home foi redesenhada a partir de uma referência visual: abertura clara com
+a foto de uma lojista (gerada no Leonardo e recortada, sem nome nem fala:
+não é cliente nem depoimento), cartões de números ao lado, faixa de
+segmentos, a dor em três cenas de balcão, recursos em colunas, a ilustração
+do app em HTML (`HeroArt`), vídeo, planos, dúvidas e um cartão final. As
+classes são `.hm-` em `src/styles/pages-home.css`; `pages-public.css`
+continua importado pela página porque `/video` e `/planilha` reaproveitam a
+folha de estilo gerada para ela. A foto fica em
+`public/assets/landing/empreendedora-v2-*.webp` (nome versionado: `/assets/`
+tem cache de um ano) e é pré-carregada em `landing.html`. Entrar e criar
+conta sem marca de empresa (`.auth--home` em `app.css`) usam o mesmo fundo,
+título e foto; a entrada de uma empresa com identidade visual continua na
+cor dela.
+
 ### Página de exibição do vídeo (`/video`)
 
 O Search Console recusava indexar o vídeo da página inicial: *"o vídeo não
