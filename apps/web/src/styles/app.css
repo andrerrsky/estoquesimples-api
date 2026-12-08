@@ -368,9 +368,6 @@ button {
   flex-direction: column;
   gap: 18px;
 }
-.page--narrow {
-  max-width: 760px;
-}
 /* Aviso fixo no topo (confirmar e-mail, versão nova): separado do conteúdo abaixo. */
 .page.page--banner {
   padding-bottom: 14px;

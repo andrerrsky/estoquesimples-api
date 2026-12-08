@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 
 import { track } from '../lib/analytics';
-import { barVisible, dismissBar, endDayLabel, promoTexts, readBarDismissed, saveCoupon } from '../lib/promo';
+import { barVisible, dismissBar, endDayLabel, monthlyEquivalentCents, promoTexts, readBarDismissed, saveCoupon } from '../lib/promo';
 import { useWorkspaceOffer } from '../lib/use-promo';
 import { Icon } from './Icon';
 
@@ -38,17 +38,27 @@ export function PromoBar() {
   const texts = promoTexts(offer.promo);
   const until = endDayLabel(offer.promo.endsAt);
   const label = offer.promo.label ?? 'Oferta';
+  // "De" é o preço de quem paga mês a mês; "por" é o anual da oferta dividido
+  // em 12. O total cobrado fica na linha de baixo (CDC). Arredonda para baixo.
+  const perMonthCents = offer.promo.yearly.monthlyEquivalentCents || monthlyEquivalentCents(offer.promo.yearly.promoCents);
+  const off = Math.max(0, Math.floor((1 - perMonthCents / offer.promo.monthly.fullCents) * 100));
 
   return (
     <div className="promo-bar no-print" role="region" aria-label={`Oferta ${label}`}>
       <p className="promo-bar__text">
-        <span className="promo-bar__tag">{label}<span className="sr-only">:</span></span>
-        <span className="promo-bar__long">
-          plano Equipe anual por <strong>{texts.yearlyPerMonth}/mês</strong> ({texts.yearlyPromo} à vista, de <s>{texts.yearlyFull}</s>). Cupom {offer.code}
-          {until ? ` até ${until}.` : '.'}
+        <span className="promo-bar__price">
+          {off > 0 && (
+            <>
+              <span className="sr-only">de </span>
+              <s>{texts.monthlyFull}</s>{' '}
+              <span className="sr-only">por </span>
+            </>
+          )}
+          <strong>{texts.yearlyPerMonth}/mês</strong>
         </span>
-        <span className="promo-bar__short">
-          Anual por <strong>{texts.yearlyPerMonth}/mês</strong> ({texts.yearlyPromo} à vista){until ? `. Até ${until}` : ''}
+        <span className="promo-bar__note">
+          {off > 0 && <span className="promo-bar__tag">-{off}%</span>}
+          {texts.yearlyPromo}/ano{until ? ` · até ${until}` : ''}
         </span>
       </p>
       <Link
@@ -59,7 +69,7 @@ export function PromoBar() {
           track('promo.banner_clicked', { surface: 'web_topo', campaign: offer.code });
         }}
       >
-        Garantir desconto
+        Aproveitar
       </Link>
       <button
         type="button"

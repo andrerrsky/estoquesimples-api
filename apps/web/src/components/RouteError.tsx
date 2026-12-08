@@ -38,5 +38,5 @@ export function RouteError({ fullScreen }: { fullScreen?: boolean }) {
     </Empty>
   );
 
-  return fullScreen ? <div style={{ display: 'grid', placeItems: 'center', minHeight: '100dvh', padding: 24 }}>{content}</div> : <div className="page page--narrow">{content}</div>;
+  return fullScreen ? <div style={{ display: 'grid', placeItems: 'center', minHeight: '100dvh', padding: 24 }}>{content}</div> : <div className="page">{content}</div>;
 }

@@ -372,3 +372,14 @@ app Android, uma marca trocada pela web aparece ao voltar para a tela inicial
 (o app confere os direitos no máximo uma vez por minuto) e as telas abertas
 se redesenham (`BaseActivity`, `BrandStore.notifyChanged`).
 
+### Largura e rodapé (08/12/2026)
+
+- Páginas públicas (blog, ajuda, plataformas, termos, privacidade) usam
+  `PublicShell`: mesma largura da página inicial (1180px) e o mesmo rodapé
+  (`SiteFooter`). O HTML do blog renderizado na API repete os links do rodapé.
+- Telas da área logada usam sempre `.page` (1180px); não há mais coluna estreita.
+- Post do blog em tela larga: texto à esquerda e convite ao lado (só CSS).
+  Termos e privacidade ganham um índice lateral gerado dos `<h2>`.
+- Faixa da campanha: "de (mensal cheio) por (anual da oferta ÷ 12)", com o
+  total anual e o fim da oferta na linha de baixo.
+

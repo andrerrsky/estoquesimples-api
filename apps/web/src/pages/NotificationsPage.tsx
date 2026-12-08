@@ -203,7 +203,7 @@ export function NotificationsPage() {
   const workspaceName = (id: string | null) => (id && workspaces.length > 1 ? workspaces.find((item) => item.id === id)?.name : undefined);
 
   return (
-    <div className="page page--narrow">
+    <div className="page">
       <PageHeader
         title="Notificações"
         subtitle={unread !== undefined && unread > 0 ? plural(unread, 'não lida', 'não lidas') : 'Avisos do suporte, do plano e da sua equipe.'}

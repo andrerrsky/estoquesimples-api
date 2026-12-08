@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 
 import { useAuthOptional } from '../auth/context';
 import { Icon, Logo, type IconName } from '../components/Icon';
-import { SocialLinks } from '../components/SocialLinks';
+import { SiteFooter } from '../components/SiteFooter';
 import { fmtCents } from '../lib/format';
 import { cycleOptions, lowestPerMonth } from '../lib/pricing';
 import type { WebPricing } from '../api/types';
@@ -11,7 +11,6 @@ import type { WebPricing } from '../api/types';
 // de estilo gerada para esta página (scripts/prerender.mjs).
 import '../styles/pages-public.css';
 import '../styles/pages-home.css';
-import { openCookiePreferences } from '../lib/ga';
 
 /**
  * Vídeo e capa ficam em public/assets/video com nome fixo (e cache de um
@@ -498,8 +497,6 @@ export function LandingPage() {
 
   // O ano sai fixo do build e só é corrigido depois do mount: assim o HTML
   // pré-renderizado e o primeiro render do cliente são iguais na virada do ano.
-  const [year, setYear] = useState(2026);
-  useEffect(() => setYear(new Date().getFullYear()), []);
   const chatReady = useChatReady();
   // Título do anúncio de origem (salão, roupas, planilha...): só depois do
   // mount, para o HTML pré-renderizado e a hidratação continuarem iguais.
@@ -789,60 +786,7 @@ export function LandingPage() {
         </section>
       </main>
 
-      <footer className="hm-footer">
-        <div className="hm-footer__inner">
-          <div className="hm-footer__about">
-            <a href="/" className="hm-brand">
-              <Logo size={30} /> Estoque Simples
-            </a>
-            <p>Controle de estoque para pequenos negócios, no celular e no computador.</p>
-            <SocialLinks />
-          </div>
-          <nav className="hm-footer__col" aria-labelledby="hm-rodape-produto">
-            <h2 id="hm-rodape-produto">Produto</h2>
-            <ul>
-              <li><a href="#recursos">Recursos</a></li>
-              <li><a href="#planos">Planos</a></li>
-              <li><a href="/plataformas">Onde usar</a></li>
-              <li><a href="/video">Vídeo</a></li>
-            </ul>
-          </nav>
-          <nav className="hm-footer__col" aria-labelledby="hm-rodape-ajuda">
-            <h2 id="hm-rodape-ajuda">Ajuda</h2>
-            <ul>
-              <li><a href="/ajuda">Central de ajuda</a></li>
-              {/* Só quando o chat está na página (telas largas): no celular o
-                  visitante não tem canal sem conta, e a Central de ajuda já está ao lado. */}
-              {chatReady && (
-                <li>
-                  <button type="button" className="hm-footer__button" onClick={openSupportChat}>
-                    Fale com o suporte
-                  </button>
-                </li>
-              )}
-              <li><a href="/blog">Blog</a></li>
-              <li><a href="/planilha-de-controle-de-estoque">Planilha grátis</a></li>
-            </ul>
-          </nav>
-          <nav className="hm-footer__col" aria-labelledby="hm-rodape-conta">
-            <h2 id="hm-rodape-conta">Conta</h2>
-            <ul>
-              <li><a href="/entrar">Entrar</a></li>
-              <li><a href="/criar-conta">Criar conta</a></li>
-              <li><a href="/termos">Termos de Uso</a></li>
-              <li><a href="/privacidade">Privacidade</a></li>
-              <li>
-                <button type="button" className="hm-footer__button" onClick={openCookiePreferences}>
-                  Preferências de cookies
-                </button>
-              </li>
-            </ul>
-          </nav>
-        </div>
-        <div className="hm-footer__bottom">
-          <p>© {year} Estoque Simples. Todos os direitos reservados.</p>
-        </div>
-      </footer>
+      <SiteFooter onSupport={chatReady ? openSupportChat : undefined} />
     </div>
   );
 }

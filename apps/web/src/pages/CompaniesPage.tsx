@@ -52,7 +52,7 @@ export function CompaniesPage() {
   };
 
   return (
-    <div className="page page--narrow">
+    <div className="page">
       <PageHeader
         title="Empresas"
         subtitle="Cada empresa tem o seu estoque, a sua equipe e o seu plano."

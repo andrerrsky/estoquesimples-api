@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 
 import { useAuth } from '../auth/AuthProvider';
 import { HelpCenter } from '../components/HelpCenter';
-import { Logo } from '../components/Icon';
+import { PublicShell } from '../components/PublicShell';
 import { PageHeader } from '../components/ui';
 
 /** De qual resposta a pessoa veio ao abrir a solicitação: vai no diagnóstico. */
@@ -41,17 +41,8 @@ export function PublicHelpPage() {
   }, []);
 
   return (
-    <div style={{ background: 'var(--surface)', minHeight: '100dvh' }}>
-      <header className="landing__nav">
-        <Link to="/" className="row strong" style={{ gap: 10, color: 'var(--text)' }}>
-          <Logo size={28} /> Estoque Simples
-        </Link>
-        <span className="spacer" />
-        <Link to={authed ? '/app' : '/entrar'} className="btn btn--secondary btn--sm">
-          {authed ? 'Abrir meu estoque' : 'Entrar'}
-        </Link>
-      </header>
-      <main className="page page--narrow" style={{ margin: '0 auto' }}>
+    <PublicShell surface="var(--surface)">
+      <main className="page">
         <PageHeader title="Central de ajuda" subtitle="Como o Estoque Simples funciona, em poucas palavras. Busque a sua dúvida ou escolha um assunto." />
         <HelpCenter
           supportTo={authed ? '/app/suporte/novo' : '/entrar'}
@@ -59,6 +50,6 @@ export function PublicHelpPage() {
           supportState={authed ? fromArticle('/ajuda') : () => ({ from: '/app/suporte/novo' })}
         />
       </main>
-    </div>
+    </PublicShell>
   );
 }

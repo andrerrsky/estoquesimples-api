@@ -1,0 +1,133 @@
+/* ==========================================================================
+   Rodapé do site (SiteFooter): o mesmo na página inicial, no blog, na ajuda,
+   nos termos e na privacidade. Tem os próprios tokens porque vive também fora
+   de .hm.
+   ========================================================================== */
+.hm-footer {
+  --hm-ink: #0f1d2c;
+  --hm-text: #44546a;
+  --hm-tint-2: #f6f9fc;
+  --hm-line: #e3eaf2;
+  --hm-max: 1180px;
+  --hm-x: 24px;
+}
+.hm-footer .hm-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--hm-ink);
+  font-family: var(--lp-display, inherit);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+/* Rodapé: marca e redes à esquerda, três colunas de links com título, e uma
+   linha final com o copyright. No tablet a marca ocupa a linha de cima; no
+   celular as colunas ficam duas a duas. */
+.hm-footer {
+  margin-top: 80px;
+  border-top: 1px solid var(--hm-line);
+  background: var(--hm-tint-2);
+}
+.hm-footer__inner {
+  max-width: var(--hm-max);
+  margin: 0 auto;
+  padding: 56px var(--hm-x) 40px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
+  gap: 40px 32px;
+}
+.hm-footer__about p {
+  margin: 14px 0 18px;
+  max-width: 300px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--hm-text);
+}
+.hm-footer__about .social-links {
+  margin-left: -8px;
+}
+.hm-footer .hm-footer__col h2 {
+  margin: 0 0 14px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--hm-ink);
+}
+.hm-footer__col ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hm-footer__col a,
+.hm-footer__button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--hm-text);
+  font-size: 15px;
+  text-align: left;
+}
+.hm-footer__button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+.hm-footer__col a:hover,
+.hm-footer__button:hover {
+  color: var(--brand);
+  text-decoration: none;
+}
+.hm-footer__bottom {
+  max-width: var(--hm-max);
+  margin: 0 auto;
+  padding: 20px var(--hm-x) 28px;
+  border-top: 1px solid var(--hm-line);
+}
+.hm-footer__bottom p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--hm-text);
+}
+
+@media (max-width: 920px) {
+  .hm-footer__inner {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .hm-footer__about {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 860px) {
+  .hm-footer {
+    margin-top: 48px;
+  }
+}
+@media (max-width: 600px) {
+  .hm-footer__inner {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-top: 40px;
+    gap: 32px 20px;
+  }
+  /* "Conta" ocupa a linha inteira, com os links em duas colunas. */
+  .hm-footer__col:last-child {
+    grid-column: 1 / -1;
+  }
+  .hm-footer__col:last-child ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 20px;
+  }
+  .hm-footer__col:last-child li:last-child {
+    grid-column: 1 / -1;
+  }
+}

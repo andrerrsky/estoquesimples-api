@@ -45,7 +45,7 @@ export function ExpiryPage() {
 
   if (!tracksBatches) {
     return (
-      <div className="stack">
+      <div className="page">
         <PageHeader title="Validades" />
         <Empty
           icon="box"
@@ -62,7 +62,7 @@ export function ExpiryPage() {
   const resumo = list.data?.summary;
 
   return (
-    <div className="stack">
+    <div className="page">
       <PageHeader title="Validades" subtitle="Lotes em estoque, o que vence primeiro na frente" />
 
       {resumo && (

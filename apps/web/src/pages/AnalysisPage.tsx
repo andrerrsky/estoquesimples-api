@@ -88,7 +88,7 @@ function Upsell() {
   }, [preview.isFetched, hasNumbers, data]);
 
   return (
-    <div className="page page--narrow">
+    <div className="page">
       <PageHeader title="Análise Avançada" />
       {hasNumbers && data && (
         <Card>
