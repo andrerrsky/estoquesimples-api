@@ -27,7 +27,7 @@ export function AccountPage() {
   if (!user) return null;
 
   return (
-    <div className="page page--narrow">
+    <div className="page">
       <PageHeader title="Minha conta" subtitle="Seus dados de acesso valem para o aplicativo e para o navegador." />
       {/* Conta só com Google: a senha é o que permite entrar no app Android, então vem primeiro. */}
       {user.hasPassword === false && <PasswordCard />}

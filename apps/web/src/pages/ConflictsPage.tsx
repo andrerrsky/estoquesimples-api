@@ -116,7 +116,7 @@ export function ConflictsPage() {
 
   if (!allowed) {
     return (
-      <div className="page page--narrow">
+      <div className="page">
         <PageHeader title="Alterações para revisar" />
         <Card>
           <Empty icon="lock" title="Seu acesso não inclui esta tela">
@@ -297,7 +297,7 @@ export function ConflictsPage() {
   };
 
   return (
-    <div className="page page--narrow">
+    <div className="page">
       <PageHeader
         title="Alterações para revisar"
         subtitle="Quando duas pessoas mudam o mesmo produto ao mesmo tempo, nada é perdido: o que não deu para juntar sozinho espera a sua decisão aqui."

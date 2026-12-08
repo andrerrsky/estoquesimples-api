@@ -295,7 +295,7 @@ export function CloudGate({ children }: { children: ReactNode }) {
   const { cloudAllowed, workspace, entitlement } = useWorkspace();
   if (!workspace || !entitlement || cloudAllowed) return <>{children}</>;
   return (
-    <div className="page page--narrow">
+    <div className="page">
       <Empty icon="lock" title="Esta empresa está no plano gratuito">
         No plano gratuito o estoque na nuvem é só do proprietário. Peça a quem criou <strong>{workspace.name}</strong> para assinar o
         plano Equipe: aí todas as pessoas convidadas voltam a ver e movimentar o estoque. Nada foi apagado.

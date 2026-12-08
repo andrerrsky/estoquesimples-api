@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
-import { useAuth } from '../auth/AuthProvider';
 import { Icon, Logo, type IconName } from '../components/Icon';
+import { PublicShell } from '../components/PublicShell';
 import { PageHeader, Tabs } from '../components/ui';
 import { track } from '../lib/analytics';
 
@@ -263,9 +263,6 @@ export function PlatformsPage() {
 
 /** Pública (estoquesimples.com.br/plataformas): serve a quem ainda vai escolher onde usar. */
 export function PublicPlatformsPage() {
-  const { status } = useAuth();
-  const authed = status === 'authed';
-
   useEffect(() => {
     document.title = 'Plataformas · Estoque Simples';
     return () => {
@@ -274,20 +271,11 @@ export function PublicPlatformsPage() {
   }, []);
 
   return (
-    <div style={{ background: 'var(--surface)', minHeight: '100dvh' }}>
-      <header className="landing__nav">
-        <Link to="/" className="row strong" style={{ gap: 10, color: 'var(--text)' }}>
-          <Logo size={28} /> Estoque Simples
-        </Link>
-        <span className="spacer" />
-        <Link to={authed ? '/app' : '/entrar'} className="btn btn--secondary btn--sm">
-          {authed ? 'Abrir meu estoque' : 'Entrar'}
-        </Link>
-      </header>
-      <main className="page page--narrow" style={{ margin: '0 auto' }}>
+    <PublicShell surface="var(--surface)">
+      <main className="page">
         <PageHeader title="Plataformas" subtitle="O Estoque Simples funciona no Android e na web. No iPhone, no iPad e no computador, instale a versão web como aplicativo." />
         <PlatformsGuide standalone />
       </main>
-    </div>
+    </PublicShell>
   );
 }

@@ -179,14 +179,14 @@ function paywall(post: BlogPostView): string {
 
 function shell(inner: string, authedHint = false): string {
   // A barra do site: igual à das outras páginas públicas (a React troca o botão por "Abrir meu estoque" quando há sessão).
-  return `<div class="blog" data-ssr="blog">
+  return `<div class="site blog" data-ssr="blog">
 <header class="landing__nav">
   <a href="/" class="row strong" style="gap:10px;color:var(--text)"><img src="/icon.svg" alt="" width="28" height="28" style="border-radius:7px"> Estoque Simples</a>
   <span class="spacer"></span>
   <a href="${authedHint ? '/app' : '/entrar'}" class="btn btn--secondary btn--sm">Entrar</a>
 </header>
 ${inner}
-<footer class="blog-footer"><div class="blog-footer__inner"><span>© Estoque Simples</span><nav aria-label="Rodapé"><a href="/">Início</a><a href="/plataformas">Onde usar</a><a href="/ajuda">Central de ajuda</a><a href="/termos">Termos de Uso</a><a href="/privacidade">Política de Privacidade</a><a href="/blog/feed.xml">RSS</a></nav></div></footer>
+<footer class="hm-footer"><div class="hm-footer__inner"><div class="hm-footer__about"><a href="/" class="hm-brand">Estoque Simples</a><p>Controle de estoque para pequenos negócios, no celular e no computador.</p></div><nav class="hm-footer__col" aria-label="Produto"><h2>Produto</h2><ul><li><a href="/#recursos">Recursos</a></li><li><a href="/#planos">Planos</a></li><li><a href="/plataformas">Onde usar</a></li><li><a href="/video">Vídeo</a></li></ul></nav><nav class="hm-footer__col" aria-label="Ajuda"><h2>Ajuda</h2><ul><li><a href="/ajuda">Central de ajuda</a></li><li><a href="/blog">Blog</a></li><li><a href="/planilha-de-controle-de-estoque">Planilha grátis</a></li><li><a href="/blog/feed.xml">RSS</a></li></ul></nav><nav class="hm-footer__col" aria-label="Conta"><h2>Conta</h2><ul><li><a href="/entrar">Entrar</a></li><li><a href="/criar-conta">Criar conta</a></li><li><a href="/termos">Termos de Uso</a></li><li><a href="/privacidade">Privacidade</a></li></ul></nav></div></footer>
 </div>`;
 }
 

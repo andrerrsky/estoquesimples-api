@@ -1,10 +1,9 @@
 import privacidade from '@estoquesimples/legal/privacidade.html?raw';
 import termos from '@estoquesimples/legal/termos.html?raw';
 import { useEffect, useMemo } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 
-import { useAuth } from '../auth/AuthProvider';
-import { Logo } from '../components/Icon';
+import { PublicShell } from '../components/PublicShell';
 
 /**
  * Termos de Uso e Política de Privacidade.
@@ -19,14 +18,26 @@ function articleOf(html: string): string {
   return match?.[1] ?? '';
 }
 
+/** Dá um id a cada seção (`<h2>`) e devolve o índice mostrado ao lado do texto. */
+function withToc(article: string): { html: string; toc: Array<{ id: string; label: string }> } {
+  const toc: Array<{ id: string; label: string }> = [];
+  const html = article.replace(/<h2([^>]*)>([\s\S]*?)<\/h2>/g, (_all, attrs: string, inner: string) => {
+    // Seção que já tem âncora própria (ex.: #cookies, usada pelo aviso de cookies) fica com ela.
+    const own = attrs.match(/\bid="([^"]+)"/)?.[1];
+    const id = own ?? `secao-${toc.length + 1}`;
+    toc.push({ id, label: inner.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() });
+    return own ? `<h2${attrs}>${inner}</h2>` : `<h2 id="${id}"${attrs}>${inner}</h2>`;
+  });
+  return { html, toc };
+}
+
 const DOCUMENTS = {
-  '/termos': { title: 'Termos de Uso', html: articleOf(termos) },
-  '/privacidade': { title: 'Política de Privacidade', html: articleOf(privacidade) },
+  '/termos': { title: 'Termos de Uso', ...withToc(articleOf(termos)) },
+  '/privacidade': { title: 'Política de Privacidade', ...withToc(articleOf(privacidade)) },
 } as const;
 
 export function LegalPage() {
   const { pathname } = useLocation();
-  const { status } = useAuth();
   const document_ = pathname.startsWith('/privacidade') ? DOCUMENTS['/privacidade'] : DOCUMENTS['/termos'];
   // Conteúdo do próprio repositório, fixado no build; nada vem do usuário.
   const content = useMemo(() => ({ __html: document_.html }), [document_]);
@@ -39,20 +50,20 @@ export function LegalPage() {
   }, [document_]);
 
   return (
-    <div style={{ background: 'var(--surface-content)', minHeight: '100dvh' }}>
-      <header className="landing__nav" style={{ borderBottom: '1px solid var(--border)' }}>
-        <Link to="/" className="row strong" style={{ gap: 10, color: 'var(--text)' }}>
-          <Logo size={28} /> Estoque Simples
-        </Link>
-        <span className="spacer" />
-        <Link to={pathname.startsWith('/privacidade') ? '/termos' : '/privacidade'} className="btn btn--ghost btn--sm">
-          {pathname.startsWith('/privacidade') ? 'Termos de Uso' : 'Política de Privacidade'}
-        </Link>
-        <Link to={status === 'authed' ? '/app' : '/entrar'} className="btn btn--secondary btn--sm">
-          {status === 'authed' ? 'Abrir meu estoque' : 'Entrar'}
-        </Link>
-      </header>
-      <article className="legal" dangerouslySetInnerHTML={content} />
-    </div>
+    <PublicShell>
+      <div className="legal-layout">
+        <nav className="legal-toc" aria-label="Nesta página">
+          <p>Nesta página</p>
+          <ul>
+            {document_.toc.map((item) => (
+              <li key={item.id}>
+                <a href={`#${item.id}`}>{item.label}</a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <article className="legal" dangerouslySetInnerHTML={content} />
+      </div>
+    </PublicShell>
   );
 }

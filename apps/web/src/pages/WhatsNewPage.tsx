@@ -14,7 +14,7 @@ export function WhatsNewPage() {
   const maisNova = releases[0];
 
   return (
-    <div className="stack">
+    <div className="page">
       <PageHeader
         title="Novidades"
         subtitle="O que mudou em cada versão do aplicativo Android"

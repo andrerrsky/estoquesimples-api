@@ -43,7 +43,7 @@ export function OptionsPage() {
   };
 
   return (
-    <div className="stack">
+    <div className="page">
       <PageHeader title="Opções" subtitle={`O que esta empresa usa no dia a dia · ${workspace.name}`} />
 
       {!pode && <Notice tone="info">Seu papel não permite mudar as opções da empresa.</Notice>}
