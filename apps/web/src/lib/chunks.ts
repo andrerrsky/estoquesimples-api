@@ -9,10 +9,12 @@
  */
 
 const RELOAD_KEY = 'es_web_reloaded_at';
+/** Mensagem do erro de aba antiga que já recarregou há pouco (ver `pageFromNewVersion`). */
+const STALE_PAGE_MESSAGE = 'A tela não pôde ser carregada nesta versão da página.';
 
 export function isChunkLoadError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /dynamically imported module|Importing a module script failed|module script failed|Unable to preload CSS|ChunkLoadError/i.test(message);
+  return /dynamically imported module|Importing a module script failed|module script failed|Unable to preload CSS|ChunkLoadError/i.test(message) || message.includes(STALE_PAGE_MESSAGE);
 }
 
 /**
@@ -49,9 +51,11 @@ export function importPage<T>(loader: () => Promise<T>): Promise<T> {
  * aba antiga, nome de arquivo substituído por um deploy. Recarrega e deixa a
  * promessa pendente, para a pessoa continuar vendo "carregando" em vez de um
  * erro de render de um instante. Se não der para recarregar (recarga recente
- * ou sem `sessionStorage`), lança: aí a tela de erro é a resposta honesta.
+ * ou sem `sessionStorage`), lança: aí a tela de erro é a resposta honesta —
+ * e conta como aba desatualizada (`isChunkLoadError`), não como defeito: a
+ * tela pede para recarregar e o erro não vai para Admin › Erros.
  */
 export function pageFromNewVersion<T>(): Promise<T> {
   if (reloadForNewVersion()) return new Promise<T>(() => undefined);
-  throw new Error('A tela não pôde ser carregada nesta versão da página.');
+  throw new Error(STALE_PAGE_MESSAGE);
 }

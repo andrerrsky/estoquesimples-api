@@ -25,6 +25,8 @@ describe('telas carregadas sob demanda', () => {
     const { isChunkLoadError } = await import('../src/lib/chunks');
     expect(isChunkLoadError(new Error('Failed to fetch dynamically imported module: /assets/StockPage-abc.js'))).toBe(true);
     expect(isChunkLoadError(new Error('Importing a module script failed.'))).toBe(true);
+    // Aba antiga que já recarregou há pouco: é versão desatualizada, não defeito.
+    expect(isChunkLoadError(new Error('A tela não pôde ser carregada nesta versão da página.'))).toBe(true);
     expect(isChunkLoadError(new Error('NetworkError ao buscar o produto'))).toBe(false);
   });
 
