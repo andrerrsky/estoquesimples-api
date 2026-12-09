@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { jobs, platformAdmins } from '../../src/platform/db/schema/index.js';
+import { analyticsEvents, jobs, platformAdmins } from '../../src/platform/db/schema/index.js';
 import { hashPassword } from '../../src/platform/auth/password.js';
 import { startJobRunner } from '../../src/platform/jobs/runner.js';
 import sharp from 'sharp';
@@ -916,5 +916,35 @@ describe('suporte pelo app', () => {
     expect(filtered.json().total).toBe(1);
     const search = await context.app.inject({ method: 'GET', url: `/admin/api/support/tickets?q=${encodeURIComponent('convido')}`, headers: { cookie } });
     expect(search.json().total).toBe(1);
+  });
+});
+
+describe('painel administrativo: leituras do blog', () => {
+  it('conta leituras, leitores únicos, vindas do Google e compartilhamentos por artigo', async () => {
+    const { cookie } = await loginAdmin(await createAdmin('viewer'));
+    const agora = new Date();
+    const evento = (name: string, slug: string, installId: string, origem?: string) => ({
+      name,
+      occurredAt: agora,
+      installId,
+      platform: 'web',
+      source: 'app',
+      properties: { slug, ...(origem ? { origem } : {}) },
+    });
+    await context.services.db.insert(analyticsEvents).values([
+      evento('blog.post_viewed', 'giro-de-estoque', 'a', 'google'),
+      evento('blog.post_viewed', 'giro-de-estoque', 'a', 'interno'),
+      evento('blog.post_viewed', 'giro-de-estoque', 'b', 'google'),
+      evento('blog.post_shared', 'giro-de-estoque', 'b'),
+      evento('blog.post_viewed', 'estoque-minimo', 'c', 'direto'),
+    ]);
+
+    const response = await context.app.inject({ method: 'GET', url: '/admin/api/blog/stats?days=7', headers: { cookie } });
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as { totals: { views: number; google: number; shares: number }; items: Array<{ slug: string; views: number; readers: number; google: number; shares: number }>; daily: Array<{ views: number }> };
+    expect(body.totals).toEqual({ views: 4, google: 2, shares: 1 });
+    expect(body.items[0]).toMatchObject({ slug: 'giro-de-estoque', views: 3, readers: 2, google: 2, shares: 1 });
+    expect(body.items[1]).toMatchObject({ slug: 'estoque-minimo', views: 1, readers: 1, google: 0, shares: 0 });
+    expect(body.daily.reduce((sum, day) => sum + day.views, 0)).toBe(4);
   });
 });

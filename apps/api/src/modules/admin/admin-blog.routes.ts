@@ -59,6 +59,79 @@ export async function registerAdminBlogRoutes(
   );
 
   routes.get(
+    "/blog/stats",
+    {
+      preHandler: requireAdmin("viewer"),
+      schema: {
+        tags: ["admin"],
+        summary: "Leituras por artigo (evento blog.post_viewed)",
+        hide: true,
+        querystring: z.object({
+          days: z.coerce.number().int().min(1).max(365).default(30),
+        }),
+        response: { 200: z.any(), ...commonAdminErrors },
+      },
+    },
+    async (request) => {
+      const days = request.query.days;
+      const from = new Date(Date.now() - days * 86_400_000);
+      // Leitor único = aparelho/navegador (install_id); sem ele, a pessoa ou a sessão.
+      const visitor = sql`coalesce(e.install_id, e.user_id::text, e.session_key, e.id::text)`;
+      const rows = await app.services.db.execute<{
+        slug: string;
+        title: string | null;
+        views: number;
+        readers: number;
+        google: number;
+        shares: number;
+        last_at: string | null;
+      }>(sql`
+        SELECT e.properties->>'slug' AS slug,
+               max(p.title) AS title,
+               count(*) FILTER (WHERE e.name = 'blog.post_viewed')::int AS views,
+               count(DISTINCT ${visitor}) FILTER (WHERE e.name = 'blog.post_viewed')::int AS readers,
+               count(*) FILTER (WHERE e.name = 'blog.post_viewed' AND e.properties->>'origem' = 'google')::int AS google,
+               count(*) FILTER (WHERE e.name = 'blog.post_shared')::int AS shares,
+               max(e.occurred_at) AS last_at
+        FROM analytics_events e
+        LEFT JOIN blog_posts p ON p.slug = e.properties->>'slug'
+        WHERE e.name IN ('blog.post_viewed', 'blog.post_shared')
+          AND e.occurred_at >= ${from}
+          AND e.properties->>'slug' IS NOT NULL
+        GROUP BY 1
+        ORDER BY views DESC, shares DESC
+        LIMIT 100
+      `);
+      const daily = await app.services.db.execute<{ day: string; views: number }>(sql`
+        SELECT to_char(date_trunc('day', e.occurred_at AT TIME ZONE 'America/Sao_Paulo'), 'YYYY-MM-DD') AS day,
+               count(*)::int AS views
+        FROM analytics_events e
+        WHERE e.name = 'blog.post_viewed' AND e.occurred_at >= ${from}
+        GROUP BY 1 ORDER BY 1
+      `);
+      const items = rows.rows.map((row) => ({
+        slug: row.slug,
+        title: row.title,
+        views: Number(row.views),
+        readers: Number(row.readers),
+        google: Number(row.google),
+        shares: Number(row.shares),
+        lastAt: row.last_at,
+      }));
+      return {
+        days,
+        totals: {
+          views: items.reduce((sum, item) => sum + item.views, 0),
+          google: items.reduce((sum, item) => sum + item.google, 0),
+          shares: items.reduce((sum, item) => sum + item.shares, 0),
+        },
+        items,
+        daily: daily.rows.map((row) => ({ day: row.day, views: Number(row.views) })),
+      };
+    },
+  );
+
+  routes.get(
     "/blog/meta",
     {
       preHandler: requireAdmin("viewer"),

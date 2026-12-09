@@ -52,6 +52,27 @@ const SITE_TITLE = 'Blog do Estoque Simples';
 const BLOG_DESCRIPTION = 'Dicas práticas de controle de estoque, vendas e gestão para pequenos negócios, mais as novidades do Estoque Simples.';
 
 /**
+ * De onde veio a leitura: só o domínio do referenciador, nunca o endereço
+ * completo. `document.referrer` vale para a primeira página do carregamento;
+ * os posts abertos depois, dentro do app, contam como `interno`.
+ */
+let firstPostOfLoad = true;
+function visitSource(): string {
+  if (!firstPostOfLoad) return 'interno';
+  firstPostOfLoad = false;
+  try {
+    if (!document.referrer) return 'direto';
+    const host = new URL(document.referrer).hostname.replace(/^www\./, '');
+    if (host === window.location.hostname.replace(/^www\./, '')) return 'interno';
+    if (/(^|\.)google\./.test(host)) return 'google';
+    if (/(^|\.)bing\.com$/.test(host)) return 'bing';
+    return 'outro';
+  } catch {
+    return 'direto';
+  }
+}
+
+/**
  * A API já manda a página pronta para os buscadores, com os dados em
  * `#blog-data` (ver blog-ssr.ts): a primeira renderização usa esses dados
  * em vez de pedir de novo, e a navegação seguinte vai pela API JSON.
@@ -277,7 +298,7 @@ export function BlogPostPage() {
   const base = post ? (post.seoTitle ?? post.title) : SITE_TITLE;
   useDocumentMeta(post && base.length <= 42 ? `${base} | Estoque Simples` : base, post?.excerpt ?? BLOG_DESCRIPTION, post ? `https://estoquesimples.com.br/blog/${post.slug}` : 'https://estoquesimples.com.br/blog');
   useEffect(() => {
-    if (post) track('blog.post_viewed', { slug: post.slug, category: post.category.slug });
+    if (post) track('blog.post_viewed', { slug: post.slug, category: post.category.slug, origem: visitSource() });
   }, [post]);
   useEffect(() => {
     window.scrollTo({ top: 0 });

@@ -5,9 +5,10 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, type Paginated } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { Icon } from '../components/Icon';
-import { Badge, Card, Empty, errorMessage, KeyValue, Notice, PageHeader, Pagination, Skeleton, Tabs, Time, useToast } from '../components/ui';
+import { LineChart, SERIES_COLORS } from '../charts/charts';
+import { Badge, Card, Chips, Empty, StatTile, errorMessage, KeyValue, Notice, PageHeader, Pagination, Skeleton, Tabs, Time, useToast } from '../components/ui';
 import { useListParams } from '../lib/hooks';
-import { fmtDuration } from '../lib/format';
+import { fmtDuration, fmtNumber } from '../lib/format';
 
 interface RunningJob {
   id: string;
@@ -82,9 +83,70 @@ export interface BlogMeta {
   topicsTotal: number;
 }
 
+interface BlogStats {
+  days: number;
+  totals: { views: number; google: number; shares: number };
+  items: Array<{ slug: string; title: string | null; views: number; readers: number; google: number; shares: number; lastAt: string | null }>;
+  daily: Array<{ day: string; views: number }>;
+}
+
+/**
+ * Quantas leituras cada artigo teve (evento `blog.post_viewed`, web e app).
+ * "Do Google" é a leitura que chegou por busca (referenciador do navegador);
+ * é por onde se vê um artigo começando a render. O app não informa a origem.
+ */
+function ReadsTab() {
+  const [days, setDays] = useState('30');
+  const stats = useQuery({ queryKey: ['blog', 'stats', days], queryFn: () => api.get<BlogStats>('/blog/stats', { days }), placeholderData: (previous) => previous });
+  const data = stats.data;
+  return (
+    <div className="stack">
+      <Chips value={days} onChange={setDays} items={[{ key: '7', label: '7 dias' }, { key: '30', label: '30 dias' }, { key: '90', label: '90 dias' }]} />
+      <div className="grid grid--3">
+        <StatTile label="Leituras" value={fmtNumber(data?.totals.views ?? 0)} />
+        <StatTile label="Vindas do Google" value={fmtNumber(data?.totals.google ?? 0)} />
+        <StatTile label="Compartilhamentos" value={fmtNumber(data?.totals.shares ?? 0)} />
+      </div>
+      <Card title="Leituras por dia">
+        {!data ? <Skeleton /> : data.daily.length === 0 ? <Empty icon="note" title="Sem leituras no período" /> : (
+          <LineChart series={[{ key: 'reads', label: 'Leituras', color: SERIES_COLORS[0], points: data.daily.map((point) => ({ t: point.day, v: point.views })) }]} granularity="day" />
+        )}
+      </Card>
+      <Card title="Por artigo" subtitle="Leitores = aparelhos ou navegadores diferentes. Ordenado por leituras." flush>
+        <div className="table-wrap">
+          <table className="table table--compact">
+            <thead><tr><th>Artigo</th><th>Leituras</th><th>Leitores</th><th>Do Google</th><th>Compart.</th><th>Última</th></tr></thead>
+            <tbody>
+              {!data ? (
+                <tr><td colSpan={6}><Skeleton /></td></tr>
+              ) : data.items.length === 0 ? (
+                <tr><td colSpan={6}><Empty icon="note" title="Nenhuma leitura registrada" /></td></tr>
+              ) : (
+                data.items.map((item) => (
+                  <tr key={item.slug}>
+                    <td style={{ maxWidth: 460 }}>
+                      <a href={`https://estoquesimples.com.br/blog/${item.slug}`} target="_blank" rel="noopener noreferrer" className="strong">{item.title ?? item.slug}</a>
+                      <div className="cell-sub">/blog/{item.slug}</div>
+                    </td>
+                    <td><strong>{fmtNumber(item.views)}</strong></td>
+                    <td>{fmtNumber(item.readers)}</td>
+                    <td>{fmtNumber(item.google)}</td>
+                    <td>{fmtNumber(item.shares)}</td>
+                    <td className="nowrap"><Time value={item.lastAt} /></td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
 export function BlogPage() {
   const { values, set, page, pageSize } = useListParams();
-  const tab = (values['tab'] as 'posts' | 'ia') ?? 'posts';
+  const tab = (values['tab'] as 'posts' | 'leituras' | 'ia') ?? 'posts';
   const status = (values['status'] as 'draft' | 'published' | '') ?? '';
   const [search, setSearch] = useState(values['q'] ?? '');
   const navigate = useNavigate();
@@ -150,9 +212,11 @@ export function BlogPage() {
 
       <AiActivity />
 
-      <Tabs value={tab} onChange={(next) => set({ tab: next })} items={[{ key: 'posts', label: 'Posts', count: posts.data?.total }, { key: 'ia', label: 'IA e configurações' }]} />
+      <Tabs value={tab} onChange={(next) => set({ tab: next })} items={[{ key: 'posts', label: 'Posts', count: posts.data?.total }, { key: 'leituras', label: 'Leituras' }, { key: 'ia', label: 'IA e configurações' }]} />
 
-      {tab === 'posts' ? (
+      {tab === 'leituras' ? (
+        <ReadsTab />
+      ) : tab === 'posts' ? (
         <Card flush>
           <div className="filters" style={{ padding: '14px 18px' }}>
             <select className="select select--sm" value={status} onChange={(event) => set({ status: event.target.value })} aria-label="Estado">

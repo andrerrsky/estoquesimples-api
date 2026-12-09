@@ -231,3 +231,13 @@ curl -s localhost:3000/v1/blog/posts?category=novidades
 ```
 
 (`localhost` é host da web; `127.0.0.1` cai na API/painel.)
+
+## Leituras por artigo (Admin › Blog › Leituras)
+
+Vêm do evento `blog.post_viewed` (web e app), sem tabela nova: `GET /admin/api/blog/stats?days=`
+agrupa por `slug`. **Leituras** = eventos; **leitores** = aparelhos/navegadores
+distintos (`install_id`); **Do Google** = leituras com `origem = google`;
+**compartilhamentos** = `blog.post_shared`. A `origem` só existe na web (domínio do
+referenciador, nunca o endereço) e só vale para o primeiro post de cada carregamento;
+os abertos depois, dentro do app, contam como `interno`. O app Android não informa
+origem. Leituras anteriores a 09/12/2026 não têm `origem`.

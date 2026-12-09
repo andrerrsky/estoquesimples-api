@@ -7,13 +7,12 @@ import { checkout, getCoupon, getPix } from '../api/promo';
 import type { BillingCycle, BillingOverview, CheckoutResult, PaymentView, PromoPrices, SubscriptionState, WorkspacePromo } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { Icon } from '../components/Icon';
-import { PromoOffers } from '../components/PromoOffers';
 import { Badge, Card, ConfirmDialog, Field, KeyValue, Meter, Modal, Notice, PageHeader, QueryState, useToast } from '../components/ui';
 import { track } from '../lib/analytics';
 import { fmtCents, fmtDate, fmtInteger } from '../lib/format';
 import { chargeLine, cycleOptions, defaultCycle, maxSavingPct } from '../lib/pricing';
 import { BILLING_TYPE, PAYMENT_STATUS, SUBSCRIPTION_STATE, type Tone } from '../lib/labels';
-import { clearCoupon, couponErrorMessage, endDayLabel, hasPrices, normalizeCoupon, promoPhase, promoTexts, readCoupon, saveCoupon } from '../lib/promo';
+import { clearCoupon, couponErrorMessage, endDayLabel, hasPrices, monthlyEquivalentCents, normalizeCoupon, promoPhase, promoTexts, readCoupon, saveCoupon } from '../lib/promo';
 import { useCurrentWorkspace } from '../workspace/WorkspaceProvider';
 
 import '../styles/pages-company.css';
@@ -357,7 +356,9 @@ export function PlanPage() {
         title={entitlement?.active ? 'Plano' : headlineFor(originOf()).title}
         subtitle={entitlement?.active
           ? `Assinatura de ${workspace.name}. O plano é da empresa: vale para todas as pessoas da equipe.`
-          : `Plano de ${workspace.name}. ${headlineFor(originOf()).subtitle}`}
+          : offer
+            ? 'Escolha como pagar o plano Equipe.'
+            : `Plano de ${workspace.name}. ${headlineFor(originOf()).subtitle}`}
       />
 
       {!canManage && (
@@ -394,7 +395,7 @@ export function PlanPage() {
         />
       )}
 
-      <Card>
+      {!offer && <Card>
         <div className="plan-current">
           <div className="stack">
             <div>
@@ -462,7 +463,7 @@ export function PlanPage() {
             )}
           </div>
         </div>
-      </Card>
+      </Card>}
 
       {loadingOverview ? (
         <Card flush>
@@ -508,7 +509,7 @@ export function PlanPage() {
             </Notice>
           )}
 
-          <PlanComparison
+          {!offer && <PlanComparison
             pricing={data && data.checkoutAvailable ? data.pricing : null}
             current={entitlement ? (isPaid ? 'paid' : 'free') : null}
             freeProductLimit={onFreePlan ? productLimit : undefined}
@@ -529,7 +530,7 @@ export function PlanPage() {
                 <p className="caption">Assine pelo aplicativo Android (Google Play).</p>
               ) : null
             }
-          />
+          />}
 
           {data && data.payments.length > 0 && <PaymentsCard payments={data.payments} />}
           {data && data.history.length > 0 && <HistoryCard history={data.history} />}
@@ -709,38 +710,39 @@ function PaymentPanel({
   );
 }
 
-/** Cartão da campanha no topo da página Plano: o valor por mês do anual em destaque, total no botão. */
+/**
+ * Cartão único da oferta, no lugar da comparação de planos: o valor por mês do
+ * anual em destaque (é assim que o lojista compara preço), o total à vista
+ * pequeno logo abaixo e um só botão. O mensal fica num link discreto.
+ */
 function PromoCard({ offer, onPick }: { offer: Offer; onPick: (cycle: Cycle) => void }) {
   const until = endDayLabel(offer.endsAt);
   const t = promoTexts(offer);
+  // O selo compara com o mensal sem desconto (mesmo número da faixa do topo).
+  const perMonth = offer.yearly.monthlyEquivalentCents || monthlyEquivalentCents(offer.yearly.promoCents);
+  const off = Math.max(0, Math.floor((1 - perMonth / offer.monthly.fullCents) * 100));
   return (
-    <section className="promo-card" aria-labelledby="promo-card-title">
-      <div className="stack" style={{ gap: 6 }}>
-        <div className="promo-card__head">
-          <span className="promo-bar__tag">{offer.label ?? 'Oferta'}</span>
-          {until && <span className="promo-card__sub">Até {until}</span>}
-        </div>
-        <h2 id="promo-card-title" className="promo-card__title">
-          {offer.label ?? 'Oferta'} · {t.yearlyPerMonth}/mês no anual
-        </h2>
-        <p className="promo-card__sub">
-          De {t.yearlyFull} por {t.yearlyPromo} à vista, para 12 meses de uso. Produtos ilimitados, equipe no mesmo estoque e análise avançada, no app e na web.
-        </p>
+    <section className="promo-hero" aria-labelledby="promo-card-title">
+      <div className="promo-hero__eyebrow">
+        <span className="promo-bar__tag">{offer.label ?? 'Oferta'}</span>
+        {until && <span>até {until}</span>}
       </div>
-      <PromoOffers
-        prices={offer}
-        yearlyAction={
-          <button type="button" className="btn btn--promo btn--block" onClick={() => onPick('YEARLY')}>
-            Assinar por {t.yearlyPromo}
-          </button>
-        }
-        monthlyAction={
-          <button type="button" className="btn btn--promo-ghost btn--block" onClick={() => onPick('MONTHLY')}>
-            Começar por {t.monthlyFirst}
-          </button>
-        }
-      />
-      <p className="promo-card__sub">O semestral continua disponível pelo preço normal, sem cupom.</p>
+      <h2 id="promo-card-title" className="sr-only">Plano Equipe anual com desconto</h2>
+      <div className="promo-hero__price">
+        <span>{t.yearlyPerMonth}</span>
+        <small>/mês</small>
+        {off > 0 && <span className="promo-bar__tag">-{off}%</span>}
+      </div>
+      <p className="promo-hero__total">
+        Plano anual: {t.yearlyPromo} uma vez, no lugar de <s>{t.yearlyFull}</s>. {t.yearlyRenewal}
+      </p>
+      <p className="promo-hero__lead">Produtos ilimitados, equipe e Análise Avançada.</p>
+      <button type="button" className="btn btn--promo btn--lg btn--block" onClick={() => onPick('YEARLY')}>
+        Assinar o plano anual
+      </button>
+      <button type="button" className="promo-hero__alt" onClick={() => onPick('MONTHLY')}>
+        Prefere pagar por mês? {t.monthlyFirst} no {t.monthlyFirstLabel}, depois {t.monthlyFull}
+      </button>
     </section>
   );
 }
