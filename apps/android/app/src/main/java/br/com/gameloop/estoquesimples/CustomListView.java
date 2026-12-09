@@ -87,6 +87,18 @@ public class CustomListView extends ArrayAdapter<String> {
 
     }
 
+    /**
+     * A linha guarda a posição de quando foi desenhada, mas as listas são
+     * atualizadas no lugar (busca, sincronização, exclusão) e podem encolher
+     * antes de a linha ser redesenhada. Um toque nessa janela chegava com uma
+     * posição que não existe mais e derrubava o app (IndexOutOfBounds em
+     * Admin › Erros, v43 e v47). Toque numa linha velha não faz nada: a lista
+     * já está sendo redesenhada.
+     */
+    private boolean obsoleta(int position) {
+        return position < 0 || position >= names.size();
+    }
+
     public void expand(String name) {
         expandedNames.add(name);
         notifyDataSetChanged();
@@ -144,6 +156,7 @@ public class CustomListView extends ArrayAdapter<String> {
         edit.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (obsoleta(finalPosition)) return;
                 MainActivity.instance.showEditActivity(names.get(finalPosition));
             }
         });
@@ -152,6 +165,7 @@ public class CustomListView extends ArrayAdapter<String> {
         View.OnClickListener toggleListener = new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (obsoleta(finalPosition)) return;
                 String key = names.get(finalPosition);
                 boolean opening = !expandedNames.remove(key);
                 if (opening) {
@@ -171,12 +185,16 @@ public class CustomListView extends ArrayAdapter<String> {
         delete.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (obsoleta(finalPosition)) return;
                 MainActivity.instance.deleteProduct(names.get(finalPosition));
             }
         });
 
         // Foto em tela cheia, dentro do app (zoom por pinça e toque duplo).
-        photo.setOnClickListener(v -> PhotoViewer.show(context, photos.get(finalPosition), names.get(finalPosition)));
+        photo.setOnClickListener(v -> {
+            if (obsoleta(finalPosition) || finalPosition >= photos.size()) return;
+            PhotoViewer.show(context, photos.get(finalPosition), names.get(finalPosition));
+        });
 
         // Definir valores básicos
         name.setText(names.get(position));
@@ -296,7 +314,10 @@ public class CustomListView extends ArrayAdapter<String> {
                     : "Quantidade quebrada em item por unidade · toque aqui");
             lowStockBadge.setVisibility(View.VISIBLE);
             amount.setTextColor(ContextCompat.getColor(context, R.color.color_warning));
-            lowStockBadge.setOnClickListener(v -> MainActivity.instance.showEditActivity(names.get(finalPosition), true));
+            lowStockBadge.setOnClickListener(v -> {
+                if (obsoleta(finalPosition)) return;
+                MainActivity.instance.showEditActivity(names.get(finalPosition), true);
+            });
             lowStockBadge.setClickable(true);
         } else {
             lowStockBadge.setOnClickListener(null);
@@ -391,6 +412,7 @@ public class CustomListView extends ArrayAdapter<String> {
     }
 
     private void showStockDialog(int position, boolean isEntrada) {
+        if (obsoleta(position) || position >= amounts.size() || position >= units.size()) return;
         String productName = names.get(position);
         double saldoAtual = CurrencyHelper.parseCurrency(amounts.get(position), 0);
         if (Unidades.inteira(units.get(position)) && Unidades.fracionada(saldoAtual)) {
