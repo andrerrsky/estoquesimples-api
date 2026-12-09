@@ -46,6 +46,7 @@ export function PromoBar() {
   return (
     <div className="promo-bar no-print" role="region" aria-label={`Oferta ${label}`}>
       <p className="promo-bar__text">
+        <span className="promo-bar__label">{label}</span>
         <span className="promo-bar__price">
           {off > 0 && (
             <>
@@ -55,14 +56,12 @@ export function PromoBar() {
             </>
           )}
           <strong>{texts.yearlyPerMonth}/mês</strong>
-        </span>
-        <span className="promo-bar__note">
           {off > 0 && <span className="promo-bar__tag">-{off}%</span>}
-          {texts.yearlyPromo}/ano{until ? ` · até ${until}` : ''}
         </span>
+        {until && <span className="promo-bar__note">até {until}</span>}
       </p>
       <Link
-        to={`/app/plano?cupom=${encodeURIComponent(offer.code)}&origem=bf_faixa`}
+        to={`/app/plano?cupom=${encodeURIComponent(offer.code)}&origem=faixa`}
         className="promo-bar__cta"
         onClick={() => {
           saveCoupon(offer.code, offer.promo.endsAt);

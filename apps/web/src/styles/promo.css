@@ -13,16 +13,18 @@
 }
 
 /* ---- Faixa do topo ------------------------------------------------------ */
+/* Azul da marca (não o escuro da Black Friday): uma linha, o preço por mês e
+   o selo de desconto. O total anual fica para a página Plano. */
 .promo-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 44px;
-  padding: 6px var(--page-x);
-  background: linear-gradient(90deg, var(--promo-ink) 0%, var(--promo-ink-2) 100%);
-  color: var(--promo-on);
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px var(--page-x);
+  background: linear-gradient(90deg, var(--brand-dark) 0%, var(--brand) 100%);
+  color: #ffffff;
   font-size: var(--fs-label);
-  line-height: 1.35;
+  line-height: 1.3;
 }
 .promo-bar__text {
   flex: 1;
@@ -31,35 +33,34 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 14px;
+  gap: 2px 12px;
+}
+.promo-bar__label {
+  font-weight: 600;
+  opacity: 0.9;
 }
 .promo-bar__price {
-  font-size: var(--fs-section);
-}
-.promo-bar__price s,
-.promo-bar__price strong {
-  white-space: nowrap;
-}
-.promo-bar__note {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  font-size: var(--fs-section);
+  white-space: nowrap;
+}
+.promo-bar__price s {
+  color: var(--promo-on-muted);
+  font-size: var(--fs-label);
+}
+.promo-bar__price strong {
+  font-weight: 800;
+  color: #ffffff;
 }
 .promo-bar__tag {
-  padding: 1px 6px;
-  border-radius: var(--radius-chip);
+  padding: 2px 8px;
+  border-radius: 999px;
   background: var(--promo-accent);
   color: var(--promo-on-accent);
   font-weight: 800;
   font-size: var(--fs-caption);
-}
-.promo-bar s {
-  color: var(--promo-on-muted);
-  font-size: var(--fs-label);
-}
-.promo-bar strong {
-  color: var(--promo-accent);
-  font-weight: 800;
 }
 .promo-bar__note {
   color: var(--promo-on-muted);
@@ -67,22 +68,22 @@
 }
 .promo-bar__cta {
   flex: none;
-  padding: 6px 12px;
-  border-radius: var(--radius-control);
-  background: var(--promo-accent);
-  color: var(--promo-on-accent);
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--brand-dark);
   font-weight: 700;
   text-decoration: none;
   white-space: nowrap;
   transition: filter var(--transition);
 }
 .promo-bar__cta:hover {
-  filter: brightness(1.06);
+  filter: brightness(0.95);
   text-decoration: none;
 }
 .promo-bar__cta:focus-visible,
 .promo-bar__close:focus-visible {
-  outline: 2px solid var(--promo-accent);
+  outline: 2px solid #ffffff;
   outline-offset: 2px;
 }
 .promo-bar__close {
@@ -99,21 +100,24 @@
   cursor: pointer;
 }
 .promo-bar__close:hover {
-  color: var(--promo-on);
-  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.12);
 }
 @media (max-width: 860px) {
   .promo-bar {
     gap: 8px;
-  }
-  .promo-bar__cta {
-    padding: 8px 12px;
   }
 }
 @media (max-width: 480px) {
   .promo-bar {
     padding-left: 12px;
     padding-right: 12px;
+  }
+  /* No celular: rótulo, prazo e preço riscado somem para o preço caber inteiro ao lado do botão. */
+  .promo-bar__label,
+  .promo-bar__note,
+  .promo-bar__price s {
+    display: none;
   }
   .promo-bar__price {
     font-size: 15px;
@@ -340,4 +344,78 @@
 }
 .upsell-nudge .btn {
   flex: 0 0 auto;
+}
+
+/* ---- Cartão único da página Plano (oferta ativa) --------------------------- */
+.promo-hero {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  padding: 24px;
+  border-radius: var(--radius-card);
+  background: linear-gradient(135deg, var(--brand-dark) 0%, var(--brand) 100%);
+  color: #ffffff;
+}
+.promo-hero__eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-label);
+  color: var(--promo-on-muted);
+}
+.promo-hero__price {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 56px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+.promo-hero__price small {
+  font-size: var(--fs-section);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.promo-hero__total {
+  margin: 0;
+  color: var(--promo-on-muted);
+  font-size: var(--fs-supporting);
+}
+.promo-hero__total s {
+  opacity: 0.8;
+}
+.promo-hero__lead {
+  margin: 0;
+  font-size: var(--fs-supporting);
+}
+.promo-hero .btn--block {
+  max-width: 420px;
+}
+.promo-hero__alt {
+  padding: 0;
+  border: none;
+  background: none;
+  color: #ffffff;
+  font: inherit;
+  font-size: var(--fs-label);
+  text-decoration: underline;
+  cursor: pointer;
+  opacity: 0.85;
+}
+.promo-hero__alt:hover {
+  opacity: 1;
+}
+@media (max-width: 480px) {
+  .promo-hero {
+    padding: 20px 18px;
+  }
+  .promo-hero__price {
+    font-size: 48px;
+  }
+  .promo-hero .btn--block {
+    max-width: none;
+  }
 }
