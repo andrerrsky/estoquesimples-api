@@ -36,6 +36,13 @@ aparelho, e "sem produto na nuvem" seria falso). Cadastros antes de
 `LIFECYCLE_ACTIVATION_START` (7/11/2026 21h UTC) não entram na ativação: sem
 e-mails retroativos.
 
+### Mutirão de confirmação (10 a 12/12/2026)
+
+`confirm_blast_2026_12`: toda conta ativa sem e-mail confirmado (exceto endereços de
+exemplo), uma vez, a partir das 10 h, dentro da cota diária. É o único com visual
+(HTML com as cores do site, sem imagens; o texto simples vai junto) e o botão
+confirma em 1 toque, com token gerado no envio e válido por 7 dias.
+
 ## Garantias (não afetar a plataforma)
 
 - **Modo** `LIFECYCLE_EMAILS_MODE`: `dry_run` (padrão: decide e registra, não

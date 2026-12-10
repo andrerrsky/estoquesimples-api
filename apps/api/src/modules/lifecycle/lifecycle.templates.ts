@@ -30,6 +30,8 @@ export const LIFECYCLE_KINDS = [
   'dez2026_launch',
   'dez2026_mid',
   'dez2026_last_day',
+  // Mutirão de confirmação de e-mail (10 a 12/12/2026), com link que confirma em 1 toque.
+  'confirm_blast_2026_12',
 ] as const;
 export type LifecycleKind = (typeof LIFECYCLE_KINDS)[number];
 
@@ -50,6 +52,7 @@ export const LIFECYCLE_LABELS: Record<LifecycleKind, string> = {
   dez2026_launch: 'Dezembro · 03/12 (lançamento)',
   dez2026_mid: 'Dezembro · 15/12 (metade do mês)',
   dez2026_last_day: 'Dezembro · 31/12 (último dia)',
+  confirm_blast_2026_12: 'Confirmar e-mail · mutirão de 10/12 (1 toque)',
 };
 
 /** Avisos de assinatura: saem mesmo para quem não recebe as dicas (só uma vez por marco). */
@@ -95,6 +98,8 @@ export interface TemplateContext {
   /** Monta um link rastreável para um caminho da aplicação web. */
   link: (path: string) => string;
   unsubscribeUrl: string;
+  /** Link que confirma o e-mail (token gerado na hora do envio). */
+  confirmUrl?: string;
   /** Só nos e-mails de promoção; sem ele, valem os números de exemplo. */
   promo?: PromoTemplateContext | null;
 }
@@ -102,6 +107,7 @@ export interface TemplateContext {
 export interface RenderedEmail {
   subject: string;
   text: string;
+  html?: string;
 }
 
 function hello(ctx: TemplateContext): string {
@@ -121,6 +127,47 @@ function transactionalFooter(): string {
     '\n\n—\nAndré\nEstoque Simples · estoquesimples.com.br\n\n' +
     'Este é um aviso sobre a assinatura da sua empresa: ele chega mesmo para quem não recebe as dicas por e-mail.'
   );
+}
+
+const escapeHtml = (value: string): string =>
+  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/**
+ * E-mail do mutirão de confirmação: o único com visual (cores do site, sem
+ * imagens, para não cair em promoções/spam). Um botão só; a segunda ação é um
+ * link de texto. Frases revisadas com um crítico de marketing (10/12/2026).
+ * A única urgência é a verdadeira: o link vale 7 dias.
+ */
+function confirmBlast(ctx: TemplateContext): RenderedEmail {
+  const confirm = ctx.confirmUrl ?? ctx.link('/app/conta');
+  const next = ctx.productCount > 0
+    ? { lead: 'Depois, volte ao app e deixe o estoque em dia.', label: 'Voltar ao meu estoque', url: ctx.link('/app/estoque') }
+    : { lead: 'Depois, abra o app e cadastre o primeiro produto. Já tem planilha? Dá para importar.', label: 'Cadastrar meu primeiro produto', url: ctx.link('/app/estoque?primeiro=1') };
+  const subject = 'Falta 1 toque para proteger seu estoque';
+  const title = 'Seu estoque não pode depender de um só celular.';
+  const body = 'Você criou sua conta no Estoque Simples, mas falta confirmar o e-mail. É por ele que você recupera o acesso se trocar ou perder o celular.';
+  const text =
+    `${hello(ctx)}\n\n${title}\n\n${body}\n\nConfirmar meu e-mail (o link vale 7 dias):\n${confirm}\n\n${next.lead}\n${next.label}: ${next.url}` +
+    footer(ctx);
+  const font = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+  const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${subject}</title></head>
+<body style="margin:0;padding:0;background:#f4f7fa;${font};color:#1a2330">
+<div style="display:none;max-height:0;overflow:hidden">Confirme o e-mail e não fique sem acesso se mudar de aparelho.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f7fa"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px">
+<tr><td style="padding:0 4px 14px;font-size:17px;font-weight:700;color:#15537e">&#9632;&nbsp;Estoque Simples</td></tr>
+<tr><td style="background:#15537e;border-radius:16px 16px 0 0;padding:32px 28px;color:#ffffff;font-size:28px;line-height:1.2;font-weight:800">${title}</td></tr>
+<tr><td style="background:#ffffff;border:1px solid #dde4ec;border-top:0;border-radius:0 0 16px 16px;padding:28px">
+<p style="margin:0 0 12px;font-size:16px;line-height:1.55">${escapeHtml(hello(ctx))}</p>
+<p style="margin:0 0 24px;font-size:16px;line-height:1.55;color:#4a5868">${body}</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" bgcolor="#1c679d" style="border-radius:12px">
+<a href="${escapeHtml(confirm)}" style="display:block;padding:16px 20px;color:#ffffff;font-size:17px;font-weight:700;text-decoration:none">Confirmar meu e-mail</a></td></tr></table>
+<p style="margin:10px 0 24px;text-align:center;font-size:13px;color:#8a5a00"><strong>O link vale 7 dias.</strong></p>
+<p style="margin:0;padding-top:20px;border-top:1px solid #e8eef4;font-size:15px;line-height:1.55;color:#4a5868">${next.lead}<br><a href="${escapeHtml(next.url)}" style="color:#1c679d;font-weight:700">${next.label} &rarr;</a></p>
+</td></tr>
+<tr><td style="padding:18px 6px;font-size:12px;line-height:1.5;color:#7a8796">André · Estoque Simples · <a href="https://estoquesimples.com.br" style="color:#7a8796">estoquesimples.com.br</a><br>Você recebe esta mensagem porque criou uma conta no Estoque Simples. <a href="${escapeHtml(ctx.unsubscribeUrl)}" style="color:#7a8796">Não receber mais</a>.</td></tr>
+</table></td></tr></table></body></html>`;
+  return { subject, text, html };
 }
 
 const brl = (cents: number): string =>
@@ -288,6 +335,8 @@ export function renderLifecycleEmail(kind: LifecycleKind, ctx: TemplateContext):
           `Se quiser tentar de novo agora: ${ctx.link('/app/estoque?primeiro=1')}` +
           footer(ctx),
       };
+    case 'confirm_blast_2026_12':
+      return confirmBlast(ctx);
     case 'confirm_email':
       return {
         subject: 'Confirme seu e-mail para chamar a equipe',

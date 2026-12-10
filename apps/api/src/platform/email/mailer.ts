@@ -10,6 +10,8 @@ export interface EmailMessage {
   to: string;
   subject: string;
   text: string;
+  /** Versão com visual; o `text` continua indo junto. */
+  html?: string;
   /** Tipo lógico da mensagem, usado em logs e métricas. */
   kind: 'password_reset' | 'email_verification' | 'invite' | 'security_alert' | 'support_reply' | 'support_new_ticket' | 'support_needs_human' | 'onboarding_nudge' | 'lifecycle' | 'subscription_alert';
   /** Nome do remetente (o endereço continua o de `EMAIL_FROM`). */

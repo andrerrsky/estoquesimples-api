@@ -1,5 +1,8 @@
 import { sql, type SQL } from 'drizzle-orm';
 
+import { generateToken, hashToken } from '../../platform/auth/tokens.js';
+import { emailVerificationTokens } from '../../platform/db/schema/index.js';
+
 import { emailsSentToday } from '../../platform/email/counting-mailer.js';
 import { MailerRateLimitError } from '../../platform/email/mailer.js';
 import type { AppServices } from '../../platform/http/context.js';
@@ -48,6 +51,7 @@ const PRIORITY: LifecycleKind[] = [
   'activation_d1',
   'limit_50',
   'limit_40',
+  'confirm_blast_2026_12',
   'confirm_email',
   'reengage_14d',
   // Campanha por último: quem tem outro passo nesta rodada recebe a campanha
@@ -77,6 +81,7 @@ export const EMAIL_CAMPAIGNS: readonly EmailCampaign[] = [
 ];
 const campaignOfKind = (kind: LifecycleKind): EmailCampaign | undefined => EMAIL_CAMPAIGNS.find((campaign) => Object.values(campaign.sends).includes(kind));
 const CAMPAIGN_START_HOUR = 10;
+const CONFIRM_BLAST_DAYS: ReadonlySet<string> = new Set(['2026-12-10', '2026-12-11', '2026-12-12']);
 
 export interface LifecycleCandidate {
   kind: LifecycleKind;
@@ -214,6 +219,7 @@ export class LifecycleService {
       })),
       ...(await this.renewalCandidates(now)),
       ...(await this.campaignCandidates(now)),
+      ...(await this.confirmBlastCandidates(now)),
     ];
 
     const seen = new Set<string>();
@@ -382,6 +388,44 @@ export class LifecycleService {
     }));
   }
 
+  /**
+   * Mutirão de confirmação: toda conta ativa sem e-mail confirmado, uma vez só,
+   * nos dias de `CONFIRM_BLAST_DAYS` (mais de um por causa da cota diária).
+   * Endereços de exemplo ficam de fora para não gerar bounce.
+   */
+  async confirmBlastCandidates(now: Date = new Date()): Promise<LifecycleCandidate[]> {
+    if (!CONFIRM_BLAST_DAYS.has(todayBrazil(now)) || brasiliaHour(now) < CAMPAIGN_START_HOUR) return [];
+    const rows = await this.db.execute<{ user_id: string; email: string; name: string; product_count: number }>(sql`
+      SELECT u.id AS user_id, u.email, u.name,
+             (SELECT count(*)::int FROM products p JOIN workspaces w ON w.id = p.workspace_id
+               WHERE w.owner_user_id = u.id AND p.deleted_at IS NULL) AS product_count
+      FROM users u
+      WHERE ${ELIGIBLE} AND ${NO_RECENT} AND u.email_verified_at IS NULL
+        AND u.email !~* '@(exemplo|example)\\.'
+        AND NOT EXISTS (SELECT 1 FROM lifecycle_emails r WHERE r.dedupe_key = 'confirm_blast_2026_12:' || u.id::text)
+      ORDER BY u.created_at DESC
+    `);
+    return rows.rows.map((row) => ({
+      kind: 'confirm_blast_2026_12' as const,
+      userId: row.user_id,
+      email: row.email,
+      name: row.name,
+      emailVerified: false,
+      workspaceId: null,
+      workspaceName: null,
+      productCount: row.product_count,
+      lowStockCount: null,
+      dedupeKey: `confirm_blast_2026_12:${row.user_id}`,
+    }));
+  }
+
+  /** Token de confirmação do mutirão: vale 7 dias a partir do envio. */
+  private async confirmationUrl(userId: string, email: string, emailId: string): Promise<string> {
+    const token = generateToken();
+    await this.db.insert(emailVerificationTokens).values({ userId, email, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + 7 * 86_400_000) });
+    return this.trackedLink(`/confirmar-email?token=${encodeURIComponent(token)}`, 'confirm_blast_2026_12', emailId);
+  }
+
   private baseUrl(): string {
     return this.services.env.WEB_APP_URL ?? 'https://estoquesimples.com.br';
   }
@@ -456,6 +500,7 @@ export class LifecycleService {
           campaignOfKind(candidate.kind) ? this.campaignLink(path, candidate.kind, id) : this.trackedLink(path, candidate.kind, id),
         unsubscribeUrl: this.unsubscribeUrl(id),
         promo: candidate.promo ?? null,
+        ...(candidate.kind === 'confirm_blast_2026_12' ? { confirmUrl: await this.confirmationUrl(candidate.userId, candidate.email, id) } : {}),
       });
       const transactional = TRANSACTIONAL_KINDS.has(candidate.kind);
       try {
@@ -464,6 +509,7 @@ export class LifecycleService {
           kind: 'lifecycle',
           subject: rendered.subject,
           text: rendered.text,
+          ...(rendered.html ? { html: rendered.html } : {}),
           fromName: env.LIFECYCLE_FROM_NAME,
           ...(replyTo ? { replyTo } : {}),
           // Aviso de assinatura não leva descadastro: não é propaganda.
