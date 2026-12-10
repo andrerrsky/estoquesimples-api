@@ -219,8 +219,8 @@ describe('funil de e-mails do ciclo de vida', () => {
     const list = (await send.app.inject({ method: 'GET', url: '/admin/api/lifecycle/emails', headers: h })).json();
     expect(list.items[0]).toMatchObject({ kind: 'activation_d1', status: 'sent' });
     const templates = (await send.app.inject({ method: 'GET', url: '/admin/api/lifecycle/templates', headers: h })).json();
-    // 7 do funil + 3 avisos de cupom + 3 da Black Friday.
-    expect(templates.items).toHaveLength(16);
+    // 7 do funil + 3 de cupom + 3 da Black Friday + 3 de dezembro + 1 do mutirão.
+    expect(templates.items).toHaveLength(17);
 
     // Uma entrega só não é sinal de nada: o aviso de rastreio desligado espera
     // volume antes de acusar.
@@ -252,5 +252,32 @@ describe('assinatura Svix', () => {
     expect(verifySvix(SECRET, { id: 'msg_1', timestamp: ts, signature: `v1,${sig}` }, body, 1794070000 * 1000)).toBe(true);
     expect(verifySvix(SECRET, { id: 'msg_1', timestamp: ts, signature: `v1,${sig}` }, body, (1794070000 + 600) * 1000)).toBe(false);
     expect(verifySvix(SECRET, { id: 'msg_1', timestamp: ts, signature: `v2,${sig}` }, body, 1794070000 * 1000)).toBe(false);
+  });
+});
+
+describe('mutirão de confirmação de e-mail (10 a 12/12/2026)', () => {
+  const DIA = new Date('2026-12-10T16:00:00Z');
+
+  it('manda uma vez, com visual e link que confirma; confirmado, exemplo e fora da data ficam de fora', async () => {
+    const pendente = await webUser(send, 2);
+    const confirmado = await webUser(send, 2, 'Bia');
+    await webUser(send, 2, 'Exemplo'); // continua com o endereço de exemplo
+    await send.services.db.execute(sql`UPDATE users SET email = 'ana@loja-da-ana.com.br' WHERE id = ${pendente.id}`);
+    await send.services.db.execute(sql`UPDATE users SET email = 'bia@loja-da-bia.com.br', email_verified_at = now() WHERE id = ${confirmado.id}`);
+    send.mailer.sent.length = 0;
+
+    const service = new LifecycleService(send.services);
+    expect(await service.confirmBlastCandidates(new Date('2026-12-13T16:00:00Z'))).toHaveLength(0);
+    expect((await service.run(DIA)).sent).toBe(1);
+    const [mail] = lifecycleMails(send);
+    expect(mail?.to).toBe('ana@loja-da-ana.com.br');
+    expect(mail?.subject).toBe('Falta 1 toque para proteger seu estoque');
+    expect(mail?.html).toContain('Confirmar meu e-mail');
+    expect(mail?.headers?.['List-Unsubscribe']).toBeDefined();
+    expect((await service.run(DIA)).decided).toBe(0);
+
+    const token = /confirmar-email\?token=([^&\s]+)/.exec(mail!.text)![1]!;
+    const verified = await send.app.inject({ method: 'POST', url: '/v1/auth/verify-email', payload: { token: decodeURIComponent(token) } });
+    expect(verified.statusCode).toBeLessThan(300);
   });
 });
