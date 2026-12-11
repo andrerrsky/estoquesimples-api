@@ -8,6 +8,7 @@ import java.util.concurrent.Executors;
 import br.com.gameloop.estoquesimples.billing.LinkPurchaseWorker;
 import br.com.gameloop.estoquesimples.billing.PendingPurchase;
 import br.com.gameloop.estoquesimples.data.LocalDb;
+import br.com.gameloop.estoquesimples.data.OutboxRepository;
 import br.com.gameloop.estoquesimples.data.SyncGate;
 import br.com.gameloop.estoquesimples.data.SyncMeta;
 
@@ -98,7 +99,8 @@ public final class SyncBootstrap {
      * não havia mescla (o vínculo continuava no sync_meta) e aquelas
      * movimentações nunca chegavam à nuvem.
      *
-     * Sair da conta pelo menu apaga o vínculo, então ali o portão fecha.
+     * Desde a v52 sair pelo menu também mantém o vínculo e a fila: a troca de
+     * empresa é que esvazia o banco, e ela não deixa perder o que está pendente.
      */
     public static boolean queueActive(Context context, RemoteConfig config, SessionManager session) {
         if (!config.isSyncEnabled() || !config.isProtocolSupported()) {
@@ -110,12 +112,44 @@ public final class SyncBootstrap {
         return linkedWorkspace(context) != null;
     }
 
+    /** Nada a avisar sobre login. */
+    public static final int NOTICE_NONE = 0;
+    /** A sessão terminou sozinha (refresh recusado, vencida). */
+    public static final int NOTICE_SESSION_ENDED = 1;
+    /** Saiu pelo menu, e há lançamentos deste aparelho esperando subir. */
+    public static final int NOTICE_PENDING = 2;
+
     /**
-     * A sessão terminou sem a pessoa sair da conta: os dados ainda pertencem a
-     * uma empresa e o que se lançar fica esperando um novo login para subir.
+     * O que dizer a quem está sem sessão com dados vinculados a uma empresa.
+     *
+     * Desde a v52, sair pelo menu também mantém a fila: o que estava pendente,
+     * e o que se lançar depois, sobe quando alguém entrar de novo nesta empresa
+     * por este aparelho. Quem saiu de propósito só é lembrado se houver algo
+     * esperando; quem teve a sessão encerrada é sempre avisado.
      */
+    public static int signInNotice(Context context) {
+        SessionManager session = SessionManager.get(context);
+        if (session.isSignedIn() || linkedWorkspace(context) == null) {
+            return NOTICE_NONE;
+        }
+        if (!session.wasManualSignOut()) {
+            return NOTICE_SESSION_ENDED;
+        }
+        return pendingCount(context) > 0 ? NOTICE_PENDING : NOTICE_NONE;
+    }
+
+    /** Há aviso de login a mostrar no lugar do convite a criar conta. */
     public static boolean awaitingSignIn(Context context) {
-        return !SessionManager.get(context).isSignedIn() && linkedWorkspace(context) != null;
+        return signInNotice(context) != NOTICE_NONE;
+    }
+
+    private static int pendingCount(Context context) {
+        try {
+            OutboxRepository outbox = new OutboxRepository(LocalDb.open(context));
+            return outbox.pendingCount() + outbox.failedCount();
+        } catch (RuntimeException e) {
+            return 0;
+        }
     }
 
     private static String linkedWorkspace(Context context) {

@@ -33,6 +33,8 @@ public final class SessionManager {
     private static final String CHAVE_USUARIO_NOME = "usuario_nome";
     private static final String CHAVE_USUARIO_EMAIL_VERIFICADO = "usuario_email_verificado";
     private static final String CHAVE_WORKSPACE_ID = "workspace_id";
+    /** A pessoa saiu pelo menu (e não por sessão encerrada do outro lado). */
+    private static final String CHAVE_SAIDA_MANUAL = "saida_manual";
     private static final String CHAVE_WORKSPACE_NOME = "workspace_nome";
     private static final String CHAVE_PAPEL = "papel";
     private static final String CHAVE_DISPOSITIVO_ID = "dispositivo_id";
@@ -217,6 +219,19 @@ public final class SessionManager {
     }
 
     /**
+     * Registra que a saída foi escolha da pessoa, pelo menu. Chamar depois de
+     * {@link #signOutLocally()}, que limpa tudo. Sem a marca, estar sem sessão
+     * com dados vinculados a uma empresa significa que a sessão terminou sozinha.
+     */
+    public synchronized void markManualSignOut() {
+        write(CHAVE_SAIDA_MANUAL, "1");
+    }
+
+    public synchronized boolean wasManualSignOut() {
+        return read(CHAVE_SAIDA_MANUAL) != null;
+    }
+
+    /**
      * Descarta o token de acesso mantendo a sessão.
      *
      * Usado quando o papel do usuário muda: o token continua assinado e no
@@ -232,6 +247,7 @@ public final class SessionManager {
     // -------------------------------------------------------------------------
 
     public synchronized void storeSession(JSONObject payload) {
+        write(CHAVE_SAIDA_MANUAL, null);
         storeTokens(payload);
 
         JSONObject user = payload.optJSONObject("user");
