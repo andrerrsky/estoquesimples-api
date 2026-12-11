@@ -113,6 +113,11 @@ Analytics: `brand.updated`, `brand.logo_uploaded`, `brand.logo_removed`,
   Fonte com serifa via `LayoutInflater.Factory2`.
 - Novo recurso `color_accent` (= cor principal por padrão) para links e valores
   em destaque. Código que lê cor fora de uma Activity usa `BrandStore.color()`.
+- `applyIfPossible` também aplica `ThemeOverlay.Material3.PersonalizedColors`,
+  que aponta texto, dicas, superfícies, erro e controles para as cores
+  `material_personalized_*` (brancas quando não substituídas). Por isso o
+  `BrandApplier` reaplica o tema da própria tela logo depois; sem isso, todo
+  campo de texto ficava branco no branco (chamado #1019, corrigido na v49).
 - A splash screen do sistema continua azul (o sistema a desenha antes do app).
 - A edição é feita na web; o Android só exibe.
 

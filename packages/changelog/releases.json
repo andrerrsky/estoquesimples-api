@@ -3,6 +3,15 @@
   "updatedAt": "2026-12-11",
   "releases": [
     {
+      "version": 49,
+      "date": "2026-12-11",
+      "title": "Texto visível com a identidade visual da empresa",
+      "highlights": [],
+      "fixes": [
+        "Em empresas com identidade visual personalizada, o texto digitado no cadastro de produtos e em outros campos aparecia branco no fundo branco. Agora aparece na cor de texto da marca."
+      ]
+    },
+    {
       "version": 48,
       "date": "2026-12-11",
       "title": "Sincronização que não espera a bateria",

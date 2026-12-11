@@ -45,8 +45,8 @@ public final class BrandApplier {
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 ColorResourcesOverride override = ColorResourcesOverride.getInstance();
-                if (override != null) {
-                    override.applyIfPossible(activity, brand.colorOverrides());
+                if (override != null && override.applyIfPossible(activity, brand.colorOverrides())) {
+                    restoreOwnTheme(activity);
                 }
             }
             if (brand.serif && activity instanceof AppCompatActivity) {
@@ -55,6 +55,35 @@ public final class BrandApplier {
         } catch (RuntimeException e) {
             // Marca é enfeite: qualquer problema deixa o visual padrão.
             Log.w(TAG, "marca não aplicada: " + e);
+        }
+    }
+
+    /**
+     * Desfaz a sobreposição de tema que vem junto com a de recursos.
+     *
+     * {@code applyIfPossible} não troca só os {@code @color/...} pedidos: também
+     * aplica {@code ThemeOverlay.Material3.PersonalizedColors}, que aponta
+     * {@code textColorPrimary}, {@code colorSurface}, {@code colorError},
+     * dicas e controles para as cores {@code material_personalized_*} — pensadas
+     * para as cores dinâmicas do Android, e que valem <b>branco</b> quando não
+     * são substituídas. Resultado: todo campo de texto ficava branco no branco
+     * em empresas com marca (chamado #1019, dez/2026). Reaplicar o tema da
+     * própria tela devolve esses atributos ao nosso tema, que aponta para os
+     * nossos {@code @color/...} — e esses continuam trocados pela marca.
+     */
+    private static void restoreOwnTheme(Activity activity) {
+        int tema = 0;
+        try {
+            tema = activity.getPackageManager()
+                    .getActivityInfo(activity.getComponentName(), 0).getThemeResource();
+        } catch (Exception ignored) {
+            // sem o tema da tela, usa o do aplicativo
+        }
+        if (tema == 0) {
+            tema = activity.getApplicationInfo().theme;
+        }
+        if (tema != 0) {
+            activity.getTheme().applyStyle(tema, true);
         }
     }
 
