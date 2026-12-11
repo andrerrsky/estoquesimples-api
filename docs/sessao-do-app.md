@@ -114,7 +114,21 @@ no app. Todas corrigidas no mesmo PR, com teste.
   rodadas esperam o login (`SyncScheduler.podeConversar`), e a tela mostra
   "Sua sessão terminou" em vez do convite a criar conta.
 
-**Ficou para decidir:** sair da conta pelo menu ainda apaga fila e
-`sync_meta`. A troca de empresa já é protegida pelo `WorkspaceSwitch`. Manter a
-fila no logout manual evitaria a perda de vez, mas as operações subiriam com a
-autoria de quem entrar depois no mesmo aparelho.
+**Decidido em 11/12/2026 (v52): sair da conta mantém a fila.** O dono
+escolheu manter. `AccountActivity.discardLocalSession` não apaga mais fila nem
+`sync_meta`, e marca a saída como manual (`SessionManager.markManualSignOut`).
+A fila continua anotando o que se lança, e entrar de novo na mesma empresa
+envia tudo. Custo aceito: se outra pessoa da mesma empresa entrar no aparelho,
+o pendente sobe com a autoria dela.
+- **Outra empresa:** `selectWorkspace` não esvazia o banco se houver pendente
+  da anterior. Avisa ("Há alterações de outra empresa") e oferece "Trocar
+  mesmo assim", que faz cópia de segurança e esvazia.
+- **Aviso na tela** (`SyncBootstrap.signInNotice`):
+  - sessão encerrada sozinha → sempre "Sua sessão terminou";
+  - saída manual → "Há lançamentos esperando a nuvem", só se houver pendente.
+- **Testado de ponta a ponta** no emulador contra a API local:
+  1. produto criado offline;
+  2. saída da conta "mesmo assim";
+  3. saída de estoque lançada já deslogado;
+  4. login de novo: produto e movimentações no servidor, com o saldo certo;
+  5. entrar com outra conta e outra empresa bloqueou a troca sem apagar nada.

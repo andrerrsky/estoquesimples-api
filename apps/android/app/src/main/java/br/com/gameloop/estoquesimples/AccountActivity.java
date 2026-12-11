@@ -791,13 +791,29 @@ public class AccountActivity extends BaseActivity {
      * {@link WorkspaceSwitch}): sem isso, o estoque da anterior subiria para esta.
      */
     private void selectWorkspace(AccountService.Workspace workspace) {
+        selectWorkspace(workspace, false);
+    }
+
+    /**
+     * @param apesarDoPendente a pessoa já viu que há alterações da empresa
+     *        anterior sem enviar e escolheu trocar assim mesmo (ficam na cópia)
+     */
+    private void selectWorkspace(AccountService.Workspace workspace, boolean apesarDoPendente) {
         setBusy(true);
         executor.execute(() -> {
             boolean limpou = false;
+            String pendente = null;
             try {
                 android.database.sqlite.SQLiteDatabase db = LocalDb.open(this);
                 synchronized (MainActivity.DB_LOCK) {
-                    if (WorkspaceSwitch.needsClear(this, db, workspace.id)) {
+                    boolean precisaLimpar = WorkspaceSwitch.needsClear(this, db, workspace.id);
+                    // Desde a v52 sair da conta mantém a fila. Entrar em outra
+                    // empresa esvaziava o banco sem olhar para ela: o que a
+                    // anterior ainda não tinha recebido sumia em silêncio.
+                    if (precisaLimpar && !apesarDoPendente) {
+                        pendente = WorkspaceSwitch.blockReason(db);
+                    }
+                    if (precisaLimpar && pendente == null) {
                         SyncScheduler.cancelAll(this);
                         WorkspaceSwitch.clearLocalData(this, db);
                         limpou = true;
@@ -815,6 +831,17 @@ public class AccountActivity extends BaseActivity {
                 });
                 return;
             }
+            if (pendente != null) {
+                final String motivo = pendente;
+                main.post(() -> {
+                    if (isFinishing()) {
+                        return;
+                    }
+                    setBusy(false);
+                    avisarPendenteDaAnterior(workspace, motivo);
+                });
+                return;
+            }
             final boolean trocou = limpou;
             main.post(() -> {
                 if (isFinishing()) {
@@ -826,6 +853,25 @@ public class AccountActivity extends BaseActivity {
                 activateWorkspace(workspace);
             });
         });
+    }
+
+    /**
+     * Os dados do aparelho são de outra empresa e parte deles ainda não subiu.
+     * Trocar esvazia o banco (com cópia de segurança); o pendente só chega à
+     * nuvem se alguém entrar na empresa anterior antes.
+     */
+    private void avisarPendenteDaAnterior(AccountService.Workspace nova, String motivo) {
+        Analytics.track(this, "workspace.switch_blocked_pending");
+        new AlertDialog.Builder(this)
+                .setTitle("Há alterações de outra empresa")
+                .setMessage(motivo + " Isso pertence à empresa que usava este aparelho antes de "
+                        + nova.name + ".\n\nPara enviá-las, entre com uma conta dessa empresa. "
+                        + "Se trocar agora, o estoque daqui é guardado numa cópia de segurança, "
+                        + "mas essas alterações não vão para a nuvem.")
+                .setNegativeButton("Agora não", (d, w) -> render())
+                .setNeutralButton("Trocar mesmo assim", (d, w) -> selectWorkspace(nova, true))
+                .setCancelable(false)
+                .show();
     }
 
     private void activateWorkspace(AccountService.Workspace workspace) {
@@ -1493,9 +1539,9 @@ public class AccountActivity extends BaseActivity {
                     : naFila + " alterações deste aparelho ainda não foram";
             new AlertDialog.Builder(this)
                     .setTitle("Há alterações sem enviar")
-                    .setMessage(quantas + " para a nuvem. Se você sair agora, elas ficam só "
-                            + "neste aparelho e não sobem mais, nem quando você entrar de novo.\n\n"
-                            + "Sincronize antes de sair.")
+                    .setMessage(quantas + " para a nuvem. Se você sair, elas ficam guardadas "
+                            + "neste aparelho e sobem quando você entrar de novo nesta empresa.\n\n"
+                            + "Para mandar agora, sincronize antes de sair.")
                     // A sincronização comum não reenvia o que o servidor já
                     // recusou: sem devolver essas operações à fila, o aviso
                     // voltava igual e a pessoa acabava em "Sair mesmo assim".
@@ -1583,8 +1629,9 @@ public class AccountActivity extends BaseActivity {
     }
 
     /**
-     * Limpa fila e cursor antes de descartar a sessão: senão a próxima conta
-     * herdaria operações e um changeSeq da empresa anterior.
+     * Descarta a sessão mantendo fila e cursor: entrar em outra empresa passa
+     * pela troca (WorkspaceSwitch), que esvazia o banco com cópia e só depois
+     * de perguntar, se houver algo pendente.
      */
     private void discardLocalSession() {
         android.database.sqlite.SQLiteDatabase db = LocalDb.open(this);
@@ -1592,19 +1639,20 @@ public class AccountActivity extends BaseActivity {
         // guardada, senão entrar em outra mandaria este estoque para ela.
         String dono = new SyncMeta(db).get(SyncMeta.WORKSPACE_ID);
         WorkspaceSwitch.rememberOwner(this, dono != null ? dono : session.workspaceId());
-        db.beginTransaction();
-        try {
-            new OutboxRepository(db).clear();
-            new SyncMeta(db).clear();
-            db.setTransactionSuccessful();
-        } finally {
-            db.endTransaction();
-        }
+        // Fila e sync_meta ficam (decisão de 11/12/2026). Apagá-los perdia, para
+        // sempre, o que ainda não tinha subido: quem saía e entrava para
+        // "destravar" a sincronização ficava sem esses lançamentos na nuvem
+        // (chamado #1018). Entrar de novo na mesma empresa envia tudo; entrar em
+        // outra passa pela troca (WorkspaceSwitch), que não deixa perder o
+        // pendente sem perguntar. Custo aceito: se outra pessoa da mesma empresa
+        // entrar aqui, o pendente sobe com a autoria dela.
         accounts.logoutLocal();
+        session.markManualSignOut();
         new EntitlementManager(this).clear();
         new PendingPurchase(this).clear();
         SyncScheduler.cancelAll(this);
-        br.com.gameloop.estoquesimples.data.SyncGate.setActive(false);
+        br.com.gameloop.estoquesimples.data.SyncGate.setActive(
+                SyncBootstrap.queueActive(this, new RemoteConfig(this), session));
     }
 
     private void onLoggedOut() {

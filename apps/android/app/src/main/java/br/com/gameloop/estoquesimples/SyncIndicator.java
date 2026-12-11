@@ -77,7 +77,11 @@ public final class SyncIndicator {
         // Quem tem conta e teve a sessão encerrada não deve ler "crie uma
         // conta": o que falta é entrar de novo para o pendente subir.
         boolean aguardandoLogin = br.com.gameloop.estoquesimples.sync.SyncBootstrap.awaitingSignIn(activity);
-        String descricao = aguardandoLogin
+        boolean saiuPeloMenu = br.com.gameloop.estoquesimples.sync.SyncBootstrap.signInNotice(activity)
+                == br.com.gameloop.estoquesimples.sync.SyncBootstrap.NOTICE_PENDING;
+        String descricao = saiuPeloMenu
+                ? "Há lançamentos esperando a nuvem. Toque para entrar na sua conta e enviá-los."
+                : aguardandoLogin
                 ? "Sua sessão terminou. Toque para entrar de novo e enviar o que ficou pendente."
                 : "Seu estoque está só neste aparelho. Toque para criar uma conta grátis.";
         view.setContentDescription(descricao);

@@ -3,6 +3,16 @@
   "updatedAt": "2026-12-11",
   "releases": [
     {
+      "version": 52,
+      "date": "2026-12-11",
+      "title": "Sair da conta não perde nada",
+      "highlights": [],
+      "fixes": [
+        "Sair da conta não descarta mais o que ainda não foi para a nuvem: fica guardado no aparelho e sobe quando você entrar de novo.",
+        "Se você entrar com a conta de outra empresa e ainda houver alterações da anterior sem enviar, o app avisa antes de trocar."
+      ]
+    },
+    {
       "version": 51,
       "date": "2026-12-11",
       "title": "O que você lança nunca fica para trás",

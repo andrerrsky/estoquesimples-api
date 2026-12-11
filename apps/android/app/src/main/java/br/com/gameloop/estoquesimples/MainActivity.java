@@ -999,16 +999,20 @@ public class MainActivity extends BaseActivity {
      * Fechar esconde só até a próxima volta à tela: é pendência real.
      */
     private void mostrarSessaoEncerrada(View banner, TextView cta) {
+        boolean saiuPeloMenu = br.com.gameloop.estoquesimples.sync.SyncBootstrap.signInNotice(this)
+                == br.com.gameloop.estoquesimples.sync.SyncBootstrap.NOTICE_PENDING;
         TextView texto = findViewById(R.id.cloudBannerText);
         if (texto != null) {
-            texto.setText("Sua sessão terminou");
+            texto.setText(saiuPeloMenu ? "Há lançamentos esperando a nuvem" : "Sua sessão terminou");
         }
         TextView subtitulo = findViewById(R.id.cloudBannerSubtitle);
         if (subtitulo != null) {
-            subtitulo.setText("Entre de novo na sua conta para enviar à nuvem o que você lançou neste aparelho.");
+            subtitulo.setText(saiuPeloMenu
+                    ? "Eles estão guardados neste aparelho e sobem quando você entrar na sua conta."
+                    : "Entre de novo na sua conta para enviar à nuvem o que você lançou neste aparelho.");
         }
         if (cta != null) {
-            cta.setText("Entrar de novo");
+            cta.setText(saiuPeloMenu ? "Entrar" : "Entrar de novo");
         }
         View.OnClickListener entrar = v -> {
             Analytics.track(this, "sync.reauth_prompt_clicked", Analytics.props("surface", "lista"));
