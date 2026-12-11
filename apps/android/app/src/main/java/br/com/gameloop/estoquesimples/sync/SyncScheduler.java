@@ -63,7 +63,7 @@ public final class SyncScheduler {
      * acabou de entrar na fila poderia ficar de fora das duas.
      */
     public static void syncSoon(Context context) {
-        if (!SyncGate.isActive()) {
+        if (!podeConversar(context)) {
             return;
         }
         Context appContext = context.getApplicationContext();
@@ -91,7 +91,7 @@ public final class SyncScheduler {
      * a rodada a cada troca de tela.
      */
     public static void syncIfStale(Context context) {
-        if (!SyncGate.isActive() || SyncStatus.current().running) {
+        if (!podeConversar(context) || SyncStatus.current().running) {
             return;
         }
         long ultima = SyncStatus.lastActivityAt();
@@ -99,6 +99,14 @@ public final class SyncScheduler {
             return;
         }
         syncNow(context.getApplicationContext());
+    }
+
+    /**
+     * A fila pode estar ligada sem sessão (esperando novo login, ver
+     * SyncBootstrap.queueActive); aí não há rodada a fazer até a pessoa entrar.
+     */
+    private static boolean podeConversar(Context context) {
+        return SyncGate.isActive() && SessionManager.get(context).isSignedIn();
     }
 
     public static void schedulePeriodic(Context context) {
@@ -134,7 +142,7 @@ public final class SyncScheduler {
      * respeitando a bateria baixa.
      */
     public static void syncNow(Context context) {
-        if (!SyncGate.isActive()) {
+        if (!podeConversar(context)) {
             return;
         }
         if (!new EntitlementManager(context).canSync()) {

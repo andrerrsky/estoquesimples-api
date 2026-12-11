@@ -900,6 +900,14 @@ public class MainActivity extends BaseActivity {
             banner.setVisibility(View.GONE);
             return;
         }
+        TextView ctaTexto = findViewById(R.id.cloudBannerCta);
+        if (br.com.gameloop.estoquesimples.sync.SyncBootstrap.awaitingSignIn(this)) {
+            mostrarSessaoEncerrada(banner, ctaTexto);
+            return;
+        }
+        if (ctaTexto != null) {
+            ctaTexto.setText("Salvar na nuvem");
+        }
         android.content.SharedPreferences prefs =
                 getSharedPreferences(CLOUD_BANNER_PREFS, MODE_PRIVATE);
         long fechadoEm = prefs.getLong(CLOUD_BANNER_FECHADO_EM, 0L);
@@ -981,6 +989,43 @@ public class MainActivity extends BaseActivity {
             Analytics.track(this, "signup.prompt_viewed",
                     Analytics.props("surface", superficie, "products", produtos));
         }
+    }
+
+    /**
+     * A sessão terminou sem a pessoa sair (refresh recusado, sessão vencida).
+     *
+     * O app continua anotando na fila o que se lança, mas nada sobe até ela
+     * entrar de novo; o aviso de "crie uma conta" seria falso para quem já tem.
+     * Fechar esconde só até a próxima volta à tela: é pendência real.
+     */
+    private void mostrarSessaoEncerrada(View banner, TextView cta) {
+        TextView texto = findViewById(R.id.cloudBannerText);
+        if (texto != null) {
+            texto.setText("Sua sessão terminou");
+        }
+        TextView subtitulo = findViewById(R.id.cloudBannerSubtitle);
+        if (subtitulo != null) {
+            subtitulo.setText("Entre de novo na sua conta para enviar à nuvem o que você lançou neste aparelho.");
+        }
+        if (cta != null) {
+            cta.setText("Entrar de novo");
+        }
+        View.OnClickListener entrar = v -> {
+            Analytics.track(this, "sync.reauth_prompt_clicked", Analytics.props("surface", "lista"));
+            startActivity(new Intent(this, AccountActivity.class));
+        };
+        banner.setOnClickListener(entrar);
+        if (cta != null) {
+            cta.setOnClickListener(entrar);
+        }
+        View fechar = findViewById(R.id.cloudBannerClose);
+        if (fechar != null) {
+            fechar.setOnClickListener(v -> banner.setVisibility(View.GONE));
+        }
+        if (banner.getVisibility() != View.VISIBLE) {
+            Analytics.track(this, "sync.reauth_prompt_viewed", Analytics.props("surface", "lista"));
+        }
+        banner.setVisibility(View.VISIBLE);
     }
 
     /** O aviso de versão nova já foi medido neste processo. */

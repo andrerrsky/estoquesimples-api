@@ -1478,12 +1478,15 @@ public class AccountActivity extends BaseActivity {
      */
     private void confirmLogout() {
         int naFila = 0;
+        int recusadas = 0;
         try {
             OutboxRepository outbox = new OutboxRepository(LocalDb.open(this));
-            naFila = outbox.pendingCount() + outbox.failedCount();
+            recusadas = outbox.failedCount();
+            naFila = outbox.pendingCount() + recusadas;
         } catch (Exception e) {
             Log.w(TAG, "não foi possível contar as alterações pendentes", e);
         }
+        final boolean temRecusadas = recusadas > 0;
         if (naFila > 0) {
             String quantas = naFila == 1
                     ? "1 alteração deste aparelho ainda não foi"
@@ -1493,7 +1496,17 @@ public class AccountActivity extends BaseActivity {
                     .setMessage(quantas + " para a nuvem. Se você sair agora, elas ficam só "
                             + "neste aparelho e não sobem mais, nem quando você entrar de novo.\n\n"
                             + "Sincronize antes de sair.")
-                    .setPositiveButton("Sincronizar agora", (dialog, which) -> syncNow())
+                    // A sincronização comum não reenvia o que o servidor já
+                    // recusou: sem devolver essas operações à fila, o aviso
+                    // voltava igual e a pessoa acabava em "Sair mesmo assim".
+                    .setPositiveButton("Sincronizar agora", (dialog, which) -> {
+                        if (temRecusadas) {
+                            synchronized (MainActivity.DB_LOCK) {
+                                new OutboxRepository(LocalDb.open(this)).retryFailed();
+                            }
+                        }
+                        syncNow();
+                    })
                     .setNegativeButton("Voltar", null)
                     .setNeutralButton("Sair mesmo assim", (dialog, which) -> logout())
                     .show();

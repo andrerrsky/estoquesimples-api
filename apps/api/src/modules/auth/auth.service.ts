@@ -39,6 +39,9 @@ import type { AuthSuccess, DeviceInfo } from './auth.schemas.js';
 import { attributionEventProperties, attributionToStore, type SignupAttribution } from './signup-attribution.js';
 import type { GoogleProfile } from './google-identity.js';
 
+/** Tolerância de reenvio para sessões da web (várias abas renovando juntas). */
+export const WEB_REUSE_GRACE_SECONDS = 20;
+
 export interface RequestMeta {
   ipAddress: string | null;
   userAgent: string | null;
@@ -640,21 +643,62 @@ export class AuthService {
         }
 
         if (stored.usedAt) {
-          const grace = options.reuseGraceSeconds ?? 0;
+          const sessaoRows = await tx
+            .select({ revokedAt: sessions.revokedAt, expiresAt: sessions.expiresAt, platform: devices.platform })
+            .from(sessions)
+            .leftJoin(devices, eq(devices.id, sessions.deviceId))
+            .where(eq(sessions.id, stored.sessionId))
+            .limit(1);
+          const sessao = sessaoRows[0];
+
+          // Sessão já encerrada (logout, troca de senha, "sair de todos") ou
+          // vencida: o token velho voltando não é roubo de nada vivo. Responder
+          // "reuso detectado" aqui sujava a métrica de quedas e dava o motivo
+          // errado ao app.
+          if (!sessao || sessao.revokedAt) {
+            throw unauthorized(ErrorCode.AUTH_SESSION_REVOKED, 'Sessão encerrada. Faça login novamente.');
+          }
+          if (sessao.expiresAt.getTime() <= Date.now()) {
+            throw unauthorized(ErrorCode.AUTH_TOKEN_EXPIRED, 'Refresh token expirado.');
+          }
+
+          // A janela longa é para aparelho, não para a rota: um cookie da web
+          // mandado para /v1/auth/refresh não ganha 7 dias de tolerância.
+          const daWeb = !sessao.platform || sessao.platform === 'web';
+          const pedida = options.reuseGraceSeconds ?? 0;
+          const grace = daWeb ? Math.min(pedida, WEB_REUSE_GRACE_SECONDS) : pedida;
           const dentroDaJanela = grace > 0 && Date.now() - stored.usedAt.getTime() < grace * 1000;
 
           if (dentroDaJanela) {
             // O substituto já foi usado? Então o cliente recebeu a resposta e
             // seguiu: o token velho reaparecendo agora não é resposta perdida.
+            // Travado para não correr com o uso do substituto no mesmo instante.
             const substituto = stored.replacedBy
-              ? await tx.select({ usedAt: refreshTokens.usedAt }).from(refreshTokens).where(eq(refreshTokens.id, stored.replacedBy)).limit(1)
+              ? await tx
+                  .select({ usedAt: refreshTokens.usedAt })
+                  .from(refreshTokens)
+                  .where(eq(refreshTokens.id, stored.replacedBy))
+                  .limit(1)
+                  .for('update')
               : [];
             const cadeiaIntacta = substituto.length === 0 || substituto[0]?.usedAt === null;
             if (cadeiaIntacta) {
-              // O substituto anterior continua valendo: na web, quem reapresenta
-              // o token velho pode ser outra aba, e a primeira segue usando o
-              // substituto. Apagá-lo derrubava a sessão dela (regressão do #170).
-              const recuperado = await this.rotacionar(tx, stored.sessionId, meta, { recuperado: true });
+              // O token reapresentado passa a apontar para o par novo. Sem isso
+              // ele continuava apontando para um substituto que nunca seria
+              // usado, e a "cadeia intacta" valia para sempre: quem tivesse o
+              // token velho geraria ramos novos por 7 dias sem disparar nada.
+              //
+              // O substituto anterior: no aparelho (um cliente só), quem
+              // reapresenta o token velho nunca recebeu o substituto, então ele
+              // é superado — fica marcado como usado e apontando para o novo, e
+              // reaparecer cai nesta mesma regra. Sempre resta um ramo vivo só.
+              // Na web ele continua valendo: o token velho pode vir de outra
+              // aba enquanto a primeira usa o substituto (regressão do #170).
+              const recuperado = await this.rotacionar(tx, stored.sessionId, meta, {
+                recuperado: true,
+                reencadear: stored.id,
+                superar: daWeb ? undefined : (stored.replacedBy ?? undefined),
+              });
               if (recuperado) {
                 return { reuse: false, value: recuperado };
               }
@@ -723,7 +767,7 @@ export class AuthService {
     tx: Transaction,
     sessionId: string,
     meta: RequestMeta,
-    options: { consumir?: string; recuperado?: boolean } = {},
+    options: { consumir?: string; recuperado?: boolean; reencadear?: string; superar?: string } = {},
   ): Promise<AuthSuccess | null> {
     const sessionRows = await tx.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
     const session = sessionRows[0];
@@ -742,13 +786,21 @@ export class AuthService {
       throw unauthorized(ErrorCode.AUTH_SESSION_REVOKED, 'Conta indisponível.');
     }
 
+    // Validade deslizante: cada renovação empurra o fim da sessão para
+    // REFRESH_TOKEN_TTL_DAYS a partir de agora. Com o prazo fixo no login,
+    // todo aparelho em uso diário era deslogado no 60º dia, em segundo plano,
+    // e parava de sincronizar sem avisar. Quem fica 60 dias sem abrir o app
+    // continua precisando entrar de novo.
+    const novaValidade = addDays(new Date(), this.env.REFRESH_TOKEN_TTL_DAYS);
+    const validade = novaValidade.getTime() > session.expiresAt.getTime() ? novaValidade : session.expiresAt;
+
     const newToken = generateToken();
     const inserted = await tx
       .insert(refreshTokens)
       .values({
         sessionId: session.id,
         tokenHash: hashToken(newToken),
-        expiresAt: session.expiresAt,
+        expiresAt: validade,
       })
       .returning();
 
@@ -762,7 +814,21 @@ export class AuthService {
         .where(eq(refreshTokens.id, options.consumir));
     }
 
-    await tx.update(sessions).set({ lastUsedAt: new Date() }).where(eq(sessions.id, session.id));
+    if (options.reencadear) {
+      await tx.update(refreshTokens).set({ replacedBy: newRow.id }).where(eq(refreshTokens.id, options.reencadear));
+    }
+    if (options.superar) {
+      await tx
+        .update(refreshTokens)
+        .set({ usedAt: new Date(), replacedBy: newRow.id })
+        .where(and(eq(refreshTokens.id, options.superar), isNull(refreshTokens.usedAt)));
+    }
+
+    await tx
+      .update(sessions)
+      .set({ lastUsedAt: new Date(), expiresAt: validade })
+      .where(eq(sessions.id, session.id));
+    session.expiresAt = validade;
 
     if (session.deviceId) {
       await tx.update(devices).set({ lastSeenAt: new Date() }).where(eq(devices.id, session.deviceId));

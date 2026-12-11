@@ -74,11 +74,17 @@ public final class SyncIndicator {
         if (badge != null) {
             badge.setVisibility(View.GONE);
         }
-        String descricao = "Seu estoque está só neste aparelho. Toque para criar uma conta grátis.";
+        // Quem tem conta e teve a sessão encerrada não deve ler "crie uma
+        // conta": o que falta é entrar de novo para o pendente subir.
+        boolean aguardandoLogin = br.com.gameloop.estoquesimples.sync.SyncBootstrap.awaitingSignIn(activity);
+        String descricao = aguardandoLogin
+                ? "Sua sessão terminou. Toque para entrar de novo e enviar o que ficou pendente."
+                : "Seu estoque está só neste aparelho. Toque para criar uma conta grátis.";
         view.setContentDescription(descricao);
         TooltipCompat.setTooltipText(view, descricao);
         view.setOnClickListener(v -> {
-            Analytics.track(activity, "signup.prompt_clicked", Analytics.props("surface", "barra"));
+            Analytics.track(activity, aguardandoLogin ? "sync.reauth_prompt_clicked" : "signup.prompt_clicked",
+                    Analytics.props("surface", "barra"));
             activity.startActivity(new Intent(activity, AccountActivity.class));
         });
     }

@@ -60,7 +60,9 @@ public final class SyncWorker extends Worker {
 
         SessionManager session = SessionManager.get(context);
         if (!session.isSignedIn() || session.workspaceId() == null) {
-            SyncGate.setActive(false);
+            // Sem sessão não há rodada, mas a fila pode precisar continuar
+            // anotando (sessão que terminou sozinha): ver SyncBootstrap.queueActive.
+            SyncGate.setActive(SyncBootstrap.queueActive(context, config, session));
             return Result.success();
         }
 

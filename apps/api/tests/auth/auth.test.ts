@@ -299,7 +299,7 @@ describe('rotação de refresh token', () => {
   });
 
   it('resposta perdida e reenvio horas depois (próxima rodada do app): recupera, sem derrubar a sessão', async () => {
-    const user = await registerUser(context);
+    const user = await registerUser(context, { installId: aparelho() });
 
     // O servidor rotacionou, mas a resposta nunca chegou ao aparelho.
     const perdida = await context.app.inject({
@@ -352,6 +352,93 @@ describe('rotação de refresh token', () => {
       payload: { refreshToken: recebida.json().refreshToken },
     });
     expect(seguinte.statusCode).toBe(200);
+  });
+
+  // O app manda o aparelho em todo login; só sessões de aparelho têm a janela longa.
+  const aparelho = () => `teste-${Math.random().toString(36).slice(2, 12)}`;
+  const refresh = (refreshToken: string) =>
+    context.app.inject({ method: 'POST', url: '/v1/auth/refresh', payload: { refreshToken } });
+  const envelhecerUsados = (intervalo: string) =>
+    context.services.db.execute(
+      sql`UPDATE refresh_tokens SET used_at = now() - ${intervalo}::interval WHERE used_at IS NOT NULL`,
+    );
+
+  it('depois de uma recuperação, o token velho não gera mais ramos quando o par novo já foi usado', async () => {
+    const user = await registerUser(context, { installId: aparelho() });
+    expect((await refresh(user.refreshToken)).statusCode).toBe(200); // resposta perdida
+    await envelhecerUsados('5 hours');
+
+    const recuperado = await refresh(user.refreshToken);
+    expect(recuperado.statusCode).toBe(200);
+    // O app segue com o par recuperado.
+    expect((await refresh(recuperado.json().refreshToken)).statusCode).toBe(200);
+
+    // Quem guardou o token velho tenta de novo: a cadeia andou, então é roubo.
+    const ladrao = await refresh(user.refreshToken);
+    expect(ladrao.statusCode).toBe(401);
+    expect(ladrao.json().error.code).toBe('AUTH_TOKEN_REUSE_DETECTED');
+  });
+
+  it('no aparelho, o substituto perdido é superado pela recuperação e não vira um segundo ramo', async () => {
+    const user = await registerUser(context, { installId: aparelho() });
+    const perdida = await refresh(user.refreshToken);
+    expect(perdida.statusCode).toBe(200);
+    await envelhecerUsados('5 hours');
+
+    const recuperado = await refresh(user.refreshToken);
+    expect(recuperado.statusCode).toBe(200);
+    expect((await refresh(recuperado.json().refreshToken)).statusCode).toBe(200);
+
+    // O substituto que se perdeu aparece depois de o ramo recuperado seguir.
+    const orfao = await refresh(perdida.json().refreshToken);
+    expect(orfao.statusCode).toBe(401);
+    expect(orfao.json().error.code).toBe('AUTH_TOKEN_REUSE_DETECTED');
+  });
+
+  it('sessão sem aparelho (web) não ganha a janela de 7 dias pela rota do app', async () => {
+    const user = await registerUser(context);
+    expect((await refresh(user.refreshToken)).statusCode).toBe(200);
+    await envelhecerUsados('5 hours');
+
+    const reenvio = await refresh(user.refreshToken);
+    expect(reenvio.statusCode).toBe(401);
+    expect(reenvio.json().error.code).toBe('AUTH_TOKEN_REUSE_DETECTED');
+  });
+
+  it('token velho de sessão já encerrada responde sessão encerrada, sem registrar reuso', async () => {
+    const user = await registerUser(context, { installId: aparelho() });
+    expect((await refresh(user.refreshToken)).statusCode).toBe(200);
+    await context.services.db.execute(
+      sql`UPDATE sessions SET revoked_at = now(), revoked_reason = 'logout' WHERE id = ${user.sessionId}`,
+    );
+
+    const reenvio = await refresh(user.refreshToken);
+    expect(reenvio.statusCode).toBe(401);
+    expect(reenvio.json().error.code).toBe('AUTH_SESSION_REVOKED');
+    const auditoria = await context.services.db.execute(
+      sql`SELECT 1 FROM audit_log WHERE actor_user_id = ${user.userId} AND action = 'user.token_reuse_detected'`,
+    );
+    expect(auditoria.rows.length).toBe(0);
+  });
+
+  it('a validade da sessão se renova a cada uso (não desloga no 60º dia quem usa todo dia)', async () => {
+    const user = await registerUser(context, { installId: aparelho() });
+    await context.services.db.execute(
+      sql`UPDATE sessions SET expires_at = now() + interval '1 day' WHERE id = ${user.sessionId}`,
+    );
+    await context.services.db.execute(
+      sql`UPDATE refresh_tokens SET expires_at = now() + interval '1 day' WHERE session_id = ${user.sessionId}`,
+    );
+
+    const renovado = await refresh(user.refreshToken);
+    expect(renovado.statusCode).toBe(200);
+    const dias = (new Date(renovado.json().refreshExpiresAt).getTime() - Date.now()) / 86_400_000;
+    expect(dias).toBeGreaterThan(59);
+
+    const sessao = await context.services.db.execute<{ expires_at: Date }>(
+      sql`SELECT expires_at FROM sessions WHERE id = ${user.sessionId}`,
+    );
+    expect((new Date(sessao.rows[0]!.expires_at).getTime() - Date.now()) / 86_400_000).toBeGreaterThan(59);
   });
 
   it('token antigo volta depois de a cadeia seguir: isso é roubo, mesmo dentro da janela', async () => {

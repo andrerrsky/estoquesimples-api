@@ -9,7 +9,7 @@ import { acceptInviteBodySchema, inviteTokenParamsSchema } from '../invites/invi
 import { InvitesService } from '../invites/invites.service.js';
 import { startWebOnboarding } from '../workspaces/onboarding.js';
 import { requestMeta } from './auth.routes.js';
-import { AuthService } from './auth.service.js';
+import { AuthService, WEB_REUSE_GRACE_SECONDS } from './auth.service.js';
 import {
   authSuccessSchema,
   deviceInfoSchema,
@@ -172,7 +172,7 @@ export async function registerWebSessionRoutes(app: FastifyInstance): Promise<vo
       const token = readCookie(request);
       if (!token) throw unauthorized(ErrorCode.AUTH_REQUIRED, 'Sem sessão.');
       try {
-        const auth = await service.refresh(token, requestMeta(request), { reuseGraceSeconds: 20 });
+        const auth = await service.refresh(token, requestMeta(request), { reuseGraceSeconds: WEB_REUSE_GRACE_SECONDS });
         return startSession(reply, auth);
       } catch (error) {
         // Sessão encerrada, expirada ou token reutilizado: o cookie não serve
