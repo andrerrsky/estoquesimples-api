@@ -67,11 +67,12 @@ sincronização daquele aparelho em silêncio (chamados #1018 e #1019).
 
 - **Servidor:** na rota do app, a janela passou a **7 dias**
   (`APP_REUSE_GRACE_SECONDS`), e continua valendo **só com a cadeia intacta**
-  (o substituto nunca foi usado, prova de que a resposta não chegou). Na
-  recuperação, o token reapresentado passa a apontar para o novo par e o
-  substituto órfão é apagado; reaparecendo, é token inválido (401 sem
-  revogar). Duas respostas perdidas seguidas também se recuperam. A web segue
-  com 20 s.
+  (o substituto nunca foi usado, prova de que a resposta não chegou). Duas
+  respostas perdidas seguidas também se recuperam. A web segue com 20 s.
+  O substituto anterior **continua valendo** depois de uma recuperação: na
+  web, o token velho pode vir de outra aba enquanto a primeira usa o
+  substituto. Uma primeira versão (#170) apagava esse substituto e derrubava a
+  aba legítima. O teste `tests/web` pegou isso, e o #171 desfez.
 - **App (v50):** depois de renovar, os tokens são gravados com `commit()`. Com
   `apply()`, o processo morto logo após a renovação voltava com o token velho.
 
