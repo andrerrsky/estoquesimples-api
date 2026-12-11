@@ -276,7 +276,7 @@ describe('rotação de refresh token', () => {
     // Passada a janela, token usado de novo é sinal de roubo — e aí a defesa
     // precisa valer inteira.
     await context.services.db.execute(
-      sql`UPDATE refresh_tokens SET used_at = now() - interval '10 minutes' WHERE used_at IS NOT NULL`,
+      sql`UPDATE refresh_tokens SET used_at = now() - interval '8 days' WHERE used_at IS NOT NULL`,
     );
 
     const reuse = await context.app.inject({
@@ -296,6 +296,62 @@ describe('rotação de refresh token', () => {
     });
     expect(afterRevocation.statusCode).toBe(401);
     expect(afterRevocation.json().error.code).toBe('AUTH_SESSION_REVOKED');
+  });
+
+  it('resposta perdida e reenvio horas depois (próxima rodada do app): recupera, sem derrubar a sessão', async () => {
+    const user = await registerUser(context);
+
+    // O servidor rotacionou, mas a resposta nunca chegou ao aparelho.
+    const perdida = await context.app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      payload: { refreshToken: user.refreshToken },
+    });
+    expect(perdida.statusCode).toBe(200);
+    await context.services.db.execute(
+      sql`UPDATE refresh_tokens SET used_at = now() - interval '5 hours' WHERE used_at IS NOT NULL`,
+    );
+
+    const reenvio = await context.app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      payload: { refreshToken: user.refreshToken },
+    });
+    expect(reenvio.statusCode).toBe(200);
+
+    // O substituto que se perdeu não vale mais: não sobra credencial órfã.
+    const orfao = await context.app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      payload: { refreshToken: perdida.json().refreshToken },
+    });
+    expect(orfao.statusCode).toBe(401);
+  });
+
+  it('duas respostas perdidas seguidas também se recuperam', async () => {
+    const user = await registerUser(context);
+
+    for (let i = 0; i < 2; i++) {
+      const perdida = await context.app.inject({
+        method: 'POST',
+        url: '/v1/auth/refresh',
+        payload: { refreshToken: user.refreshToken },
+      });
+      expect(perdida.statusCode).toBe(200);
+    }
+
+    const recebida = await context.app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      payload: { refreshToken: user.refreshToken },
+    });
+    expect(recebida.statusCode).toBe(200);
+    const seguinte = await context.app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      payload: { refreshToken: recebida.json().refreshToken },
+    });
+    expect(seguinte.statusCode).toBe(200);
   });
 
   it('token antigo volta depois de a cadeia seguir: isso é roubo, mesmo dentro da janela', async () => {

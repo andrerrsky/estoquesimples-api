@@ -55,3 +55,27 @@ lag 0). O que incomodava:
 - dois conflitos de preço no mesmo dia, resolvidos a favor do servidor,
   porque a empresa tem dois aparelhos editando os mesmos produtos. Isso é a
   regra funcionando, não defeito.
+
+## Adendo de 11/12/2026: a janela de 60 s era curta
+
+A auditoria seguiu registrando quedas: **86 `user.token_reuse_detected` em 61
+contas entre 20/11 e 11/12** (cerca de 4 por dia), contra 27 recuperações.
+O reenvio do celular raramente vem em segundos. Quando a resposta da renovação
+se perde, a próxima tentativa sai na rodada seguinte do WorkManager (depois do
+backoff) ou na próxima abertura do app, horas depois. Cada queda parava a
+sincronização daquele aparelho em silêncio (chamados #1018 e #1019).
+
+- **Servidor:** na rota do app, a janela passou a **7 dias**
+  (`APP_REUSE_GRACE_SECONDS`), e continua valendo **só com a cadeia intacta**
+  (o substituto nunca foi usado, prova de que a resposta não chegou). Na
+  recuperação, o token reapresentado passa a apontar para o novo par e o
+  substituto órfão é apagado; reaparecendo, é token inválido (401 sem
+  revogar). Duas respostas perdidas seguidas também se recuperam. A web segue
+  com 20 s.
+- **App (v50):** depois de renovar, os tokens são gravados com `commit()`. Com
+  `apply()`, o processo morto logo após a renovação voltava com o token velho.
+
+**Outra perda, achada no mesmo chamado:** sair da conta limpa a fila de envio.
+Quem saía e entrava para "destravar" perdia o que estava preso (#1018). Desde
+a v50, sair com fila pendente pede para sincronizar antes; sair fica como
+escolha explícita.

@@ -279,6 +279,13 @@ public final class SessionManager {
         if (refresh != null) {
             write(CHAVE_REFRESH, refresh);
         }
+        // O servidor já consumiu o token anterior. Se o sistema matar o
+        // processo (fim do worker, economia de bateria) antes de o apply()
+        // chegar ao disco, o app volta com o token velho e a sessão cai como
+        // "token reutilizado". Gravar agora, de forma síncrona, fecha a janela.
+        if (!usingFallback && prefs != null) {
+            prefs.edit().commit();
+        }
     }
 
     /**

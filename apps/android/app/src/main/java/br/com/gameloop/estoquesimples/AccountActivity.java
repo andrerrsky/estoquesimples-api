@@ -1468,11 +1468,40 @@ public class AccountActivity extends BaseActivity {
         return texto.toString();
     }
 
+    /**
+     * Sair limpa a fila de envio (senão a próxima conta herdaria operações da
+     * empresa anterior). Com alterações ainda na fila, isso significa que elas
+     * nunca chegam à nuvem — e sair e entrar de novo é justamente o que a
+     * pessoa tenta quando a sincronização trava (chamado #1018: os lançamentos
+     * presos no tablet se perderam assim). Por isso, com fila, o caminho
+     * principal é sincronizar; sair fica como escolha explícita.
+     */
     private void confirmLogout() {
+        int naFila = 0;
+        try {
+            OutboxRepository outbox = new OutboxRepository(LocalDb.open(this));
+            naFila = outbox.pendingCount() + outbox.failedCount();
+        } catch (Exception e) {
+            Log.w(TAG, "não foi possível contar as alterações pendentes", e);
+        }
+        if (naFila > 0) {
+            String quantas = naFila == 1
+                    ? "1 alteração deste aparelho ainda não foi"
+                    : naFila + " alterações deste aparelho ainda não foram";
+            new AlertDialog.Builder(this)
+                    .setTitle("Há alterações sem enviar")
+                    .setMessage(quantas + " para a nuvem. Se você sair agora, elas ficam só "
+                            + "neste aparelho e não sobem mais, nem quando você entrar de novo.\n\n"
+                            + "Sincronize antes de sair.")
+                    .setPositiveButton("Sincronizar agora", (dialog, which) -> syncNow())
+                    .setNegativeButton("Voltar", null)
+                    .setNeutralButton("Sair mesmo assim", (dialog, which) -> logout())
+                    .show();
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle("Sair da conta")
-                .setMessage("Seus produtos e movimentações continuam neste aparelho. "
-                        + "Alterações ainda não enviadas deixarão de ser sincronizadas.")
+                .setMessage("Seus produtos e movimentações continuam neste aparelho.")
                 .setNegativeButton("Voltar", null)
                 .setPositiveButton("Sair", (dialog, which) -> logout())
                 .show();

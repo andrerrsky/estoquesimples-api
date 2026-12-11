@@ -253,3 +253,5 @@ Camada de tema, nunca layout (docs/branding.md). A API manda `entitlement.brandi
 - cor lida em código fora de Activity (notificação, serviço) ou via `getApplicationContext()`: `BrandStore.color(context, R.color.x)`, porque o contexto da aplicação não recebe a sobreposição;
 - não crie variações de tela por empresa; a edição da marca é na web.
 - a sobreposição de recursos vem com `ThemeOverlay.Material3.PersonalizedColors`, que deixa texto, dicas e controles brancos; `BrandApplier` reaplica o tema da tela logo depois (v49, chamado #1019). Ao testar uma tela com marca, digite num campo: texto invisível é sinal de que esse passo se perdeu.
+
+**Sessão e saída (v50):** `SessionManager.storeTokens` grava com `commit()` (o servidor já consumiu o token anterior; perder a gravação derruba a sessão). `AccountActivity.confirmLogout` não deixa sair com fila pendente sem antes oferecer "Sincronizar agora": sair limpa a fila, e essas alterações nunca mais sobem (chamado #1018). Ver docs/sessao-do-app.md.

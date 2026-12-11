@@ -18,6 +18,9 @@ import {
   verifyEmailBodySchema,
 } from './auth.schemas.js';
 
+/** Reenvio de token do app (resposta perdida): 7 dias, só com a cadeia intacta. */
+export const APP_REUSE_GRACE_SECONDS = 7 * 24 * 60 * 60;
+
 export function requestMeta(request: FastifyRequest): RequestMeta {
   return {
     ipAddress: request.ip || null,
@@ -86,18 +89,25 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         tags: ['auth'],
         summary: 'Rotaciona o refresh token e emite um novo access token',
         description:
-          'O refresh token apresentado é consumido. Reapresentá-lo depois de um minuto indica roubo e ' +
-          'encerra a sessão; dentro desse minuto, vale como reenvio de uma resposta que se perdeu e ' +
-          'devolve um token novo.',
+          'O refresh token apresentado é consumido. Reapresentá-lo enquanto o substituto nunca foi usado ' +
+          '(até 7 dias) vale como reenvio de uma resposta que se perdeu e devolve um token novo; com o ' +
+          'substituto já usado, ou depois disso, indica roubo e encerra a sessão.',
         body: refreshBodySchema,
         response: { 200: authSuccessSchema, ...commonErrors },
       },
     },
-    // A janela é maior que a da web de propósito: aqui quem repete é um
+    // A janela é muito maior que a da web de propósito. Quem repete aqui é um
     // celular cuja resposta se perdeu (rede caindo, 504 do gateway), e a nova
-    // tentativa pode demorar bem mais do que a troca entre duas abas.
+    // tentativa não vem em segundos: vem na próxima rodada do WorkManager,
+    // depois do backoff, ou na próxima abertura do app — horas depois. Com 60 s,
+    // isso derrubou 86 sessões em 61 contas entre 20/11 e 11/12, e cada queda
+    // parava a sincronização daquele aparelho em silêncio (chamados #1018 e
+    // #1019). A janela longa só vale com o substituto nunca usado — prova de que
+    // o aparelho não recebeu a resposta; com a cadeia adiante, continua sendo roubo.
     async (request) =>
-      service.refresh(request.body.refreshToken, requestMeta(request), { reuseGraceSeconds: 60 }),
+      service.refresh(request.body.refreshToken, requestMeta(request), {
+        reuseGraceSeconds: APP_REUSE_GRACE_SECONDS,
+      }),
   );
 
   routes.post(

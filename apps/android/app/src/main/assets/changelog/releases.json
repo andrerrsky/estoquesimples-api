@@ -3,6 +3,16 @@
   "updatedAt": "2026-12-11",
   "releases": [
     {
+      "version": 50,
+      "date": "2026-12-11",
+      "title": "Nada se perde ao sair da conta",
+      "highlights": [],
+      "fixes": [
+        "Se ainda houver alterações sem enviar para a nuvem, o app avisa antes de você sair da conta e oferece sincronizar primeiro. Antes, sair e entrar de novo fazia essas alterações não subirem mais.",
+        "Menos casos de o app pedir login de novo sozinho."
+      ]
+    },
+    {
       "version": 49,
       "date": "2026-12-11",
       "title": "Texto visível com a identidade visual da empresa",
