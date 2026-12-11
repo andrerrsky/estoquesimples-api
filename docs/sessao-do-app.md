@@ -80,3 +80,41 @@ sincronização daquele aparelho em silêncio (chamados #1018 e #1019).
 Quem saía e entrava para "destravar" perdia o que estava preso (#1018). Desde
 a v50, sair com fila pendente pede para sincronizar antes; sair fica como
 escolha explícita.
+
+## Adendo de 11/12/2026 (tarde): revisão depois da v50
+
+Uma revisão independente do #170/#171 achou quatro coisas no servidor e uma
+no app. Todas corrigidas no mesmo PR, com teste.
+
+- **A cadeia ficava "intacta" para sempre (segurança).** Na recuperação, o
+  token reapresentado continuava apontando para o substituto perdido, que
+  nunca seria usado. Com 7 dias de janela, quem guardasse o token velho
+  geraria ramos novos sem disparar nada. Agora:
+  - o token reapresentado passa a apontar para o par novo (`reencadear`);
+  - **no aparelho**, o substituto perdido é **superado**: fica marcado como
+    usado e apontando para o novo (`superar`). Sobra sempre um ramo vivo só, e
+    qualquer token velho que volte depois de o ramo vivo andar é roubo;
+  - **na web**, o substituto continua valendo (outra aba), com janela de 20 s.
+- **A janela é do tipo de sessão, não da rota.** Só sessões de aparelho que
+  não é web têm 7 dias (`devices.platform`). O app manda o aparelho em todo
+  login desde a primeira versão; sessão sem aparelho fica com 20 s
+  (`WEB_REUSE_GRACE_SECONDS`), mesmo chamando `/v1/auth/refresh`.
+- **Token velho de sessão encerrada ou vencida** responde
+  `AUTH_SESSION_REVOKED` / `AUTH_TOKEN_EXPIRED`, sem auditar como reuso.
+  Antes isso inflava a métrica de quedas.
+- **Validade deslizante.** A sessão vencia 60 dias depois do login, mesmo em
+  uso diário, e o app deslogava sozinho no 60º dia. Cada renovação agora empurra
+  `sessions.expiresAt` para `REFRESH_TOKEN_TTL_DAYS` a partir de agora.
+- **App (v51): a fila não fecha quando a sessão cai sozinha.** O
+  `signOutLocally` mantém fila e `sync_meta`, mas o portão (`SyncGate`) fechava
+  com `!isSignedIn`. Tudo o que se lançava até entrar de novo ia para o SQLite
+  sem operação na fila. Como o vínculo continuava no `sync_meta`, entrar na
+  mesma empresa não fazia mescla, e aquilo nunca subia. Agora a fila segue
+  ligada enquanto houver empresa vinculada (`SyncBootstrap.queueActive`). As
+  rodadas esperam o login (`SyncScheduler.podeConversar`), e a tela mostra
+  "Sua sessão terminou" em vez do convite a criar conta.
+
+**Ficou para decidir:** sair da conta pelo menu ainda apaga fila e
+`sync_meta`. A troca de empresa já é protegida pelo `WorkspaceSwitch`. Manter a
+fila no logout manual evitaria a perda de vez, mas as operações subiriam com a
+autoria de quem entrar depois no mesmo aparelho.

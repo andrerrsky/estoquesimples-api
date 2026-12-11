@@ -7,7 +7,9 @@ import java.util.concurrent.Executors;
 
 import br.com.gameloop.estoquesimples.billing.LinkPurchaseWorker;
 import br.com.gameloop.estoquesimples.billing.PendingPurchase;
+import br.com.gameloop.estoquesimples.data.LocalDb;
 import br.com.gameloop.estoquesimples.data.SyncGate;
+import br.com.gameloop.estoquesimples.data.SyncMeta;
 
 /**
  * Liga a camada de sincronização quando o app abre.
@@ -36,7 +38,11 @@ public final class SyncBootstrap {
         // logo em seguida, e o ícone da barra passa a mostrar quantas esperam.
         SyncGate.setEnqueueListener(pendentes -> {
             SyncStatus.setPendentes(pendentes);
-            SyncScheduler.syncSoon(appContext);
+            // Sem sessão (esperando novo login) a fila cresce, mas não há com
+            // quem falar: agendar rodada só gastaria bateria.
+            if (SessionManager.get(appContext).isSignedIn()) {
+                SyncScheduler.syncSoon(appContext);
+            }
         });
 
         // Uma thread avulsa e não o WorkManager: isto precisa terminar em
@@ -54,7 +60,10 @@ public final class SyncBootstrap {
                         && session.workspaceId() != null
                         && new EntitlementManager(appContext).canSync();
 
-                SyncGate.setActive(pronto);
+                // A fila não depende do direito de rede: sem assinatura, ou
+                // esperando novo login, o que se lança continua sendo anotado
+                // para subir quando o acesso voltar.
+                SyncGate.setActive(queueActive(appContext, config, session));
 
                 // Compra feita e app fechado antes da vinculação: retoma aqui.
                 PendingPurchase pending = new PendingPurchase(appContext);
@@ -76,6 +85,45 @@ public final class SyncBootstrap {
                 SyncGate.setActive(false);
             }
         });
+    }
+
+    /**
+     * A fila de saída deve anotar o que se grava neste aparelho?
+     *
+     * Sim com sessão e empresa, e sim também quando a sessão terminou sozinha
+     * (refresh recusado, sessão vencida) mas os dados do aparelho continuam
+     * vinculados a uma empresa na nuvem. Antes, o portão fechava assim que a
+     * sessão caía, e tudo o que a pessoa lançava offline até entrar de novo
+     * era gravado no SQLite sem operação na fila: ao entrar na mesma empresa
+     * não havia mescla (o vínculo continuava no sync_meta) e aquelas
+     * movimentações nunca chegavam à nuvem.
+     *
+     * Sair da conta pelo menu apaga o vínculo, então ali o portão fecha.
+     */
+    public static boolean queueActive(Context context, RemoteConfig config, SessionManager session) {
+        if (!config.isSyncEnabled() || !config.isProtocolSupported()) {
+            return false;
+        }
+        if (session.isSignedIn()) {
+            return session.workspaceId() != null;
+        }
+        return linkedWorkspace(context) != null;
+    }
+
+    /**
+     * A sessão terminou sem a pessoa sair da conta: os dados ainda pertencem a
+     * uma empresa e o que se lançar fica esperando um novo login para subir.
+     */
+    public static boolean awaitingSignIn(Context context) {
+        return !SessionManager.get(context).isSignedIn() && linkedWorkspace(context) != null;
+    }
+
+    private static String linkedWorkspace(Context context) {
+        try {
+            return new SyncMeta(LocalDb.open(context)).get(SyncMeta.WORKSPACE_ID);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
 }

@@ -3,6 +3,17 @@
   "updatedAt": "2026-12-11",
   "releases": [
     {
+      "version": 51,
+      "date": "2026-12-11",
+      "title": "O que você lança nunca fica para trás",
+      "highlights": [],
+      "fixes": [
+        "Se a sua sessão terminar, o app continua guardando tudo o que você lançar e envia para a nuvem assim que você entrar de novo. Antes, o que era lançado nesse intervalo podia não subir.",
+        "Quando a sessão termina, o app avisa “Sua sessão terminou” em vez de oferecer criar uma conta.",
+        "“Sincronizar agora” no aviso de saída também reenvia alterações que tinham sido recusadas."
+      ]
+    },
+    {
       "version": 50,
       "date": "2026-12-11",
       "title": "Nada se perde ao sair da conta",
