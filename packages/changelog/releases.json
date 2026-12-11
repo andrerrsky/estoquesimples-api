@@ -1,7 +1,16 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-04",
+  "updatedAt": "2026-12-11",
   "releases": [
+    {
+      "version": 48,
+      "date": "2026-12-11",
+      "title": "Sincronização que não espera a bateria",
+      "highlights": [],
+      "fixes": [
+        "Com a bateria baixa, o app segurava a sincronização e dizia que faltava conexão, mesmo com a internet funcionando. Agora, quando você toca para sincronizar ou lança algo, ela roda na hora, e se o Android segurar, o app explica o motivo de verdade."
+      ]
+    },
     {
       "version": 47,
       "date": "2026-12-04",

@@ -314,3 +314,27 @@ Vale registrar, porque reduz o escopo do medo:
 - Exclusão é sempre lógica, com cópia de segurança antes de qualquer remoção em
   massa.
 - A fila não trava com uma operação recusada: o lote seguinte anda.
+
+## Adendo: tablet que não sincronizava com internet (v48, 11/12/2026)
+
+Chamado #1018: um tablet Xiaomi parou de sincronizar por mais de um dia
+enquanto os eventos de uso do mesmo aparelho continuavam chegando, e o app
+dizia "a sincronização vai rodar assim que o aparelho tiver conexão". O dono
+testou três redes.
+
+- **Causa provável:** a rodada imediata (`SyncScheduler.syncNow`, a que sai
+  depois de cada lançamento e no toque em sincronizar) exigia rede **e
+  bateria fora do nível baixo**. O envio de analytics exige só rede, e por
+  isso continuava funcionando.
+- **Agravante:** com `APPEND_OR_REPLACE`, um pedido feito enquanto uma rodada
+  anterior esperava o backoff exponencial entrava atrás dela.
+- **Mensagem enganosa:** o aviso de "conexão" aparecia exatamente no caso em
+  que havia conexão, porque sem rede o `ConnectivityPrompt` aparece antes.
+
+Correção na v48:
+- a rodada imediata exige só rede; a periódica continua respeitando a
+  bateria baixa;
+- pedido da pessoa com nada rodando usa `REPLACE`, que descarta a espera do
+  backoff;
+- o aviso explica o motivo real (`SyncHold`: economia de bateria, ou a
+  restrição de segundo plano do app) e diz que nada se perde.

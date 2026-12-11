@@ -20,6 +20,23 @@ public final class Feedback {
         make(activity, message, Snackbar.LENGTH_LONG).show();
     }
 
+    /**
+     * Explicação de algumas linhas (ex.: por que a sincronização não começou).
+     * A Snackbar corta em 2 linhas por padrão e some em 3 s: pouco para ler.
+     */
+    public static void showExplanation(Activity activity, String message) {
+        Snackbar snackbar = make(activity, message, 8_000);
+        if (snackbar == null) {
+            return;
+        }
+        android.widget.TextView texto =
+                snackbar.getView().findViewById(com.google.android.material.R.id.snackbar_text);
+        if (texto != null) {
+            texto.setMaxLines(5);
+        }
+        snackbar.show();
+    }
+
     public static Snackbar make(Activity activity, String message, int duration) {
         if (activity == null) {
             return null;

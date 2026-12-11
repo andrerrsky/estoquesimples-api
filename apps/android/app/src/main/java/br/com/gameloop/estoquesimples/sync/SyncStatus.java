@@ -71,6 +71,11 @@ public final class SyncStatus {
         pedidoPeloUsuario = true;
     }
 
+    /** A pessoa pediu uma rodada que ainda não começou. */
+    public static boolean isRequestedByUser() {
+        return pedidoPeloUsuario;
+    }
+
     /** Instante da última rodada (início ou fim); zero se nenhuma rodou neste processo. */
     public static long lastActivityAt() {
         return ultimaAtividade;

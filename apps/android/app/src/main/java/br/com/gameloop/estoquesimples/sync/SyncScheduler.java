@@ -125,6 +125,13 @@ public final class SyncScheduler {
      * A fila local continua independente: este método só pede o envio à nuvem.
      * Sem direito de sincronizar, o botão da tela de conta explica o motivo;
      * daqui o trabalho simplesmente não entra na fila do WorkManager.
+     *
+     * Só exige rede. Até a v47 também exigia bateria fora do nível baixo, e
+     * um tablet usado o dia inteiro na loja ficava horas sem sincronizar
+     * enquanto os eventos de uso (que só exigem rede) seguiam chegando — e o
+     * app ainda culpava a conexão (chamado #1018, dez/2026). Uma rodada
+     * imediata é leve; quem economiza bateria é a periódica, que continua
+     * respeitando a bateria baixa.
      */
     public static void syncNow(Context context) {
         if (!SyncGate.isActive()) {
@@ -136,17 +143,32 @@ public final class SyncScheduler {
         }
         try {
             OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(SyncWorker.class)
-                    .setConstraints(constraints())
+                    .setConstraints(new Constraints.Builder()
+                            .setRequiredNetworkType(NetworkType.CONNECTED)
+                            .build())
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                     .build();
 
-            // APPEND_OR_REPLACE evita duas sincronizações simultâneas, que
-            // enviariam a mesma fila duas vezes.
             WorkManager.getInstance(context).enqueueUniqueWork(
-                    TRABALHO_IMEDIATO, ExistingWorkPolicy.APPEND_OR_REPLACE, request);
+                    TRABALHO_IMEDIATO, politicaImediata(), request);
         } catch (Exception e) {
             Log.e(TAG, "falha ao solicitar sincronização imediata", e);
         }
+    }
+
+    /**
+     * APPEND_OR_REPLACE evita duas sincronizações simultâneas, que enviariam a
+     * mesma fila duas vezes. Mas quando uma rodada anterior falhou e está
+     * esperando o backoff (que dobra a cada falha), o pedido entrava atrás
+     * dela e podia esperar horas. Se a pessoa pediu e nada está rodando,
+     * REPLACE descarta a espera e roda já; com uma rodada em andamento,
+     * continua entrando atrás dela.
+     */
+    private static ExistingWorkPolicy politicaImediata() {
+        if (SyncStatus.isRequestedByUser() && !SyncStatus.current().running) {
+            return ExistingWorkPolicy.REPLACE;
+        }
+        return ExistingWorkPolicy.APPEND_OR_REPLACE;
     }
 
     public static void cancelAll(Context context) {
@@ -162,9 +184,9 @@ public final class SyncScheduler {
     private static Constraints constraints() {
         return new Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
-                // Sem exigir bateria carregada: quem trabalha o dia inteiro com
-                // o celular na mão nunca atenderia essa condição, e a
-                // sincronização só aconteceria de madrugada.
+                // Só a periódica respeita a bateria baixa: é a que roda sem
+                // ninguém pedir. Exigir aparelho carregando faria ela rodar
+                // só de madrugada; bateria fora do nível baixo é o meio-termo.
                 .setRequiresBatteryNotLow(true)
                 .build();
     }

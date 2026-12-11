@@ -199,7 +199,7 @@ public final class SyncIndicator {
         activity.getWindow().getDecorView().postDelayed(() -> {
             SyncStatus.Snapshot agora = SyncStatus.current();
             if (!agora.running && agora.finishedAt < pedidoEm && !activity.isFinishing()) {
-                Feedback.show(activity, "A sincronização vai rodar assim que o aparelho tiver conexão.");
+                Feedback.showExplanation(activity, br.com.gameloop.estoquesimples.sync.SyncHold.message(activity));
             }
         }, 15_000);
     }

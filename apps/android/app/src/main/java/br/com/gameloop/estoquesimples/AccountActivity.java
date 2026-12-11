@@ -1309,7 +1309,7 @@ public class AccountActivity extends BaseActivity {
             if (aguardandoSync && !SyncStatus.current().running && !isFinishing()) {
                 aguardandoSync = false;
                 showSyncRunning(false);
-                Feedback.show(this, "A sincronização vai rodar assim que o aparelho tiver conexão.");
+                Feedback.showExplanation(this, br.com.gameloop.estoquesimples.sync.SyncHold.message(this));
             }
         }, 15_000);
     }
