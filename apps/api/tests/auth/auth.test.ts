@@ -319,13 +319,13 @@ describe('rotação de refresh token', () => {
     });
     expect(reenvio.statusCode).toBe(200);
 
-    // O substituto que se perdeu não vale mais: não sobra credencial órfã.
-    const orfao = await context.app.inject({
+    // E a sessão segue: o par recuperado renova normalmente.
+    const seguinte = await context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
-      payload: { refreshToken: perdida.json().refreshToken },
+      payload: { refreshToken: reenvio.json().refreshToken },
     });
-    expect(orfao.statusCode).toBe(401);
+    expect(seguinte.statusCode).toBe(200);
   });
 
   it('duas respostas perdidas seguidas também se recuperam', async () => {

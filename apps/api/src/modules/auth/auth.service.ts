@@ -651,11 +651,10 @@ export class AuthService {
               : [];
             const cadeiaIntacta = substituto.length === 0 || substituto[0]?.usedAt === null;
             if (cadeiaIntacta) {
-              const recuperado = await this.rotacionar(tx, stored.sessionId, meta, {
-                recuperado: true,
-                reencadear: stored.id,
-                orfao: stored.replacedBy ?? undefined,
-              });
+              // O substituto anterior continua valendo: na web, quem reapresenta
+              // o token velho pode ser outra aba, e a primeira segue usando o
+              // substituto. Apagá-lo derrubava a sessão dela (regressão do #170).
+              const recuperado = await this.rotacionar(tx, stored.sessionId, meta, { recuperado: true });
               if (recuperado) {
                 return { reuse: false, value: recuperado };
               }
@@ -724,7 +723,7 @@ export class AuthService {
     tx: Transaction,
     sessionId: string,
     meta: RequestMeta,
-    options: { consumir?: string; recuperado?: boolean; reencadear?: string; orfao?: string } = {},
+    options: { consumir?: string; recuperado?: boolean } = {},
   ): Promise<AuthSuccess | null> {
     const sessionRows = await tx.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
     const session = sessionRows[0];
@@ -761,25 +760,6 @@ export class AuthService {
         .update(refreshTokens)
         .set({ usedAt: new Date(), replacedBy: newRow.id })
         .where(eq(refreshTokens.id, options.consumir));
-    }
-
-    if (options.reencadear) {
-      // Recuperação: o token reapresentado passa a apontar para o novo par, e
-      // o substituto anterior — que o aparelho nunca recebeu — é apagado.
-      // Assim uma segunda resposta perdida também se recupera (a cadeia é
-      // conferida pelo substituto mais recente), e não sobra credencial órfã.
-      await tx
-        .update(refreshTokens)
-        .set({ replacedBy: newRow.id })
-        .where(eq(refreshTokens.id, options.reencadear));
-      if (options.orfao) {
-        // Apagado, e não marcado como usado: marcado, ele cairia na própria
-        // janela de reenvio e seria recuperado. Se reaparecer, é token
-        // inválido — recusado sem derrubar a sessão de quem usa o app.
-        await tx
-          .delete(refreshTokens)
-          .where(and(eq(refreshTokens.id, options.orfao), isNull(refreshTokens.usedAt)));
-      }
     }
 
     await tx.update(sessions).set({ lastUsedAt: new Date() }).where(eq(sessions.id, session.id));
