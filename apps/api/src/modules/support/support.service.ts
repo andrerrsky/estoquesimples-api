@@ -463,7 +463,10 @@ export class SupportService {
         count(*) FILTER (WHERE status = 'open')::int AS open,
         count(*) FILTER (WHERE status = 'answered')::int AS answered,
         count(*) FILTER (WHERE status <> 'resolved' AND assigned_to IS NULL)::int AS unassigned,
-        count(*) FILTER (WHERE status <> 'resolved' AND needs_human)::int AS needs_human,
+        -- "Precisa de você" é a fila da pessoa: só conta enquanto a última
+        -- palavra é do cliente. A marcação em si continua depois da resposta
+        -- (é ela que impede a IA de voltar a responder na conversa).
+        count(*) FILTER (WHERE status = 'open' AND needs_human)::int AS needs_human,
         count(*) FILTER (WHERE status = 'open' AND last_message_at < now() - interval '24 hours')::int AS open_stale,
         count(*) FILTER (WHERE status = 'resolved' AND resolved_at > now() - interval '7 days')::int AS resolved_7d,
         count(*) FILTER (WHERE created_at > now() - interval '7 days')::int AS new_7d,
@@ -519,7 +522,7 @@ export class SupportService {
       this.db.execute<TicketRow>(sql`
         SELECT t.*, u.email AS user_email, u.name AS user_name
         ${base}
-        ORDER BY (t.needs_human AND t.status <> 'resolved') DESC,
+        ORDER BY (t.needs_human AND t.status = 'open') DESC,
                  CASE t.status WHEN 'open' THEN 0 WHEN 'answered' THEN 1 ELSE 2 END,
                  CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END,
                  t.last_message_at DESC

@@ -317,7 +317,7 @@ function TicketRow({ ticket }: { ticket: Ticket }) {
       </div>
       <div className="ticket-row__side">
         <PlatformBadge platform={ticket.platform} />
-        {ticket.needsHuman && ticket.status !== 'resolved' && <Badge tone="error">precisa de você</Badge>}
+        {ticket.needsHuman && ticket.status === 'open' && <Badge tone="error">precisa de você</Badge>}
         {priority && ticket.priority === 'high' && <Badge tone={priority.tone}>{priority.label}</Badge>}
         <Badge tone={status.tone}>{status.label}</Badge>
         <span className="caption"><Time value={ticket.lastMessageAt} /></span>
@@ -463,7 +463,7 @@ export function TicketDetailPage() {
           {fmtDateTime(ticket.resolvedAt)}. Se o usuário escrever de novo, ela volta para a fila.
         </Notice>
       )}
-      {ticket.needsHuman && ticket.status !== 'resolved' && (
+      {ticket.needsHuman && ticket.status === 'open' && (
         <Notice tone="warning" title="A resposta automática passou esta solicitação para você">
           {ticket.needsHumanReason ?? 'Sem motivo registrado.'} Nada foi enviado ao cliente por esta via{ticket.needsHumanAt ? ` (${fmtDateTime(ticket.needsHumanAt)})` : ''}.
         </Notice>
