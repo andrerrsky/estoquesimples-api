@@ -1,6 +1,6 @@
 import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 
-import { pushCampaigns, pushDeliveries, pushTokens } from '../../platform/db/schema/index.js';
+import { devices, pushCampaigns, pushDeliveries, pushTokens } from '../../platform/db/schema/index.js';
 import type { Transaction } from '../../platform/db/client.js';
 import type { AppServices } from '../../platform/http/context.js';
 import { AppError, ErrorCode, badRequest, conflict, notFound } from '../../platform/http/errors.js';
@@ -134,6 +134,22 @@ export class PushService {
             revokeReason: null,
           },
         });
+
+      // O registro do aparelho (`devices`) só era atualizado no login, e a
+      // sessão do app hoje dura semanas: o painel e os chamados mostravam a
+      // versão da época do login (ex.: "app 47" em quem já usava a 52). O app
+      // registra o token a cada abertura, então a versão real chega por aqui.
+      if (input.deviceId && input.appVersionCode && input.platform !== 'web') {
+        await tx
+          .update(devices)
+          .set({
+            appVersionCode: input.appVersionCode,
+            // No Android o versionName é o próprio número da versão.
+            appVersionName: String(input.appVersionCode),
+            lastSeenAt: new Date(),
+          })
+          .where(eq(devices.id, input.deviceId));
+      }
     });
   }
 

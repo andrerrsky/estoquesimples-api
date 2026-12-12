@@ -761,6 +761,28 @@ describe('push notifications', () => {
   });
 });
 
+describe('versão do aparelho', () => {
+  it('o registro do push atualiza a versão gravada no login', async () => {
+    const install = 'instalacao-versao-1-0000000000000000';
+    const user = await registerUser(context, { installId: install });
+    const before = await context.app.inject({ method: 'GET', url: '/v1/me/devices', headers: user.authHeader });
+    const antes = before.json().devices[0];
+
+    const put = await context.app.inject({
+      method: 'PUT',
+      url: '/v1/push/tokens',
+      headers: user.authHeader,
+      payload: { token: 'token-versao-xxxxxxxxxxxxxxxxxxxx', installId: install, platform: 'android', appVersionCode: 53 },
+    });
+    expect(put.statusCode).toBeLessThan(300);
+
+    const after = await context.app.inject({ method: 'GET', url: '/v1/me/devices', headers: user.authHeader });
+    const depois = after.json().devices[0];
+    expect(depois.id).toBe(antes.id);
+    expect(depois).toMatchObject({ appVersionCode: 53, appVersionName: '53' });
+  });
+});
+
 describe('suporte pelo app', () => {
   const INSTALL = 'instalacao-suporte-0001-000000000000';
   const device = { model: 'Galaxy A54', manufacturer: 'samsung', osVersion: '14', sdkInt: 34, appVersionCode: 25, appVersionName: '25', locale: 'pt-BR' };

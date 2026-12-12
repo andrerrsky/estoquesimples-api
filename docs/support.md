@@ -240,6 +240,13 @@ painel. Destinatários iguais aos do aviso de solicitação nova
 solicitação**: quem garante isso é o `UPDATE … WHERE needs_human = false` —
 não alterou linha, não enfileira aviso.
 
+**A marcação fica; o selo, não.** `needs_human` continua `true` depois que
+alguém do time responde — é ela que impede a IA de voltar a falar numa
+conversa que uma pessoa assumiu. Já o selo "precisa de você", o card "A IA
+passou para você" e a ordenação da fila só consideram solicitações em
+**Aguardando equipe** (`status = 'open'`): respondida, sai da conta; se o
+cliente escrever de novo, volta.
+
 **Um e-mail por solicitação, no total.** Com a IA ligada, o aviso de
 solicitação nova espera 2 minutos e desiste se a IA já respondeu ou já
 escalonou (ver a seção anterior): o dono recebe o aviso de abertura, ou o de

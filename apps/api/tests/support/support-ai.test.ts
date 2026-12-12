@@ -214,6 +214,12 @@ describe('resposta automática por IA no suporte', () => {
       expect(avisos[0]!.text).toContain('Marina');
       // Regra de atendimento: no aviso ao dono também vai só o primeiro nome.
       expect(avisos[0]!.text).not.toContain('marina@exemplo.com.br');
+
+      // "Precisa de você" conta enquanto a vez é da equipe; respondido, sai da conta.
+      const stats = async () => ((await context.app.inject({ method: 'GET', url: '/admin/api/support/stats', headers: { cookie } })).json() as { needsHuman: number }).needsHuman;
+      expect(await stats()).toBe(1);
+      await context.app.inject({ method: 'POST', url: `/admin/api/support/tickets/${ticketId}/messages`, headers: { cookie, ...CSRF }, payload: { body: 'Vou ver isso agora, Marina.', internal: false } });
+      expect(await stats()).toBe(0);
     } finally {
       stop();
       openai.restore();
