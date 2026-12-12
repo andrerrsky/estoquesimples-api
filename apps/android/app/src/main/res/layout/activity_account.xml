@@ -434,6 +434,13 @@
                 android:text="Entrar" />
 
             <Button
+                android:id="@+id/forgotPasswordButton"
+                style="@style/Widget.Estoque.Button.Text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Esqueci minha senha" />
+
+            <Button
                 android:id="@+id/toggleModeButton"
                 style="@style/Widget.Estoque.Button.Secondary"
                 android:layout_width="match_parent"

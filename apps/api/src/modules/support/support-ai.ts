@@ -176,7 +176,12 @@ function userMessage(input: SupportAiInput, help: string): string {
     `Assunto: ${input.subject}`,
     `Categoria: ${input.category}`,
     input.firstName ? `Primeiro nome do cliente: ${input.firstName}.` : 'O cliente não informou o nome.',
-    input.signedIn ? 'O cliente tem conta.' : 'O cliente está sem conta (os dados ficam só no aparelho dele).',
+    // Não estar conectado no aparelho de onde escreveu não quer dizer que não
+    // tenha conta: no chamado #1021 (11/12/2026) um assinante sem senha no
+    // celular novo ouviu "você precisa criar uma conta".
+    input.signedIn
+      ? 'O cliente tem conta.'
+      : 'O cliente não está conectado a uma conta neste aparelho. Ele pode ter conta e só não ter entrado (por exemplo, num celular novo ou porque esqueceu a senha): nunca afirme que ele não tem conta nem mande criar outra.',
     input.planLabel ? `Plano atual da empresa dele: ${input.planLabel}.` : null,
     input.device ? `De onde escreveu: ${input.device}.` : null,
     input.diagnostics ? `Diagnóstico enviado pelo aplicativo: ${input.diagnostics}` : null,

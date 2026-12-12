@@ -104,6 +104,7 @@ public class AccountActivity extends BaseActivity {
     private TextView ruleRepeated;
     private TextView ruleEmail;
     private Button primaryButton;
+    private Button forgotPasswordButton;
     private Button toggleModeButton;
     private CheckBox rememberLogin;
     private TextView legalNotice;
@@ -188,6 +189,8 @@ public class AccountActivity extends BaseActivity {
 
         primaryButton.setOnClickListener(v -> submitCredentials());
         toggleModeButton.setOnClickListener(v -> toggleMode());
+        forgotPasswordButton = findViewById(R.id.forgotPasswordButton);
+        forgotPasswordButton.setOnClickListener(v -> promptForgotPassword());
         rememberLogin.setOnCheckedChangeListener((button, checked) -> {
             if (ajustandoLembrar || checked) {
                 return;
@@ -575,6 +578,7 @@ public class AccountActivity extends BaseActivity {
         toggleModeButton.setText(registerMode ? "Já tenho conta" : "Ainda não tenho conta");
         legalNotice.setVisibility(registerMode ? View.VISIBLE : View.GONE);
         rememberLogin.setVisibility(registerMode ? View.GONE : View.VISIBLE);
+        forgotPasswordButton.setVisibility(registerMode ? View.GONE : View.VISIBLE);
         showMessage(null);
         nameLayout.setError(null);
         emailLayout.setError(null);
@@ -936,6 +940,170 @@ public class AccountActivity extends BaseActivity {
     // -------------------------------------------------------------------------
     // Convites
     // -------------------------------------------------------------------------
+
+    // -------------------------------------------------------------------------
+    // Esqueci minha senha
+    // -------------------------------------------------------------------------
+
+    /*
+     * Até a v52 o app não tinha como recuperar a senha: a tela só dizia
+     * "E-mail ou senha incorretos" e a pessoa ficava presa (chamado #1021,
+     * 11/12/2026: assinante tentando entrar num celular novo). O servidor já
+     * mandava um e-mail com código e link; aqui o app pede o e-mail e deixa
+     * terminar de qualquer um dos dois jeitos: tocando no link ou digitando o
+     * código.
+     */
+    private void promptForgotPassword() {
+        LinearLayout caixa = new LinearLayout(this);
+        caixa.setOrientation(LinearLayout.VERTICAL);
+        int margem = (int) (24 * getResources().getDisplayMetrics().density);
+        caixa.setPadding(margem, margem / 2, margem, 0);
+        TextInputLayout emailLayoutDialog = FormValidation.addField(caixa, "E-mail da conta",
+                android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        String digitado = emailField.getText() == null ? "" : emailField.getText().toString().trim();
+        emailLayoutDialog.getEditText().setText(digitado);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Esqueci minha senha")
+                .setMessage("Vamos mandar para o seu e-mail um código para você criar uma senha nova.")
+                .setView(caixa)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Enviar", null)
+                .show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String email = emailLayoutDialog.getEditText().getText().toString().trim();
+            if (!FormValidation.check(emailLayoutDialog, !email.contains("@") || email.length() < 5,
+                    "Informe o e-mail da sua conta.")) {
+                return;
+            }
+            dialog.dismiss();
+            emailField.setText(email);
+            sendPasswordReset(email);
+        });
+    }
+
+    private void sendPasswordReset(String email) {
+        setBusy(true);
+        executor.execute(() -> {
+            try {
+                accounts.requestPasswordReset(email);
+                br.com.gameloop.estoquesimples.analytics.Analytics.track(this, "auth.password_reset_requested");
+                main.post(() -> {
+                    if (isFinishing()) {
+                        return;
+                    }
+                    setBusy(false);
+                    promptResetCode(email, null);
+                });
+            } catch (ApiException e) {
+                main.post(() -> {
+                    if (isFinishing()) {
+                        return;
+                    }
+                    setBusy(false);
+                    if (!ConnectivityPrompt.report(this, e, () -> sendPasswordReset(email))) {
+                        showMessage(e.userMessage());
+                    }
+                });
+            } catch (Exception e) {
+                Log.e(TAG, "falha ao pedir redefinição de senha", e);
+                main.post(() -> {
+                    if (isFinishing()) {
+                        return;
+                    }
+                    setBusy(false);
+                    showMessage("Não foi possível falar com o servidor. Tente de novo.");
+                });
+            }
+        });
+    }
+
+    private void promptResetCode(String email, String erro) {
+        LinearLayout caixa = new LinearLayout(this);
+        caixa.setOrientation(LinearLayout.VERTICAL);
+        int margem = (int) (24 * getResources().getDisplayMetrics().density);
+        caixa.setPadding(margem, margem / 2, margem, 0);
+        // Sem sugestões nem correção: o teclado "corrigia" o código colado.
+        TextInputLayout codigoLayout = FormValidation.addField(caixa, "Código do e-mail",
+                android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                        | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        TextInputLayout senhaLayout = FormValidation.addField(caixa, "Senha nova",
+                android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        senhaLayout.setEndIconMode(TextInputLayout.END_ICON_PASSWORD_TOGGLE);
+        if (erro != null) {
+            senhaLayout.setError(erro);
+        }
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Confira seu e-mail")
+                .setMessage("Se " + email + " tiver conta, chegou um e-mail com um código. "
+                        + "Cole o código aqui e crie a senha nova. Também dá para tocar no link do e-mail. "
+                        + "Não chegou? Veja a pasta de spam.")
+                .setView(caixa)
+                .setNegativeButton("Fechar", null)
+                .setPositiveButton("Trocar senha", null)
+                .setCancelable(false)
+                .show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String codigo = codigoLayout.getEditText().getText().toString().trim();
+            String senha = senhaLayout.getEditText().getText().toString();
+            boolean codigoOk = FormValidation.required(codigoLayout, "Cole o código do e-mail.");
+            PasswordPolicy.Result regras = PasswordPolicy.check(senha, email);
+            boolean senhaOk = FormValidation.check(senhaLayout, !regras.isValid(),
+                    regras.problems.isEmpty() ? "Informe a senha nova." : regras.problems.get(0));
+            if (!codigoOk || !senhaOk) {
+                return;
+            }
+            dialog.dismiss();
+            confirmPasswordReset(email, codigo, senha);
+        });
+    }
+
+    private void confirmPasswordReset(String email, String codigo, String senha) {
+        setBusy(true);
+        executor.execute(() -> {
+            try {
+                accounts.resetPassword(codigo, senha);
+                br.com.gameloop.estoquesimples.analytics.Analytics.track(this, "auth.password_reset_completed");
+                main.post(() -> {
+                    if (isFinishing()) {
+                        return;
+                    }
+                    setBusy(false);
+                    // A senha lembrada era a antiga: deixá-la levaria a um
+                    // "senha incorreta" logo na próxima abertura.
+                    RememberedLogin.clear(this);
+                    emailField.setText(email);
+                    passwordField.setText(senha);
+                    showMessage(null);
+                    Feedback.show(this, "Senha nova criada. Entrando…");
+                    submitCredentials();
+                });
+            } catch (ApiException e) {
+                main.post(() -> {
+                    if (isFinishing()) {
+                        return;
+                    }
+                    setBusy(false);
+                    if (ConnectivityPrompt.report(this, e, () -> confirmPasswordReset(email, codigo, senha))) {
+                        return;
+                    }
+                    promptResetCode(email, "AUTH_TOKEN_INVALID".equals(e.getCode())
+                            ? "Código inválido ou vencido (vale 30 minutos). Peça outro em \u201cEsqueci minha senha\u201d."
+                            : e.userMessage());
+                });
+            } catch (Exception e) {
+                Log.e(TAG, "falha ao redefinir senha", e);
+                main.post(() -> {
+                    if (isFinishing()) {
+                        return;
+                    }
+                    setBusy(false);
+                    showMessage("Não foi possível falar com o servidor. Tente de novo.");
+                });
+            }
+        });
+    }
 
     /**
      * Entrada pelo código recebido por e-mail.
@@ -1669,6 +1837,9 @@ public class AccountActivity extends BaseActivity {
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
         primaryButton.setEnabled(!busy);
         toggleModeButton.setEnabled(!busy);
+        if (forgotPasswordButton != null) {
+            forgotPasswordButton.setEnabled(!busy);
+        }
         View syncNowButton = findViewById(R.id.syncNowButton);
         if (syncNowButton != null) {
             syncNowButton.setEnabled(!busy);
@@ -1702,7 +1873,7 @@ public class AccountActivity extends BaseActivity {
         // 401 ("Sua sessão expirou") é para quem já estava logado — dita a quem
         // acabou de digitar a senha, sugere um problema que não existe.
         if (e.getStatusCode() == 401 && !registerMode && !e.isAccountBlocked()) {
-            return "E-mail ou senha incorretos. Confira e tente de novo.";
+            return "E-mail ou senha incorretos. Confira ou toque em \u201cEsqueci minha senha\u201d.";
         }
         return e.userMessage();
     }
