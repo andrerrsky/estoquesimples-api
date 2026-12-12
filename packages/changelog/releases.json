@@ -3,6 +3,15 @@
   "updatedAt": "2026-12-11",
   "releases": [
     {
+      "version": 53,
+      "date": "2026-12-11",
+      "title": "Esqueci minha senha",
+      "highlights": [
+        "Esqueceu a senha? Agora dá para criar uma nova pelo próprio app, na tela de entrada."
+      ],
+      "fixes": []
+    },
+    {
       "version": 52,
       "date": "2026-12-11",
       "title": "Sair da conta não perde nada",

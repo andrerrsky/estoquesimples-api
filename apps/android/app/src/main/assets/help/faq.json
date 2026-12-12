@@ -872,7 +872,8 @@
       "category": "conta",
       "question": "Esqueci minha senha",
       "answer": [
-        "A senha é redefinida pela versão web. Abra **estoquesimples.com.br**, clique em **Entrar** e depois em **Esqueci minha senha**. Informe o e-mail da conta e siga as instruções da mensagem que você vai receber. O link vale por pouco tempo; se vencer, peça outro.",
+        "No aplicativo, na tela de entrada (menu › **Conta e nuvem**), toque em **Esqueci minha senha** e informe o e-mail da conta. Chega um e-mail com um código: cole o código no app e crie a senha nova. Dá também para tocar no link do e-mail. O código vale 30 minutos; se vencer, peça outro.",
+        "Pela versão web: em **estoquesimples.com.br**, clique em **Entrar** e depois em **Esqueci minha senha**.",
         "A senha nova vale também no aplicativo: é a mesma conta.",
         "Não recebeu o e-mail? Olhe a caixa de spam e confira se digitou o mesmo e-mail usado no cadastro."
       ],

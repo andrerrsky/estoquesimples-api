@@ -150,6 +150,35 @@ public final class AccountService {
         }
     }
 
+    /**
+     * Pede o e-mail de redefinição de senha. O servidor responde igual exista
+     * ou não a conta (não revela quem está cadastrado), então aqui não há o
+     * que interpretar além de erro de rede.
+     */
+    public void requestPasswordReset(String email) throws ApiException {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("email", email.trim().toLowerCase(java.util.Locale.ROOT));
+            api.post("/v1/auth/forgot-password", body, null);
+        } catch (JSONException e) {
+            throw new ApiException(0, "PAYLOAD_INVALIDO",
+                    "Não foi possível montar o pedido.", null);
+        }
+    }
+
+    /** Troca a senha com o código do e-mail. O servidor encerra as outras sessões. */
+    public void resetPassword(String code, String newPassword) throws ApiException {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("token", code.trim());
+            body.put("newPassword", newPassword);
+            api.post("/v1/auth/reset-password", body, null);
+        } catch (JSONException e) {
+            throw new ApiException(0, "PAYLOAD_INVALIDO",
+                    "Não foi possível montar o pedido.", null);
+        }
+    }
+
     public void resendVerification() throws ApiException {
         api.post("/v1/auth/resend-verification", new JSONObject(), session.accessToken());
     }
