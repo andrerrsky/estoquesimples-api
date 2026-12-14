@@ -18,6 +18,7 @@ import {
   createMovementBodySchema,
   customerParams,
   customerReportQuerySchema,
+  customerDetailQuerySchema,
   listCustomersQuerySchema,
   updateCustomerBodySchema,
   createProductBodySchema,
@@ -413,7 +414,7 @@ export async function registerInventoryRoutes(app: FastifyInstance): Promise<voi
     },
     async (request) => {
       const ctx = await context(request);
-      return inWorkspace(request, (tx) => service.reportSummary(tx, ctx.workspaceId, request.query.period));
+      return inWorkspace(request, (tx) => service.reportSummary(tx, ctx.workspaceId, request.query));
     },
   );
 
@@ -488,15 +489,16 @@ export async function registerInventoryRoutes(app: FastifyInstance): Promise<voi
       preHandler: read('movimentacoes.ver'),
       schema: {
         tags: ['clientes'],
-        summary: 'Ficha do cliente: dados, totais e produtos que mais leva',
+        summary: 'Ficha do cliente: dados, totais e produtos que mais leva no período',
         security,
         params: customerParams,
+        querystring: customerDetailQuerySchema,
         response: { 200: z.any(), ...errors },
       },
     },
     async (request) => {
       const ctx = await context(request);
-      return inWorkspace(request, (tx) => customers.get(tx, ctx.workspaceId, request.params.customerId));
+      return inWorkspace(request, (tx) => customers.get(tx, ctx.workspaceId, request.params.customerId, request.query));
     },
   );
 
@@ -576,7 +578,7 @@ export async function registerInventoryRoutes(app: FastifyInstance): Promise<voi
     },
     async (request) => {
       const ctx = await context(request);
-      return inWorkspace(request, (tx) => customers.report(tx, ctx.workspaceId, request.query.period));
+      return inWorkspace(request, (tx) => customers.report(tx, ctx.workspaceId, request.query));
     },
   );
 }

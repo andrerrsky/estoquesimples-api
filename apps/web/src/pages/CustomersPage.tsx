@@ -1,10 +1,11 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { ApiError, api, errorMessage } from '../api/client';
 import type { CustomerDetail, Movement, Page } from '../api/types';
 import { Icon } from '../components/Icon';
+import { PeriodPicker } from '../components/PeriodPicker';
 import {
   Card,
   Chips,
@@ -26,6 +27,7 @@ import { track } from '../lib/analytics';
 import { newId } from '../lib/device';
 import { fmtDate, fmtDateTime, fmtInteger, fmtMoney, fmtQuantity, plural } from '../lib/format';
 import { inventoryKeys, useDebounced, useInvalidateInventory } from '../lib/inventory';
+import { periodBounds, periodKey, periodParams, periodText, usePeriodParam } from '../lib/period';
 import { useCurrentWorkspace } from '../workspace/WorkspaceProvider';
 import '../styles/pages-stock.css';
 
@@ -91,16 +93,16 @@ function CustomerList() {
 
   return (
     <div className="page">
-      <PageHeader title="Clientes" subtitle="Quem compra o quê. Escolha o cliente na saída e o histórico de cada um se monta sozinho." actions={!none ? newButton : undefined} />
+      <PageHeader title="Clientes" subtitle="Quem compra o quê e quanto." actions={!none ? newButton : undefined} />
 
       {limit !== null && !none && (
         atLimit ? (
           <Notice
             tone="warning"
-            title={`Você usa ${fmtInteger(used)} de ${fmtInteger(limit)} clientes do plano gratuito`}
-            action={<Link to="/app/plano?origem=clientes_limite" className="btn btn--primary btn--sm">Liberar clientes sem limite</Link>}
+            title={`${fmtInteger(used)} de ${fmtInteger(limit)} clientes do plano gratuito`}
+            action={<Link to="/app/plano?origem=clientes_limite" className="btn btn--primary btn--sm">Ver plano Equipe</Link>}
           >
-            Os cadastrados continuam funcionando. Para cadastrar mais, o plano Equipe libera clientes sem limite e o relatório completo.
+            Para cadastrar mais, assine o Equipe: clientes sem limite.
           </Notice>
         ) : (
           <div className="customer-limit caption">
@@ -113,9 +115,9 @@ function CustomerList() {
       {none ? (
         <Card>
           <Empty icon="users" title="Saiba quem compra o quê" actions={newButton || undefined}>
-            Cadastre seus clientes e escolha o cliente na saída. Cada um ganha uma ficha com o que comprou, quanto gastou e quando voltou, e os Relatórios mostram quem compra mais e quem sumiu.
+            Escolha o cliente na saída e veja o que cada um comprou, quanto gastou e quem compra mais.
             <br />
-            É opcional: sem clientes cadastrados, a saída continua igual.
+            É opcional: sem clientes, a saída continua igual.
           </Empty>
         </Card>
       ) : (
@@ -275,8 +277,8 @@ export function CustomerForm({
     <Modal open={open} onClose={onClose} title={customer ? 'Editar cliente' : 'Novo cliente'} description={customer ? undefined : 'Só o nome é obrigatório.'}>
       {limitHit ? (
         <div className="stack">
-          <Notice tone="warning" title="Limite de clientes do plano gratuito">
-            O plano gratuito guarda até 5 clientes. Com o plano Equipe você cadastra sem limite e vê o relatório de quem compra mais.
+          <Notice tone="warning" title="Limite do plano gratuito">
+            O gratuito guarda até 5 clientes. No Equipe, não há limite.
           </Notice>
           <div className="row row--end">
             <button type="button" className="btn btn--ghost" onClick={onClose}>Agora não</button>
@@ -299,7 +301,7 @@ export function CustomerForm({
           <Field label="CPF ou CNPJ" optional>
             <input className="input" inputMode="numeric" value={document} onChange={(event) => setDocument(maskDocument(event.target.value))} maxLength={40} />
           </Field>
-          <Field label="Observação" optional hint="Endereço, preferência, combinado de pagamento…">
+          <Field label="Observação" optional hint="Endereço, preferências, combinados…">
             <textarea className="input" rows={3} value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} />
           </Field>
           {error && <Notice tone="error">{error}</Notice>}
@@ -317,6 +319,8 @@ export function CustomerForm({
 
 const HISTORY_PAGE_SIZE = 15;
 
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 function CustomerRecord({ customerId }: { customerId: string }) {
   const { workspaceId, base, can, currency } = useCurrentWorkspace();
   const invalidate = useInvalidateInventory(workspaceId);
@@ -325,15 +329,23 @@ function CustomerRecord({ customerId }: { customerId: string }) {
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [page, setPage] = useState(1);
+  const [period, setPeriod] = usePeriodParam('all');
+  const key = periodKey(period);
+
+  // Trocar o período volta a lista de compras para a primeira página.
+  useEffect(() => setPage(1), [key]);
 
   const detail = useQuery({
-    queryKey: [...inventoryKeys.customers(workspaceId), 'detail', customerId],
-    queryFn: () => api.get<CustomerDetail>(`${base}/customers/${customerId}`),
+    queryKey: [...inventoryKeys.customers(workspaceId), 'detail', customerId, key],
+    queryFn: () => api.get<CustomerDetail>(`${base}/customers/${customerId}`, periodParams(period)),
+    placeholderData: keepPreviousData,
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
   });
+  const bounds = periodBounds(period);
   const history = useQuery({
-    queryKey: [...inventoryKeys.movements(workspaceId), 'customer', customerId, page],
-    queryFn: () => api.get<Page<Movement>>(`${base}/movements`, { customerId, page, pageSize: HISTORY_PAGE_SIZE }),
+    queryKey: [...inventoryKeys.movements(workspaceId), 'customer', customerId, key, page],
+    queryFn: () => api.get<Page<Movement>>(`${base}/movements`, { customerId, page, pageSize: HISTORY_PAGE_SIZE, from: bounds.from, to: bounds.to }),
+    placeholderData: keepPreviousData,
     enabled: can('movimentacoes.ver'),
   });
 
@@ -347,8 +359,8 @@ function CustomerRecord({ customerId }: { customerId: string }) {
         <PageHeader title="Cliente" crumbs={crumbs} />
         <Card flush>
           {notFound ? (
-            <Empty icon="users" title="Cliente não encontrado" actions={<Link to="/app/clientes" className="btn btn--secondary">Ver todos os clientes</Link>}>
-              Ele pode ter sido excluído. As vendas feitas para ele continuam no histórico.
+            <Empty icon="users" title="Cliente não encontrado" actions={<Link to="/app/clientes" className="btn btn--secondary">Ver clientes</Link>}>
+              Ele pode ter sido excluído. As vendas continuam no histórico.
             </Empty>
           ) : (
             <QueryState loading={detail.isLoading} error={detail.error} onRetry={() => void detail.refetch()} />
@@ -358,10 +370,15 @@ function CustomerRecord({ customerId }: { customerId: string }) {
     );
   }
 
+  const text = periodText(period);
+  const never = customer.lifetimePurchases === 0;
   const ticket = customer.purchases > 0 ? customer.value / customer.purchases : 0;
   const whatsapp = whatsappLink(customer.phone);
   const topMax = Math.max(1, ...customer.topProducts.map((product) => product.value || product.units));
   const contact = [customer.phone, customer.email, customer.document].filter(Boolean).join(' · ');
+  // O Histórico abre no mesmo recorte de datas da ficha.
+  const historyLink = `/app/historico?cliente=${customer.id}${customer.range.from ? `&de=${customer.range.from}&ate=${customer.range.to}` : ''}`;
+  const nothingHere = never ? 'Nenhuma compra ainda.' : `Nenhuma compra ${text}.`;
 
   const remove = async () => {
     await api.delete(`${base}/customers/${customer.id}`);
@@ -375,7 +392,7 @@ function CustomerRecord({ customerId }: { customerId: string }) {
     <div className="page">
       <PageHeader
         title={customer.name}
-        subtitle={contact || 'Sem telefone ou e-mail cadastrado.'}
+        subtitle={contact || undefined}
         crumbs={crumbs}
         actions={
           <>
@@ -398,27 +415,29 @@ function CustomerRecord({ customerId }: { customerId: string }) {
         }
       />
 
-      <div className="grid grid--tiles">
-        <Tile label="Compras" value={fmtInteger(customer.purchases)} foot={customer.purchases > 0 ? `${fmtQuantity(customer.units)} ${customer.units === 1 ? 'unidade' : 'unidades'}` : 'Nenhuma saída ainda'} />
-        <Tile label="Valor comprado" value={fmtMoney(customer.value, currency)} foot="Pelo preço de venda na hora da saída" />
-        <Tile label="Ticket médio" value={customer.purchases > 0 ? fmtMoney(ticket, currency) : '—'} foot="Valor por compra" />
+      {!never && <PeriodPicker value={period} onChange={setPeriod} label="Período das compras" />}
+
+      <div className="grid grid--tiles" style={{ opacity: detail.isPlaceholderData ? 0.6 : 1 }}>
+        <Tile label="Compras" value={fmtInteger(customer.purchases)} foot={customer.purchases > 0 ? `${fmtQuantity(customer.units)} ${customer.units === 1 ? 'unidade' : 'unidades'}` : capitalize(text)} />
+        <Tile label="Valor comprado" value={fmtMoney(customer.value, currency)} foot="Preço da hora da venda" />
+        <Tile label="Ticket médio" value={customer.purchases > 0 ? fmtMoney(ticket, currency) : '—'} foot="Por compra" />
         <Tile
           label="Última compra"
           value={customer.lastPurchaseAt ? fmtDate(customer.lastPurchaseAt) : '—'}
-          foot={customer.firstPurchaseAt ? `Cliente desde ${fmtDate(customer.firstPurchaseAt)}` : customer.createdAt ? `Cadastrado em ${fmtDate(customer.createdAt)}` : undefined}
+          foot={customer.firstPurchaseAt ? `Cliente desde ${fmtDate(customer.firstPurchaseAt)}` : customer.createdAt ? `Cadastro em ${fmtDate(customer.createdAt)}` : undefined}
         />
       </div>
 
       {customer.note && (
         <Card title="Observação">
-          <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{customer.note}</p>
+          <p style={{ whiteSpace: 'pre-wrap' }}>{customer.note}</p>
         </Card>
       )}
 
-      <div className="grid grid--2">
-        <Card title="O que mais compra" subtitle="Produtos deste cliente, pelo valor">
+      {!never && (
+        <Card title="O que mais compra" subtitle={capitalize(text)}>
           {customer.topProducts.length === 0 ? (
-            <p className="muted" style={{ margin: 0 }}>Quando você registrar uma saída para {customer.name}, os produtos aparecem aqui.</p>
+            <p className="muted">{nothingHere}</p>
           ) : (
             <div className="hbars">
               {customer.topProducts.map((product) => (
@@ -437,24 +456,28 @@ function CustomerRecord({ customerId }: { customerId: string }) {
             </div>
           )}
         </Card>
-
-        <Card title="Como registrar uma venda">
-          <p className="muted" style={{ marginTop: 0 }}>
-            No Estoque, use <strong>Saída</strong> no produto e escolha {customer.name} em “Cliente”. A compra entra nesta ficha e nos Relatórios.
-          </p>
-          <Link to="/app/estoque" className="btn btn--secondary btn--sm">Ir para o estoque</Link>
-        </Card>
-      </div>
+      )}
 
       {can('movimentacoes.ver') && (
-        <Card flush title="Histórico de compras" subtitle="Saídas registradas para este cliente" actions={history.data && history.data.total > 0 ? <Link to={`/app/historico?cliente=${customer.id}`} className="btn btn--ghost btn--sm">Ver no Histórico</Link> : undefined}>
+        <Card
+          flush
+          title="Compras"
+          subtitle={never ? undefined : capitalize(text)}
+          actions={history.data && history.data.total > 0 ? <Link to={historyLink} className="btn btn--ghost btn--sm">Ver no Histórico</Link> : undefined}
+        >
           {history.isLoading || history.error ? (
             <QueryState loading={history.isLoading} error={history.error} onRetry={() => void history.refetch()} />
           ) : (history.data?.items.length ?? 0) === 0 ? (
-            <Empty icon="history" title="Nenhuma compra registrada ainda" />
+            never ? (
+              <Empty icon="history" title="Nenhuma compra ainda" actions={<Link to="/app/estoque" className="btn btn--secondary btn--sm">Ir para o estoque</Link>}>
+                Na saída do produto, escolha {customer.name} em “Cliente”.
+              </Empty>
+            ) : (
+              <Empty icon="history" title={nothingHere} />
+            )
           ) : (
             <>
-              <ul className="list">
+              <ul className="list" style={{ opacity: history.isPlaceholderData ? 0.6 : 1 }}>
                 {history.data!.items.map((movement) => {
                   const reversal = movement.reversesMovementId !== null;
                   const units = Math.abs(movement.quantity);
@@ -491,7 +514,7 @@ function CustomerRecord({ customerId }: { customerId: string }) {
         open={deleting}
         onClose={() => setDeleting(false)}
         title={`Excluir ${customer.name}?`}
-        description="O cadastro sai da lista. As vendas feitas para este cliente continuam no histórico e nos relatórios, com o nome dele."
+        description="Ele sai da lista. As vendas continuam no histórico e nos relatórios, com o nome."
         confirmLabel="Excluir cliente"
         danger
         onConfirm={remove}

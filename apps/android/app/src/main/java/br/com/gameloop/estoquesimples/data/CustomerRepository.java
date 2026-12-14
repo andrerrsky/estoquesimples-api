@@ -100,7 +100,7 @@ public final class CustomerRepository {
         for (Customer basico : basicList()) {
             nomes.put(basico.uuid, basico.name);
         }
-        CustomerReport report = CustomerReport.build(sales(0L, null), nomes);
+        CustomerReport report = CustomerReport.build(sales(0L, Periodo.SEM_FIM, null), nomes);
         for (CustomerReport.Row row : report.ranking) {
             totais.put(row.uuid, row);
         }
@@ -163,10 +163,11 @@ public final class CustomerRepository {
      * excluídas e não estornadas — nem aqui ({@code cancelled_at}) nem por
      * outro aparelho (estorno recebido apontando para ela).
      *
-     * @param desde        millis; 0 = desde sempre
+     * @param desde        millis, inclusive; 0 = desde sempre
+     * @param ate          millis, inclusive; {@link Periodo#SEM_FIM} = sem limite
      * @param customerUuid só deste cliente, ou {@code null} para todas
      */
-    public List<CustomerReport.Sale> sales(long desde, String customerUuid) {
+    public List<CustomerReport.Sale> sales(long desde, long ate, String customerUuid) {
         List<CustomerReport.Sale> lista = new ArrayList<>();
         StringBuilder sql = new StringBuilder("SELECT h.customer_uuid, h.product_uuid, "
                 + "COALESCE(e.name, h.product_name), ABS(h.quantity), h.unit_value, e.value, h.timestamp "
@@ -179,6 +180,10 @@ public final class CustomerRepository {
                 + "AND h.timestamp >= ?");
         List<String> args = new ArrayList<>();
         args.add(String.valueOf(desde));
+        if (ate != Periodo.SEM_FIM) {
+            sql.append(" AND h.timestamp <= ?");
+            args.add(String.valueOf(ate));
+        }
         if (customerUuid != null) {
             sql.append(" AND h.customer_uuid = ?");
             args.add(customerUuid);
@@ -200,31 +205,29 @@ public final class CustomerRepository {
         return lista;
     }
 
-    /** Relatório do período (millis desde; 0 = tudo). */
-    public CustomerReport report(long desde) {
+    /** Relatório do período. */
+    public CustomerReport report(Periodo periodo) {
+        return CustomerReport.build(sales(periodo.desde, periodo.ate, null), nomesAtivos());
+    }
+
+    /**
+     * Clientes que compraram antes do período e nada dentro dele: a lista de
+     * quem vale chamar de volta. Do sumiço mais recente ao mais antigo.
+     */
+    public List<CustomerReport.Row> inactive(Periodo periodo, int max) {
+        if (periodo.desde <= 0) {
+            return new ArrayList<>();
+        }
+        return CustomerReport.inactive(sales(0L, Periodo.SEM_FIM, null), nomesAtivos(),
+                periodo.desde, periodo.ate, max);
+    }
+
+    private Map<String, String> nomesAtivos() {
         Map<String, String> nomes = new LinkedHashMap<>();
         for (Customer c : basicList()) {
             nomes.put(c.uuid, c.name);
         }
-        return CustomerReport.build(sales(desde, null), nomes);
-    }
-
-    /**
-     * Clientes que compraram alguma vez, mas não desde {@code desde}: a lista
-     * de quem vale chamar de volta. Do sumiço mais recente ao mais antigo.
-     */
-    public List<CustomerReport.Row> inactiveSince(long desde, int max) {
-        List<CustomerReport.Row> lista = new ArrayList<>();
-        if (desde <= 0) {
-            return lista;
-        }
-        for (CustomerReport.Row row : report(0L).ranking) {
-            if (row.lastPurchaseAt > 0 && row.lastPurchaseAt < desde) {
-                lista.add(row);
-            }
-        }
-        Collections.sort(lista, (a, b) -> Long.compare(b.lastPurchaseAt, a.lastPurchaseAt));
-        return lista.subList(0, Math.min(max, lista.size()));
+        return nomes;
     }
 
     // ---------------------------------------------------------------------

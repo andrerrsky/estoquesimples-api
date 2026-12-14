@@ -54,5 +54,29 @@ próxima rodada (`SyncEngine.run`).
 ## API
 
 `GET/POST /v1/workspaces/:ws/customers`, `GET/PATCH/DELETE
-/v1/workspaces/:ws/customers/:id`, `GET /v1/workspaces/:ws/reports/customers?period=today|7d|30d|90d|all`,
+/v1/workspaces/:ws/customers/:id`, `GET /v1/workspaces/:ws/reports/customers`,
 e `customerId` em `GET .../movements`. Testes: `apps/api/tests/inventory/clientes.test.ts`.
+
+## Período (v55)
+
+A ficha do cliente, o relatório de clientes e o resumo dos Relatórios aceitam
+o mesmo período (`apps/api/src/modules/inventory/period.ts`):
+
+- `period=today|7d|30d|90d|year|lastYear|all` — os quatro primeiros são
+  janelas móveis (agora − N dias), como antes; `year` é desde 1º de janeiro,
+  `lastYear` o ano anterior inteiro.
+- `from=AAAA-MM-DD&to=AAAA-MM-DD` — dias inteiros no fuso da loja
+  (America/Sao_Paulo), ambos inclusivos. Quando vem data, ela manda sobre
+  `period`; datas trocadas valem como o mesmo intervalo.
+- A resposta traz `range: { period, from, to }` em dias, para a tela desenhar
+  o gráfico (dia até 31 dias, semana até 120, mês acima; no máximo o último
+  ano do período).
+- Na ficha, compras, unidades, valor e produtos são do período; primeira e
+  última compra são de sempre, e `lifetimePurchases` diz se o vazio é do
+  período ou do cliente.
+- "Sumiram" = comprou antes do início do período e nada dentro dele.
+
+Na web o período vive na URL (`periodo=7d|30d|90d|ano|ano-passado|all|today`,
+ou `de`/`ate`), e o "Ver no Histórico" da ficha leva as mesmas datas. No app
+(v55) o mesmo conjunto de atalhos fica numa fila de chips, com "Datas" para
+escolher início e fim.

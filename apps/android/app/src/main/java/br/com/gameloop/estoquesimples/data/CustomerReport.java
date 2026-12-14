@@ -154,6 +154,49 @@ public final class CustomerReport {
         return sales > 0 ? (double) salesWithCustomer / sales : 0d;
     }
 
+    /**
+     * Quem comprou antes de {@code desde} e nada dentro de [desde, ate]: a
+     * lista de quem vale chamar de volta. Do sumiço mais recente ao mais
+     * antigo. Com {@code desde <= 0} (período "Tudo") não há ninguém.
+     *
+     * @param todas     todas as compras, de sempre
+     * @param customers uuid → nome dos clientes ativos
+     */
+    public static List<Row> inactive(List<Sale> todas, Map<String, String> customers,
+                                     long desde, long ate, int max) {
+        List<Row> lista = new ArrayList<>();
+        if (desde <= 0) {
+            return lista;
+        }
+        Map<String, Row> antes = new HashMap<>();
+        java.util.Set<String> noPeriodo = new java.util.HashSet<>();
+        for (Sale sale : todas) {
+            if (sale.customerUuid == null || !customers.containsKey(sale.customerUuid)) {
+                continue;
+            }
+            if (sale.when >= desde && sale.when <= ate) {
+                noPeriodo.add(sale.customerUuid);
+            } else if (sale.when < desde) {
+                Row row = antes.get(sale.customerUuid);
+                if (row == null) {
+                    row = new Row(sale.customerUuid, customers.get(sale.customerUuid));
+                    antes.put(sale.customerUuid, row);
+                }
+                row.purchases++;
+                row.units += sale.units;
+                row.value += sale.value;
+                row.lastPurchaseAt = Math.max(row.lastPurchaseAt, sale.when);
+            }
+        }
+        for (Row row : antes.values()) {
+            if (!noPeriodo.contains(row.uuid)) {
+                lista.add(row);
+            }
+        }
+        Collections.sort(lista, (a, b) -> Long.compare(b.lastPurchaseAt, a.lastPurchaseAt));
+        return new ArrayList<>(lista.subList(0, Math.min(max, lista.size())));
+    }
+
     /** Produtos que um cliente mais leva, por unidades. */
     public static List<ProductRow> topProducts(List<Sale> salesOfCustomer, int max) {
         Map<String, ProductRow> porProduto = new LinkedHashMap<>();

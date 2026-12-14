@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { todayInStore } from '../../src/modules/inventory/period.js';
 import {
   createTestApp,
   registerUser,
@@ -170,5 +171,65 @@ describe('clientes', () => {
 
     await assinar(ws);
     expect((await context.app.inject({ method: 'POST', url: `${base}/customers`, headers: h, payload: { name: 'Cliente 6' } })).statusCode).toBe(201);
+  });
+
+  it('filtra a ficha, o relatório e o resumo por período e por datas', async () => {
+    const user = await registerUser(context, { installId: 'aparelho-clientes-04-000000000000000' });
+    const ws = await empresa(user);
+    const h = user.authHeader;
+    const base = `/v1/workspaces/${ws}`;
+    const year = Number(todayInStore().slice(0, 4));
+    const last = year - 1;
+
+    const productId = (
+      await context.app.inject({ method: 'POST', url: `${base}/products`, headers: h, payload: { name: 'Cimento 50 kg', quantity: 100, unit: 'un', unitValue: 40 } })
+    ).json().id as string;
+    const maria = (await context.app.inject({ method: 'POST', url: `${base}/customers`, headers: h, payload: { name: 'Maria' } })).json().id as string;
+    const joao = (await context.app.inject({ method: 'POST', url: `${base}/customers`, headers: h, payload: { name: 'João' } })).json().id as string;
+
+    const saida = async (quantity: number, customerId: string, occurredAt?: string) => {
+      const response = await context.app.inject({ method: 'POST', url: `${base}/movements`, headers: h, payload: { productId, type: 'saida', quantity, customerId, occurredAt } });
+      expect(response.statusCode).toBe(201);
+    };
+    // Maria: uma compra em junho do ano passado e uma agora. João: só no ano passado.
+    await saida(3, maria, `${last}-06-10T15:00:00-03:00`);
+    await saida(2, maria);
+    await saida(5, joao, `${last}-11-20T10:00:00-03:00`);
+
+    const ficha = async (query: string) => {
+      const response = await context.app.inject({ method: 'GET', url: `${base}/customers/${maria}?${query}`, headers: h });
+      expect(response.statusCode).toBe(200);
+      return response.json();
+    };
+    expect(await ficha('')).toMatchObject({ purchases: 2, value: 200, lifetimePurchases: 2, range: { period: 'all', from: null } });
+    expect(await ficha('period=lastYear')).toMatchObject({ purchases: 1, units: 3, value: 120, lifetimePurchases: 2, range: { period: 'lastYear', from: `${last}-01-01`, to: `${last}-12-31` } });
+    expect(await ficha('period=year')).toMatchObject({ purchases: 1, value: 80 });
+    // Datas mandam sobre o atalho, e os dois dias das pontas contam.
+    expect(await ficha(`period=year&from=${last}-06-10&to=${last}-06-10`)).toMatchObject({ purchases: 1, range: { period: 'custom', from: `${last}-06-10`, to: `${last}-06-10` } });
+    const vazio = await ficha(`from=${last}-07-01&to=${last}-10-31`);
+    expect(vazio).toMatchObject({ purchases: 0, value: 0, topProducts: [] });
+    // Primeira e última compra seguem sendo de sempre.
+    expect(vazio.firstPurchaseAt.slice(0, 4)).toBe(String(last));
+    expect(vazio.lastPurchaseAt.slice(0, 4)).toBe(String(year));
+    // Datas invertidas valem como o mesmo intervalo; formato errado é recusado.
+    expect(await ficha(`from=${last}-12-31&to=${last}-01-01`)).toMatchObject({ purchases: 1 });
+    expect((await context.app.inject({ method: 'GET', url: `${base}/customers/${maria}?from=10/06/${last}`, headers: h })).statusCode).toBe(400);
+
+    const relatorio = async (query: string) => (await context.app.inject({ method: 'GET', url: `${base}/reports/customers?${query}`, headers: h })).json();
+    const doAno = await relatorio('period=year');
+    expect(doAno.top.map((c: { name: string }) => c.name)).toEqual(['Maria']);
+    // João comprou antes do período e nada dentro dele.
+    expect(doAno.inactive.map((c: { name: string }) => c.name)).toEqual(['João']);
+    const passado = await relatorio('period=lastYear');
+    expect(passado.top.map((c: { name: string; value: number }) => [c.name, c.value])).toEqual([['João', 200], ['Maria', 120]]);
+    expect(passado.totals).toMatchObject({ sales: 2, value: 320 });
+    expect(passado.daily.map((d: { day: string }) => d.day)).toEqual([`${last}-06-10`, `${last}-11-20`]);
+    const intervalo = await relatorio(`from=${last}-11-01&to=${last}-11-30`);
+    expect(intervalo.totals).toMatchObject({ sales: 1, buyingCustomers: 1 });
+    expect(intervalo.inactive.map((c: { name: string }) => c.name)).toEqual(['Maria']);
+
+    const resumo = (await context.app.inject({ method: 'GET', url: `${base}/reports/summary?from=${last}-01-01&to=${last}-12-31`, headers: h })).json();
+    expect(resumo.range).toEqual({ period: 'custom', from: `${last}-01-01`, to: `${last}-12-31` });
+    expect(resumo.movements.exits).toMatchObject({ count: 2, quantity: 8 });
   });
 });

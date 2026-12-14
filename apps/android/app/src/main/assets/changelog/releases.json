@@ -3,6 +3,17 @@
   "updatedAt": "2026-12-14",
   "releases": [
     {
+      "version": 55,
+      "date": "2026-12-14",
+      "title": "Período em Clientes",
+      "highlights": [
+        "Na ficha do cliente e no Relatório de clientes, escolha o período: 7, 30 ou 90 dias, este ano, ano passado, tudo ou as datas que quiser.",
+        "Ex.: veja quanto a Maria comprou no ano passado ou nos últimos 3 meses.",
+        "Telas de clientes mais enxutas, com textos curtos e espaçamento revisado."
+      ],
+      "fixes": []
+    },
+    {
       "version": 54,
       "date": "2026-12-14",
       "title": "Clientes",

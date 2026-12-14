@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { rangeQuery, type PeriodKey } from './period.js';
+
 /**
  * Contratos da API de estoque usada pela aplicação web.
  *
@@ -172,9 +174,7 @@ export const listBatchesQuerySchema = z
   })
   .strict();
 
-export const reportQuerySchema = z
-  .object({ period: z.enum(['today', '7d', '30d', '90d', 'all']).default('all') })
-  .strict();
+export const reportQuerySchema = rangeQuery('all');
 
 // ---------------------------------------------------------------------------
 // Clientes
@@ -204,14 +204,15 @@ export const listCustomersQuerySchema = z
   })
   .strict();
 
-export const customerReportQuerySchema = z
-  .object({ period: z.enum(['today', '7d', '30d', '90d', 'all']).default('30d') })
-  .strict();
+export const customerReportQuerySchema = rangeQuery('30d');
+
+/** Ficha do cliente: os números do período (padrão: desde sempre). */
+export const customerDetailQuerySchema = rangeQuery('all');
 
 export type CreateCustomerBody = z.infer<typeof createCustomerBodySchema>;
 export type UpdateCustomerBody = z.infer<typeof updateCustomerBodySchema>;
 export type ListCustomersQuery = z.infer<typeof listCustomersQuerySchema>;
-export type ReportPeriod = z.infer<typeof customerReportQuerySchema>['period'];
+export type ReportPeriod = PeriodKey;
 
 export type CreateProductBody = z.infer<typeof createProductBodySchema>;
 export type UpdateProductBody = z.infer<typeof updateProductBodySchema>;

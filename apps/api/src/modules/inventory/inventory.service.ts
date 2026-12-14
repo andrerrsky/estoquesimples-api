@@ -19,6 +19,7 @@ import type {
   ListProductsQuery,
   UpdateProductBody,
 } from './inventory.schemas.js';
+import { chartRange, inRange, rangeView, resolveRange, type RangeQuery } from './period.js';
 import { fractionMessage, hasFraction, isValidUnit, isWholeUnit } from './units.js';
 
 /**
@@ -437,13 +438,8 @@ export class InventoryService {
   }
 
   /** Números da tela inicial e dos relatórios. */
-  async reportSummary(tx: Transaction, workspaceId: string, period: 'today' | '7d' | '30d' | '90d' | 'all') {
-    const cutoff: SQL =
-      period === 'today'
-        ? sql`(date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo')`
-        : period === 'all'
-          ? sql`'-infinity'::timestamptz`
-          : sql`now() - ${`${period === '7d' ? 7 : period === '30d' ? 30 : 90} days`}::interval`;
+  async reportSummary(tx: Transaction, workspaceId: string, query: RangeQuery = { period: 'all' }) {
+    const range = resolveRange(query);
     const active = sql`p.workspace_id = ${workspaceId} AND p.deleted_at IS NULL`;
 
     const [totals, byUnit, topValue, lowStock, byCategory, movementTotals, daily] = await Promise.all([
@@ -498,7 +494,7 @@ export class InventoryService {
           coalesce(sum(m.quantity * coalesce(p.unit_value, 0)) FILTER (WHERE m.type NOT IN ('entrada','compra','saida','venda')), 0) AS others_value
         FROM stock_movements m
         LEFT JOIN products p ON p.workspace_id = m.workspace_id AND p.id = m.product_id
-        WHERE m.workspace_id = ${workspaceId} AND m.occurred_at >= ${cutoff}
+        WHERE m.workspace_id = ${workspaceId} AND ${inRange(sql`m.occurred_at`, range)}
       `),
       tx.execute<Row>(sql`
         SELECT to_char(date_trunc('day', m.occurred_at AT TIME ZONE 'America/Sao_Paulo'), 'YYYY-MM-DD') AS day,
@@ -509,7 +505,7 @@ export class InventoryService {
           -- Mesmo recorte dos totais acima: só entradas e saídas lançadas
           -- como tal, para o gráfico fechar com os números do período.
           AND m.type IN ('entrada','compra','saida','venda')
-          AND m.occurred_at >= greatest(${cutoff}, now() - interval '90 days')
+          AND ${chartRange(sql`m.occurred_at`, range)}
         GROUP BY 1 ORDER BY 1
       `),
     ]);
@@ -517,7 +513,8 @@ export class InventoryService {
     const t = totals.rows[0] ?? {};
     const mv = movementTotals.rows[0] ?? {};
     return {
-      period,
+      period: range.period,
+      range: rangeView(range),
       products: num(t['products']),
       stockValue: num(t['stock_value']),
       /** Valor do estoque pelo preço de custo (só produtos com custo). */

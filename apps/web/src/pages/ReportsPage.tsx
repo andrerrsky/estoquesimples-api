@@ -1,25 +1,21 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 
 import { api, download } from '../api/client';
-import type { CustomerReport, ReportPeriod, ReportSummary } from '../api/types';
+import type { CustomerReport, ReportRange, ReportSummary } from '../api/types';
 import { Icon } from '../components/Icon';
-import { Card, Chips, Empty, PageHeader, QueryState, Tile, useToast } from '../components/ui';
+import { PeriodPicker } from '../components/PeriodPicker';
+import { Card, Empty, PageHeader, QueryState, Tile, useToast } from '../components/ui';
 import { track } from '../lib/analytics';
 import { fmtDate, fmtDateTime, fmtDayMonth, fmtInteger, fmtMoney, fmtQuantity, fmtStock, plural } from '../lib/format';
 import { inventoryKeys } from '../lib/inventory';
+import { periodKey, periodParams, periodText, usePeriodParam, type Period } from '../lib/period';
 import { useCurrentWorkspace } from '../workspace/WorkspaceProvider';
 
 import '../styles/pages-stock.css';
 
-const PERIODS: Array<{ key: ReportPeriod; label: string; text: string }> = [
-  { key: 'today', label: 'Hoje', text: 'hoje' },
-  { key: '7d', label: '7 dias', text: 'nos últimos 7 dias' },
-  { key: '30d', label: '30 dias', text: 'nos últimos 30 dias' },
-  { key: '90d', label: '90 dias', text: 'nos últimos 90 dias' },
-  { key: 'all', label: 'Tudo', text: 'desde o início' },
-];
+const capitalize = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 
 /** Quantos itens de reposição aparecem na tela; a impressão leva todos. */
 const LOW_STOCK_ON_SCREEN = 12;
@@ -49,42 +45,71 @@ function addDays(day: string, amount: number): string {
  * são agrupados por semana para as colunas continuarem legíveis no celular.
  * É só apresentação: os números são os da API, somados.
  */
-function buildBuckets(daily: ReportSummary['daily'], period: ReportPeriod): { buckets: Bucket[]; weekly: boolean } {
+type Grouping = 'dia' | 'semana' | 'mês';
+
+const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const fmtMonth = (day: string) => `${MONTHS[Number(day.slice(5, 7)) - 1]}/${day.slice(2, 4)}`;
+
+/**
+ * Dias do período, de `range.from` (ou da primeira movimentação, em "Tudo")
+ * até `range.to`, no máximo o último ano: o mesmo recorte que a API devolve.
+ */
+export function periodDays(daily: Array<{ day: string }>, range: ReportRange): string[] {
   const today = new Date().toLocaleDateString('en-CA');
-  const first = daily[0]?.day;
-  const last = daily[daily.length - 1]?.day;
-  const span = period === '7d' ? 7 : period === '30d' ? 30 : period === '90d' ? 90 : 1;
-  // "Tudo" começa na primeira movimentação que a API devolveu.
-  let start = period === 'all' ? (first ?? today) : addDays(today, -(span - 1));
-  if (first && first < start) start = first;
-  const end = last && last > today ? last : today;
+  const end = range.to < today ? range.to : today;
+  const floor = addDays(end, -365);
+  let start = range.from ?? daily[0]?.day ?? end;
+  if (start < floor) start = floor;
+  const days: string[] = [];
+  for (let day = start; day <= end && days.length < 400; day = addDays(day, 1)) days.push(day);
+  return days;
+}
 
+/** Dia a dia até um mês; por semana até uns quatro meses; depois, por mês. */
+export function grouping(count: number): Grouping {
+  return count <= 31 ? 'dia' : count <= 120 ? 'semana' : 'mês';
+}
+
+/**
+ * Agrupa dias (já com zero nos vazios) em colunas. Semanas são contadas de
+ * trás para frente, para a mais recente ficar completa; meses seguem o
+ * calendário. É só apresentação: os números são os da API, somados.
+ */
+export function groupDays<T extends { day: string }, S>(days: T[], by: Grouping, sum: (items: T[]) => S): Array<S & { key: string; label: string; title: string }> {
+  if (by === 'dia') return days.map((item) => ({ key: item.day, label: fmtDayMonth(item.day), title: fmtDayMonth(item.day), ...sum([item]) }));
+  const groups: T[][] = [];
+  if (by === 'semana') {
+    for (let endIndex = days.length; endIndex > 0; endIndex -= 7) groups.unshift(days.slice(Math.max(0, endIndex - 7), endIndex));
+  } else {
+    for (const item of days) {
+      const lastGroup = groups[groups.length - 1];
+      if (lastGroup && lastGroup[0]!.day.slice(0, 7) === item.day.slice(0, 7)) lastGroup.push(item);
+      else groups.push([item]);
+    }
+  }
+  return groups.map((group) => {
+    const from = group[0]!.day;
+    const to = group[group.length - 1]!.day;
+    return {
+      key: from,
+      label: by === 'mês' ? fmtMonth(from) : fmtDayMonth(from),
+      title: by === 'mês' ? fmtMonth(from) : from === to ? fmtDayMonth(from) : `semana de ${fmtDayMonth(from)} a ${fmtDayMonth(to)}`,
+      ...sum(group),
+    };
+  });
+}
+
+function buildBuckets(daily: ReportSummary['daily'], range: ReportRange): { buckets: Bucket[]; by: Grouping } {
   const byDay = new Map(daily.map((item) => [item.day, item]));
-  const days: Array<{ day: string; entries: number; exits: number }> = [];
-  for (let day = start; day <= end && days.length < 120; day = addDays(day, 1)) {
-    days.push({ day, entries: byDay.get(day)?.entries ?? 0, exits: byDay.get(day)?.exits ?? 0 });
-  }
-
-  if (days.length <= 31) {
-    return { weekly: false, buckets: days.map((item) => ({ key: item.day, label: fmtDayMonth(item.day), title: fmtDayMonth(item.day), entries: item.entries, exits: item.exits })) };
-  }
-
-  // Semanas contadas de trás para frente, para a mais recente ficar completa.
-  const buckets: Bucket[] = [];
-  for (let endIndex = days.length; endIndex > 0; endIndex -= 7) {
-    const week = days.slice(Math.max(0, endIndex - 7), endIndex);
-    const from = week[0];
-    const to = week[week.length - 1];
-    if (!from || !to) continue;
-    buckets.unshift({
-      key: from.day,
-      label: fmtDayMonth(from.day),
-      title: from.day === to.day ? fmtDayMonth(from.day) : `semana de ${fmtDayMonth(from.day)} a ${fmtDayMonth(to.day)}`,
-      entries: week.reduce((sum, item) => sum + item.entries, 0),
-      exits: week.reduce((sum, item) => sum + item.exits, 0),
-    });
-  }
-  return { weekly: true, buckets };
+  const days = periodDays(daily, range).map((day) => ({ day, entries: byDay.get(day)?.entries ?? 0, exits: byDay.get(day)?.exits ?? 0 }));
+  const by = grouping(days.length);
+  return {
+    by,
+    buckets: groupDays(days, by, (items) => ({
+      entries: items.reduce((total, item) => total + item.entries, 0),
+      exits: items.reduce((total, item) => total + item.exits, 0),
+    })),
+  };
 }
 
 /** Teto "redondo" do eixo (1, 2, 5 × potência de 10), para marcas limpas. */
@@ -103,7 +128,7 @@ function niceMax(value: number): number {
  * aparece acima do gráfico ao passar o mouse ou tocar — funciona no celular,
  * onde não existe "hover". Leitores de tela recebem a tabela equivalente.
  */
-function DailyChart({ buckets, weekly }: { buckets: Bucket[]; weekly: boolean }) {
+function DailyChart({ buckets, by }: { buckets: Bucket[]; by: Grouping }) {
   const [active, setActive] = useState<number | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
   const max = niceMax(Math.max(0, ...buckets.map((bucket) => Math.max(bucket.entries, bucket.exits))));
@@ -141,7 +166,7 @@ function DailyChart({ buckets, weekly }: { buckets: Bucket[]; weekly: boolean })
         </div>
       </div>
 
-      <div className="daychart" role="img" aria-label={`Quantidade que entrou e saiu por ${weekly ? 'semana' : 'dia'}. Os números estão na tabela a seguir.`}>
+      <div className="daychart" role="img" aria-label={`Quantidade que entrou e saiu por ${by}. Os números estão na tabela a seguir.`}>
         <div className="daychart__y" aria-hidden="true">
           {[0, 0.5, 1].map((ratio) => (
             <span key={ratio} style={{ bottom: `${ratio * 100}%` }}>
@@ -171,10 +196,10 @@ function DailyChart({ buckets, weekly }: { buckets: Bucket[]; weekly: boolean })
       </div>
 
       <table className="sr-only">
-        <caption>Quantidade que entrou e saiu por {weekly ? 'semana' : 'dia'}</caption>
+        <caption>Quantidade que entrou e saiu por {by}</caption>
         <thead>
           <tr>
-            <th scope="col">{weekly ? 'Semana' : 'Dia'}</th>
+            <th scope="col">{by === 'dia' ? 'Dia' : by === 'semana' ? 'Semana' : 'Mês'}</th>
             <th scope="col">Entrou</th>
             <th scope="col">Saiu</th>
           </tr>
@@ -201,32 +226,20 @@ function DailyChart({ buckets, weekly }: { buckets: Bucket[]; weekly: boolean })
  */
 export function ReportsPage() {
   const { workspaceId, workspace, base, can, currency } = useCurrentWorkspace();
-  const [params, setParams] = useSearchParams();
   const toast = useToast();
   const [exporting, setExporting] = useState(false);
 
-  const period = PERIODS.find((item) => item.key === params.get('periodo')) ?? PERIODS[2]!;
+  const [period, setPeriod] = usePeriodParam('30d');
+  const text = periodText(period);
 
   const summary = useQuery({
-    queryKey: [...inventoryKeys.reports(workspaceId), 'summary', period.key],
-    queryFn: () => api.get<ReportSummary>(`${base}/reports/summary`, { period: period.key }),
+    queryKey: [...inventoryKeys.reports(workspaceId), 'summary', periodKey(period)],
+    queryFn: () => api.get<ReportSummary>(`${base}/reports/summary`, periodParams(period)),
     placeholderData: keepPreviousData,
   });
 
   const data = summary.data;
-  const { buckets, weekly } = useMemo(() => (data ? buildBuckets(data.daily, data.period) : { buckets: [], weekly: false }), [data]);
-
-  const setPeriod = (key: ReportPeriod) => {
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        if (key === '30d') next.delete('periodo');
-        else next.set('periodo', key);
-        return next;
-      },
-      { replace: true },
-    );
-  };
+  const { buckets, by } = useMemo(() => (data ? buildBuckets(data.daily, data.range) : { buckets: [], by: 'dia' as Grouping }), [data]);
 
   const print = () => {
     track('report.generated', { format: 'pdf' });
@@ -248,16 +261,16 @@ export function ReportsPage() {
   const header = (
     <PageHeader
       title="Relatórios"
-      subtitle={`${workspace.name} · movimento ${period.text}`}
+      subtitle={`${workspace.name} · ${text}`}
       actions={
         <>
           {can('produtos.ver') && (
             <button type="button" className="btn btn--secondary" onClick={() => void exportCsv()} disabled={exporting}>
-              <Icon name="download" size={17} /> {exporting ? 'Preparando…' : 'Exportar produtos (CSV)'}
+              <Icon name="download" size={17} /> {exporting ? 'Preparando…' : 'Exportar CSV'}
             </button>
           )}
           <button type="button" className="btn btn--primary" onClick={print} disabled={!data}>
-            <Icon name="print" size={17} /> Imprimir / salvar PDF
+            <Icon name="print" size={17} /> Imprimir ou PDF
           </button>
         </>
       }
@@ -289,9 +302,7 @@ export function ReportsPage() {
       {header}
       <p className="caption print-only">Gerado em {fmtDateTime(new Date())}</p>
 
-      <div className="no-print">
-        <Chips<ReportPeriod> label="Período das movimentações" value={period.key} onChange={setPeriod} items={PERIODS.map(({ key, label }) => ({ key, label }))} />
-      </div>
+      <PeriodPicker value={period} onChange={setPeriod} withToday label="Período dos relatórios" />
 
       <div className="grid grid--tiles">
         <Tile
@@ -299,12 +310,12 @@ export function ReportsPage() {
           value={fmtInteger(data.products)}
           foot={data.itemsByUnit.length > 0 ? data.itemsByUnit.slice(0, 3).map((item) => fmtStock(item.quantity, item.unit)).join(' · ') : undefined}
         />
-        <Tile label="Valor em estoque" value={fmtMoney(data.stockValue, currency)} foot="Quantidade × valor unitário" />
-        <Tile label="Para repor" value={fmtInteger(data.toRestock)} foot="No mínimo, abaixo dele ou zerados" alert={data.toRestock > 0} to="/app/estoque?filtro=baixo" />
+        <Tile label="Valor em estoque" value={fmtMoney(data.stockValue, currency)} foot="Pelo preço de venda" />
+        <Tile label="Para repor" value={fmtInteger(data.toRestock)} foot="No mínimo ou abaixo" alert={data.toRestock > 0} to="/app/estoque?filtro=baixo" />
         <Tile label="Sem estoque" value={fmtInteger(data.outOfStock)} foot="Quantidade zerada" alert={data.outOfStock > 0} />
       </div>
 
-      <Card title="Custo e lucro" subtitle="Pelo preço de custo e pelo valor unitário atuais de cada produto. É estimativa, não faturamento.">
+      <Card title="Custo e lucro" subtitle="Pelo custo e preço atuais. É estimativa, não faturamento.">
         <div className="stack">
           <div className="stat-trio">
             <div className="stat">
@@ -321,7 +332,7 @@ export function ReportsPage() {
               <div className="stat__label">Lucro estimado das saídas no período</div>
               <div className="stat__value num">{fmtMoney(movements.exits.estimatedProfit, currency)}</div>
               <div className="stat__foot">
-                Saídas {period.text} × (valor − custo)
+                Saídas {text} × (valor − custo)
                 {movements.exits.valueWithoutCost > 0 && ` · ${fmtMoney(movements.exits.valueWithoutCost, currency)} em saídas de produtos sem custo ficam de fora`}
               </div>
             </div>
@@ -336,7 +347,7 @@ export function ReportsPage() {
         </div>
       </Card>
 
-      <Card title="Entradas e saídas" subtitle={`Lançamentos ${period.text}. Valores estimados pelo valor unitário atual de cada produto.`}>
+      <Card title="Entradas e saídas" subtitle={`${capitalize(text)}. Valores pelo preço atual de cada produto.`}>
         <div className="stack">
           <div className="stat-trio">
             <div className="stat">
@@ -360,16 +371,16 @@ export function ReportsPage() {
             </div>
           </div>
 
-          {data.period !== 'today' && (
+          {buckets.length > 1 && (
             <div className="stack stack--tight">
               <div>
-                <div className="strong">Quantidade que entrou e saiu por {weekly ? 'semana' : 'dia'}</div>
+                <div className="strong">Entrou e saiu por {by}</div>
                 <div className="caption">
-                  {data.period === 'all' ? 'Últimos 90 dias. ' : ''}
-                  Só entradas e saídas lançadas como tal; cadastros, ajustes e estornos ficam de fora.
+                  {data.range.from === null ? 'Último ano. ' : ''}
+                  Sem cadastros, ajustes e estornos.
                 </div>
               </div>
-              {hasDaily ? <DailyChart buckets={buckets} weekly={weekly} /> : <p className="muted">Nenhuma movimentação neste período.</p>}
+              {hasDaily ? <DailyChart buckets={buckets} by={by} /> : <p className="muted">Nenhuma movimentação {text}.</p>}
             </div>
           )}
         </div>
@@ -470,34 +481,20 @@ export function ReportsPage() {
   );
 }
 
-/** Dias sem venda entram com zero, para a linha do tempo não pular (até 90 colunas). */
-function fillCustomerDays(daily: CustomerReport['daily'], period: ReportPeriod): CustomerReport['daily'] {
-  const today = new Date().toLocaleDateString('en-CA');
-  const span = period === '7d' ? 7 : period === '30d' ? 30 : 90;
-  const first = daily[0]?.day;
-  let start = period === 'all' ? (first ?? today) : addDays(today, -(span - 1));
-  if (period === 'all' && start < addDays(today, -89)) start = addDays(today, -89);
-  const byDay = new Map(daily.map((item) => [item.day, item]));
-  const out: CustomerReport['daily'] = [];
-  for (let day = start; day <= today && out.length < 90; day = addDays(day, 1)) {
-    out.push(byDay.get(day) ?? { day, sales: 0, value: 0, salesWithCustomer: 0 });
-  }
-  return out;
-}
-
 /**
  * Clientes no relatório: quem compra, quanto e quem sumiu. Usa o mesmo
  * período da página. Sem nenhum cliente cadastrado, vira um convite curto —
  * o resto do relatório continua igual para quem não usa clientes.
  */
-function CustomersReportSection({ period }: { period: (typeof PERIODS)[number] }) {
+function CustomersReportSection({ period }: { period: Period }) {
   const { workspaceId, base, currency } = useCurrentWorkspace();
   const report = useQuery({
-    queryKey: [...inventoryKeys.reports(workspaceId), 'customers', period.key],
-    queryFn: () => api.get<CustomerReport>(`${base}/reports/customers`, { period: period.key }),
+    queryKey: [...inventoryKeys.reports(workspaceId), 'customers', periodKey(period)],
+    queryFn: () => api.get<CustomerReport>(`${base}/reports/customers`, periodParams(period)),
     placeholderData: keepPreviousData,
   });
   const data = report.data;
+  const text = periodText(period);
 
   const seen = useRef<string | null>(null);
   useEffect(() => {
@@ -518,7 +515,7 @@ function CustomersReportSection({ period }: { period: (typeof PERIODS)[number] }
     return (
       <Card title="Clientes">
         <Empty icon="users" title="Veja quem compra mais" actions={<Link to="/app/clientes" className="btn btn--secondary">Cadastrar clientes</Link>}>
-          Cadastre seus clientes e escolha o cliente na saída. Aqui aparecem quem compra mais, quem compra menos, o ticket médio e quem não volta há tempo.
+          Escolha o cliente na saída e veja aqui quem compra mais, quem compra menos e quem sumiu.
         </Empty>
       </Card>
     );
@@ -527,9 +524,16 @@ function CustomersReportSection({ period }: { period: (typeof PERIODS)[number] }
   const { totals } = data;
   const share = totals.sales > 0 ? Math.round((totals.salesWithCustomer / totals.sales) * 100) : 0;
   const topMax = Math.max(1, ...data.top.map((item) => item.value || item.units));
-  const days = fillCustomerDays(data.daily, data.period);
+  const byDay = new Map(data.daily.map((item) => [item.day, item]));
+  const daysInRange = periodDays(data.daily, data.range).map((day) => byDay.get(day) ?? { day, sales: 0, value: 0, salesWithCustomer: 0 });
+  const by = grouping(daysInRange.length);
+  const days = groupDays(daysInRange, by, (items) => ({
+    sales: items.reduce((total, item) => total + item.sales, 0),
+    value: items.reduce((total, item) => total + item.value, 0),
+    salesWithCustomer: items.reduce((total, item) => total + item.salesWithCustomer, 0),
+  }));
   const dailyMax = Math.max(1, ...days.map((day) => day.value));
-  const showDaily = data.period !== 'today' && days.some((day) => day.value > 0);
+  const showDaily = days.length > 1 && days.some((day) => day.value > 0);
   // A API só separa "quem menos compra" com mais de 10 compradores (senão
   // seriam os mesmos do topo). Loja pequena também quer saber: com 3 ou mais,
   // mostramos os 3 últimos do ranking.
@@ -539,42 +543,41 @@ function CustomersReportSection({ period }: { period: (typeof PERIODS)[number] }
     <div className="stack" style={{ opacity: report.isPlaceholderData ? 0.6 : 1 }}>
       <Card
         title="Clientes"
-        subtitle={`Vendas ${period.text}. Valor pelo preço de venda de cada produto na hora da saída.`}
+        subtitle={`Vendas ${text}, pelo preço da hora da venda.`}
         actions={<Link to="/app/clientes" className="btn btn--ghost btn--sm no-print">Ver clientes</Link>}
       >
         <div className="grid grid--tiles">
-          <Tile label="Vendas (saídas)" value={fmtInteger(totals.sales)} foot={`${fmtQuantity(totals.units)} unidades`} />
+          <Tile label="Vendas" value={fmtInteger(totals.sales)} foot={`${share}% com cliente`} />
           <Tile label="Valor vendido" value={fmtMoney(totals.value, currency)} foot={`${fmtMoney(totals.valueWithCustomer, currency)} com cliente`} />
-          <Tile label="Saídas com cliente" value={`${share}%`} foot={`${fmtInteger(totals.salesWithCustomer)} de ${fmtInteger(totals.sales)}`} />
-          <Tile label="Clientes que compraram" value={fmtInteger(totals.buyingCustomers)} foot={`de ${plural(data.customers, 'cliente cadastrado', 'clientes cadastrados')}`} />
+          <Tile label="Compraram" value={fmtInteger(totals.buyingCustomers)} foot={`de ${plural(data.customers, 'cliente', 'clientes')}`} />
           <Tile label="Ticket médio" value={totals.salesWithCustomer > 0 ? fmtMoney(totals.averageTicket, currency) : '—'} foot="Por venda com cliente" />
         </div>
 
         {showDaily && (
           <div className="stack stack--tight" style={{ marginTop: 18 }}>
-            <div className="strong">Valor vendido por dia{data.period === 'all' ? ' (últimos 90 dias)' : ''}</div>
-            <div className="customer-days" role="img" aria-label="Valor vendido por dia no período">
+            <div className="strong">Valor vendido por {by}{data.range.from === null ? ' (último ano)' : ''}</div>
+            <div className="customer-days" role="img" aria-label={`Valor vendido por ${by} no período`}>
               {days.map((day) => (
                 <div
-                  key={day.day}
+                  key={day.key}
                   className="customer-days__bar"
                   style={{ height: `${Math.max(day.value > 0 ? 4 : 0, Math.round((day.value / dailyMax) * 100))}%` }}
-                  title={`${fmtDayMonth(day.day)}: ${fmtMoney(day.value, currency)} · ${plural(day.sales, 'venda', 'vendas')}, ${fmtInteger(day.salesWithCustomer)} com cliente`}
+                  title={`${day.title}: ${fmtMoney(day.value, currency)} · ${plural(day.sales, 'venda', 'vendas')}, ${fmtInteger(day.salesWithCustomer)} com cliente`}
                 />
               ))}
             </div>
             <div className="row row--between caption">
-              <span>{days[0] ? fmtDayMonth(days[0].day) : ''}</span>
-              <span>{days.length > 0 ? fmtDayMonth(days[days.length - 1]!.day) : ''}</span>
+              <span>{days[0]?.label ?? ''}</span>
+              <span>{days[days.length - 1]?.label ?? ''}</span>
             </div>
           </div>
         )}
       </Card>
 
       <div className="grid grid--2">
-        <Card title="Quem mais compra" subtitle={`Os 10 que mais gastaram ${period.text}`}>
+        <Card title="Quem mais compra" subtitle={`Os 10 que mais gastaram ${text}`}>
           {data.top.length === 0 ? (
-            <p className="muted">Nenhuma venda com cliente {period.text}. Escolha o cliente na saída para ver o ranking.</p>
+            <p className="muted">Nenhuma venda com cliente {text}.</p>
           ) : (
             <div className="hbars">
               {data.top.map((item) => (
@@ -591,9 +594,9 @@ function CustomersReportSection({ period }: { period: (typeof PERIODS)[number] }
         </Card>
 
         <div className="stack">
-          <Card title="Quem menos compra" subtitle={`Compraram ${period.text}, mas pouco`}>
+          <Card title="Quem menos compra" subtitle={`Compraram pouco ${text}`}>
             {bottom.length === 0 ? (
-              <p className="muted">Com pelo menos 3 clientes comprando, aparecem aqui os que menos gastaram.</p>
+              <p className="muted">Aparece com 3 ou mais clientes comprando.</p>
             ) : (
               <ul className="list">
                 {bottom.map((item) => (
@@ -611,9 +614,9 @@ function CustomersReportSection({ period }: { period: (typeof PERIODS)[number] }
             )}
           </Card>
 
-          <Card title="Sumiram" subtitle="Já compraram, mas não neste período. Vale um contato.">
+          <Card title="Sumiram" subtitle="Compraram antes, mas não neste período">
             {data.inactive.length === 0 ? (
-              <p className="muted">Ninguém sumiu: quem já comprou voltou {period.text}.</p>
+              <p className="muted">Ninguém sumiu.</p>
             ) : (
               <ul className="list">
                 {data.inactive.map((item) => (

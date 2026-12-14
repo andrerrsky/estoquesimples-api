@@ -182,6 +182,20 @@ inicial ou pelo `LocalMerge`.
   ficam `pending=1` e entram na fila no começo de `SyncEngine.run`. Teto do
   gratuito em `EntitlementManager.customerLimit()` (5 sem retrato). Detalhes
   em [docs/clientes.md](../../docs/clientes.md).
+- **Período (v55)**: ficha e relatório têm a faixa `PeriodChips` (7/30/90
+  dias, este ano, ano passado, tudo e "Datas…", que abre o
+  `MaterialDatePicker` de intervalo). As contas do intervalo ficam em
+  `data/Periodo` (pura, testada em `PeriodoTest`): [desde, ate] inclusivo, no
+  fuso do aparelho. A ficha abre em "Tudo" e recorta as compras na memória;
+  "cliente desde" e "última compra" são sempre da vida toda. O relatório abre
+  em "30 dias"; "Sem comprar neste período" = comprou antes do início e nada
+  dentro (`CustomerReport.inactive`). O tema do app é `…Bridge` e não traz o
+  tema do calendário em tela cheia: o seletor recebe
+  `ThemeOverlay_MaterialComponents_MaterialCalendar_Fullscreen` explícito —
+  sem isso, abre e derruba o app.
+- Espaçamento das telas de clientes num lugar só (`CustomerUi`): 16 dp dentro
+  dos cartões, 12 entre blocos, 8 entre itens e entre título de seção e
+  conteúdo, 24 antes de cada seção, 16 acima de botões.
 
 ## Telas de novembro de 2026
 
