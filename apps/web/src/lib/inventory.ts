@@ -14,6 +14,9 @@ export const inventoryKeys = {
   batches: (workspaceId: string) => ['inventory', workspaceId, 'batches'] as const,
   reports: (workspaceId: string) => ['inventory', workspaceId, 'reports'] as const,
   conflicts: (workspaceId: string) => ['inventory', workspaceId, 'conflicts'] as const,
+  // Dentro de 'inventory': uma venda muda os totais do cliente, então a
+  // invalidação geral depois de gravar já atualiza a lista e a ficha.
+  customers: (workspaceId: string) => ['inventory', workspaceId, 'customers'] as const,
 };
 
 export function useInvalidateInventory(workspaceId: string) {

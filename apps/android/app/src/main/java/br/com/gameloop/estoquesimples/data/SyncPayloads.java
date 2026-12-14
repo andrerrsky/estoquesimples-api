@@ -181,7 +181,8 @@ public final class SyncPayloads {
         try {
             cursor = db.rawQuery(
                     "SELECT uuid, product_uuid, change_type, quantity, timestamp, note, "
-                            + "reverses_uuid, batch_code, manufactured_on, expires_on "
+                            + "reverses_uuid, batch_code, manufactured_on, expires_on, "
+                            + "customer_uuid, customer_name, unit_value "
                             + "FROM " + LocalDb.TABLE_MOVEMENTS + " WHERE uuid=?",
                     new String[]{uuid});
             if (!cursor.moveToFirst()) {
@@ -220,6 +221,15 @@ public final class SyncPayloads {
             }
             if (!cursor.isNull(9)) {
                 json.put("expiresOn", cursor.getString(9));
+            }
+            // Cliente da saída e preço do momento (versão 54). Só quando há:
+            // como o lote, não acrescenta nada mandar nulo.
+            if (!cursor.isNull(10)) {
+                json.put("customerId", cursor.getString(10));
+                json.put("customerName", cursor.isNull(11) ? JSONObject.NULL : cursor.getString(11));
+            }
+            if (!cursor.isNull(12)) {
+                json.put("unitValue", cursor.getDouble(12));
             }
             return json;
 

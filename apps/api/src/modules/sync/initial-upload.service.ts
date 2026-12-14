@@ -463,6 +463,9 @@ export class InitialUploadService {
           batchCode: entry.batchCode?.trim() || null,
           manufacturedOn: entry.manufacturedOn ?? null,
           expiresOn: entry.expiresOn ?? null,
+          customerId: entry.customerId ?? null,
+          customerName: entry.customerId ? (entry.customerName?.trim() || null) : null,
+          unitValue: entry.unitValue != null ? String(entry.unitValue) : null,
         })
         .onConflictDoNothing({ target: stockMovements.id })
         .returning({ id: stockMovements.id });

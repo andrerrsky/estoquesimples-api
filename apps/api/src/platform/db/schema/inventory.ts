@@ -108,6 +108,16 @@ export const stockMovements = pgTable(
     manufacturedOn: date('manufactured_on'),
     expiresOn: date('expires_on'),
 
+    /**
+     * Cliente da saída (e do estorno dela): id e uma cópia do nome, sem chave
+     * estrangeira — a venda pode chegar antes do cadastro, e o histórico
+     * precisa continuar com o nome depois que o cliente for excluído.
+     */
+    customerId: uuid('customer_id'),
+    customerName: text('customer_name'),
+    /** Valor unitário do produto no lançamento (retrato para os relatórios). */
+    unitValue: numeric('unit_value', quantity),
+
     reversesMovementId: uuid('reverses_movement_id'),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     deviceId: uuid('device_id').references(() => devices.id, { onDelete: 'set null' }),
@@ -330,3 +340,33 @@ export const workspaceImages = pgTable(
 );
 
 export type WorkspaceImage = typeof workspaceImages.$inferSelect;
+
+/**
+ * Clientes da empresa (opcional). Entidade sincronizada como o produto, mas
+ * sem `rev`: dado de contato não justifica mesclagem campo a campo — a última
+ * gravação que chega ao servidor vale.
+ */
+export const customers = pgTable(
+  'customers',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    phone: text('phone'),
+    email: text('email'),
+    document: text('document'),
+    note: text('note'),
+    changeSeq: bigint('change_seq', { mode: 'number' }).notNull(),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', tz).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', tz).notNull().defaultNow(),
+    deletedAt: timestamp('deleted_at', tz),
+    deletedBy: uuid('deleted_by').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (table) => ({
+    syncIdx: index('customers_sync_idx').on(table.workspaceId, table.changeSeq),
+    workspaceIdUnique: unique('customers_workspace_id_unique').on(table.workspaceId, table.id),
+  }),
+);

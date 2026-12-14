@@ -451,6 +451,10 @@ public class CustomListView extends ArrayAdapter<String> {
                 android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
                         | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
 
+        // Cliente da saída: só aparece para quem já cadastrou algum. Quem
+        // não usa clientes continua com o mesmo diálogo de sempre.
+        final ClienteNaSaida cliente = isEntrada ? null : ClienteNaSaida.montar(context, container);
+
         String noteHint = "Observação (opcional)";
         int noteInputType = android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -585,6 +589,11 @@ public class CustomListView extends ArrayAdapter<String> {
             MovementRepository movements = new MovementRepository(MainActivity.stock);
             String note = inputNote == null ? "" : inputNote.getText().toString().trim();
 
+            String[] escolhido = cliente == null ? null : cliente.escolhido();
+            if (escolhido == ClienteNaSaida.INVALIDO) {
+                return;
+            }
+
             MovementRepository.Result result;
             synchronized (MainActivity.DB_LOCK) {
                 result = movements.apply(
@@ -599,7 +608,9 @@ public class CustomListView extends ArrayAdapter<String> {
                                                 ? loteLayout.getEditText().getText().toString()
                                                 : null,
                                         fabricacao[0], validade[0])
-                                : null);
+                                : null,
+                        escolhido == null ? null : escolhido[0],
+                        escolhido == null ? null : escolhido[1]);
             }
 
             if (!result.success) {
@@ -610,7 +621,8 @@ public class CustomListView extends ArrayAdapter<String> {
             }
 
             Analytics.track(getContext(), "movement.created",
-                    Analytics.props("type", isEntrada ? MovementRepository.ENTRADA : MovementRepository.SAIDA));
+                    Analytics.props("type", isEntrada ? MovementRepository.ENTRADA : MovementRepository.SAIDA,
+                            "customer", escolhido != null ? "yes" : (cliente != null ? "no" : null)));
             dialog.dismiss();
 
             // Atualizar lista

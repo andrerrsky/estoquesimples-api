@@ -64,6 +64,14 @@ export const AnalyticsEventName = {
   SEARCH_PERFORMED: 'search.performed',
   LOW_STOCK_FILTER_USED: 'low_stock.filter_used',
 
+  // Clientes (opcional; app e web)
+  CUSTOMER_CREATED: 'customer.created',
+  CUSTOMER_UPDATED: 'customer.updated',
+  CUSTOMER_DELETED: 'customer.deleted',
+  CUSTOMER_SELECTED_ON_SALE: 'customer.selected_on_sale',
+  CUSTOMERS_VIEWED: 'customers.viewed',
+  CUSTOMERS_REPORT_VIEWED: 'customers.report_viewed',
+
   // Relatórios, importação e exportação
   REPORT_GENERATED: 'report.generated',
   ANALYSIS_VIEWED: 'analysis.viewed',
@@ -186,6 +194,12 @@ export const ANALYTICS_EVENT_CATALOG: AnalyticsEventDefinition[] = [
   { name: 'barcode.scanned', source: 'app', description: 'Código de barras lido.', properties: { found: 'boolean' } },
   { name: 'search.performed', source: 'app', description: 'Busca na lista de produtos.', properties: { results: 'quantidade' } },
   { name: 'low_stock.filter_used', source: 'app', description: 'Filtro "Estoque baixo" acionado.' },
+  { name: 'customer.created', source: 'app', description: 'Cliente cadastrado (pela lista ou na hora da saída).', properties: { from: 'list | sale' } },
+  { name: 'customer.updated', source: 'app', description: 'Dados de um cliente alterados.' },
+  { name: 'customer.deleted', source: 'app', description: 'Cliente excluído (as vendas continuam no histórico).' },
+  { name: 'customer.selected_on_sale', source: 'app', description: 'Saída registrada com cliente escolhido.' },
+  { name: 'customers.viewed', source: 'app', description: 'Lista de clientes aberta.', properties: { customers: 'quantidade' } },
+  { name: 'customers.report_viewed', source: 'app', description: 'Relatório de clientes aberto.', properties: { period: 'today | 7d | 30d | 90d | all' } },
   { name: 'report.generated', source: 'app', description: 'Relatório gerado.', properties: { format: 'pdf | texto' } },
   { name: 'analysis.viewed', source: 'app', description: 'Análise de estoque aberta.' },
   { name: 'analysis.preview_viewed', source: 'app', description: 'Prévia da Análise Avançada (plano gratuito) com os números do próprio estoque.', properties: { surface: 'web | android', hasNumbers: 'se havia algo a mostrar', stalled: 'produtos parados', runningOut: 'produtos que acabam em 15 dias' } },

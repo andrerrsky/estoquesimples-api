@@ -125,6 +125,41 @@ export const movementInputSchema = z
     batchCode: texto(60).nullish(),
     manufacturedOn: diaDoCalendario.nullish(),
     expiresOn: diaDoCalendario.nullish(),
+    /**
+     * Cliente da saída. Opcional e ausente em versões do app anteriores à 54.
+     * O nome vai junto porque o cadastro pode chegar depois da venda.
+     */
+    customerId: z.string().uuid().nullish(),
+    customerName: texto(200).nullish(),
+    /** Valor unitário do produto no momento da saída, para os relatórios. */
+    unitValue: quantidade.nonnegative().nullish(),
+  })
+  .strict();
+
+/**
+ * Cadastro de cliente. Sem `rev` nem mesclagem: é dado de contato, e a última
+ * gravação que chega vale. Só o nome é obrigatório.
+ */
+export const customerInputSchema = z
+  .object({
+    id: z.string().uuid(),
+    name: textoObrigatorio(200),
+    phone: texto(40).nullish(),
+    email: texto(200).nullish(),
+    document: texto(40).nullish(),
+    note: texto(2000).nullish(),
+    updatedAt: z.number().int().nonnegative().optional(),
+  })
+  .strict();
+
+/** Lápide de cliente. */
+export const customerTombstoneSchema = z
+  .object({
+    id: z.string().uuid(),
+    deletedAt: z.number().int().nonnegative().optional(),
+    // O corpo do push passa antes pela união frouxa, onde a lápide de produto
+    // (que é igual) acrescenta `rev: 0`; aceitar aqui evita recusar a exclusão.
+    rev: z.number().int().nonnegative().optional(),
   })
   .strict();
 
@@ -183,6 +218,7 @@ export const completeUploadResponseSchema = z.object({
 
 export const ENTITY_PRODUTO = 'produto';
 export const ENTITY_MOVIMENTACAO = 'movimentacao';
+export const ENTITY_CLIENTE = 'cliente';
 
 /**
  * Lápide de produto. Só o essencial: quem foi excluído não tem mais atributos
@@ -210,7 +246,7 @@ export const productTombstoneSchema = z
 export const operationSchema = z
   .object({
     opId: z.string().uuid(),
-    entity: z.enum([ENTITY_PRODUTO, ENTITY_MOVIMENTACAO]),
+    entity: z.enum([ENTITY_PRODUTO, ENTITY_MOVIMENTACAO, ENTITY_CLIENTE]),
     op: z.enum(['upsert', 'delete', 'movement']),
     entityId: z.string().uuid(),
     baseRev: z.number().int().nonnegative().nullish(),
@@ -222,7 +258,7 @@ export const operationSchema = z
      * o mesmo lote, nunca mais conseguiria sincronizar nada. Foi assim que
      * uma empresa ficou com o estoque preso no celular desde 06/11/2026.
      */
-    payload: z.union([productLooseSchema, productTombstoneSchema, movementInputSchema]),
+    payload: z.union([productLooseSchema, productTombstoneSchema, movementInputSchema, customerInputSchema, customerTombstoneSchema]),
   })
   .strict();
 
@@ -284,7 +320,10 @@ export const pullQuerySchema = z
   .strict();
 
 export const changeSchema = z.object({
-  entity: z.enum([ENTITY_PRODUTO, ENTITY_MOVIMENTACAO]),
+  // Versões do app anteriores à 54 ignoram `cliente` (RemoteChanges devolve
+  // IGNORADA para entidade desconhecida), então a terceira entidade não
+  // exigiu subir a versão do protocolo.
+  entity: z.enum([ENTITY_PRODUTO, ENTITY_MOVIMENTACAO, ENTITY_CLIENTE]),
   changeSeq: z.string(),
   deleted: z.boolean(),
   data: z.record(z.unknown()),

@@ -33,6 +33,16 @@ public class HistoryAdapter extends BaseAdapter {
         private Double balanceAfter;
         private long recordedAt;
         private boolean productDeleted;
+        /** Cliente da saída (cópia do nome guardada na própria movimentação). */
+        private String customerName;
+
+        public void setCustomerName(String customerName) {
+            this.customerName = customerName;
+        }
+
+        public String getCustomerName() {
+            return customerName;
+        }
 
         public void setRecordedAt(long recordedAt) {
             this.recordedAt = recordedAt;
@@ -212,7 +222,11 @@ public class HistoryAdapter extends BaseAdapter {
         String dateStr = new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(new Date(item.getTimestamp()));
         // Lançamento retroativo recalcula o "Estoque depois" das linhas
         // seguintes; sem esta marca o número parecia ter mudado sozinho.
-        holder.dateTime.setText(item.isBackdated() ? dateStr + " · lançada depois" : dateStr);
+        String linhaData = item.isBackdated() ? dateStr + " · lançada depois" : dateStr;
+        if (item.getCustomerName() != null && !item.getCustomerName().isEmpty()) {
+            linhaData += " · Cliente: " + item.getCustomerName();
+        }
+        holder.dateTime.setText(linhaData);
 
         // Observações
         String note = item.getNote();

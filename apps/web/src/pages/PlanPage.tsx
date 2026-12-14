@@ -88,6 +88,12 @@ function headlineFor(origin: string): { title: string; subtitle: string } {
       subtitle: 'A Análise Avançada mostra o que está parado, o que vende mais e quando cada produto vai acabar, com os seus números. Vem no plano Equipe, com produtos sem limite e conferências sem limite.',
     };
   }
+  if (origin.startsWith('clientes')) {
+    return {
+      title: 'Cadastre todos os seus clientes',
+      subtitle: 'No gratuito cabem 5. Com o plano Equipe os clientes não têm limite, e você vê quem compra mais, quem sumiu e o que cada um leva — além de produtos sem limite e da Análise Avançada.',
+    };
+  }
   if (origin.startsWith('limite')) {
     return {
       title: 'Você chegou ao limite do plano gratuito',
@@ -960,6 +966,7 @@ function PlanComparison({
             {freeProductLimit === undefined ? 'Quantidade limitada de produtos na nuvem' : freeProductLimit === null ? 'Produtos sem limite' : `Até ${fmtInteger(freeProductLimit)} produtos na nuvem`}
           </li>
           <li><Icon name="check" /> Aplicativo Android e navegador com os mesmos dados</li>
+          <li><Icon name="check" /> Até 5 clientes, com o histórico de compras de cada um</li>
           {!freeAnalysis && <li className="off"><Icon name="minus" /> Sem Análise Avançada</li>}
           <li className="off"><Icon name="minus" /> Conferências de estoque limitadas por mês</li>
           <li className="off"><Icon name="minus" /> Sem identidade visual personalizada</li>
@@ -996,6 +1003,7 @@ function PlanComparison({
           <li><Icon name="check" /> {paidProductLimit !== null ? `Até ${fmtInteger(paidProductLimit)} produtos na nuvem` : 'Produtos sem limite na nuvem'}</li>
           <li><Icon name="check" /> Análise Avançada: o que vende, o que está parado e quanto dinheiro está na prateleira</li>
           <li><Icon name="check" /> Conferências de estoque ilimitadas, com histórico</li>
+          <li><Icon name="check" /> Clientes sem limite: quem comprou o quê e o relatório de quem compra mais</li>
           <li><Icon name="check" /> Identidade visual da sua empresa: cores, logotipo e página de entrada própria</li>
           <li><Icon name="check" /> Mais espaço para fotos dos produtos</li>
           <li><Icon name="check" /> Se alguém for te ajudar: equipe com papéis, sem custo por pessoa</li>

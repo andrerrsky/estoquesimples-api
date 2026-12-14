@@ -137,6 +137,21 @@
             android:exported="false"
             android:parentActivityName=".MainActivity" />
         <activity
+            android:name=".CustomersActivity"
+            android:label="Clientes"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
+        <activity
+            android:name=".CustomerDetailActivity"
+            android:label="Cliente"
+            android:exported="false"
+            android:parentActivityName=".CustomersActivity" />
+        <activity
+            android:name=".CustomerReportActivity"
+            android:label="Relatório de clientes"
+            android:exported="false"
+            android:parentActivityName=".ReportsActivity" />
+        <activity
             android:name=".ExpiryActivity"
             android:label="Validades"
             android:exported="false"

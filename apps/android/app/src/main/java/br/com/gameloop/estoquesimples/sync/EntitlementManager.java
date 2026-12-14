@@ -45,6 +45,7 @@ public final class EntitlementManager {
     private static final String CHAVE_USO_PRODUTOS = "uso_produtos";
     private static final String CHAVE_LIMITE_MEMBROS = "limite_membros";
     private static final String CHAVE_USO_MEMBROS = "uso_membros";
+    private static final String CHAVE_LIMITE_CLIENTES = "limite_clientes";
     private static final String CHAVE_PLANO = "plano";
     private static final String CHAVE_ESTADO = "estado";
     private static final String CHAVE_VALIDO_ATE = "valido_offline_ate";
@@ -119,6 +120,21 @@ public final class EntitlementManager {
 
     public int membersUsed() {
         return prefs.getInt(CHAVE_USO_MEMBROS, 0);
+    }
+
+    /** Teto padrão de clientes do gratuito, para quem ainda não consultou o servidor. */
+    public static final int CLIENTES_GRATUITO = 5;
+
+    /**
+     * Teto de clientes cadastrados, ou {@link #SEM_LIMITE}. Sem conta (ou antes
+     * da primeira consulta) vale o do plano gratuito: o número de verdade é o
+     * de Painel › Planos, que chega no retrato.
+     */
+    public int customerLimit() {
+        if (prefs.contains(CHAVE_LIMITE_CLIENTES)) {
+            return prefs.getInt(CHAVE_LIMITE_CLIENTES, CLIENTES_GRATUITO);
+        }
+        return isPaid() ? SEM_LIMITE : CLIENTES_GRATUITO;
     }
 
     /** Já existe um retrato guardado (a empresa foi consultada ao menos uma vez). */
@@ -286,6 +302,9 @@ public final class EntitlementManager {
                 .putInt(CHAVE_USO_PRODUTOS, usage == null ? 0 : usage.optInt("products", 0))
                 .putInt(CHAVE_LIMITE_MEMBROS, limitOf(limits, "members"))
                 .putInt(CHAVE_USO_MEMBROS, usage == null ? 0 : usage.optInt("members", 0))
+                .putInt(CHAVE_LIMITE_CLIENTES, limits != null && limits.has("customers")
+                        ? limitOf(limits, "customers")
+                        : (ativo ? SEM_LIMITE : CLIENTES_GRATUITO))
                 .putString(CHAVE_PLANO, body.optString("planKey", null))
                 .putString(CHAVE_ESTADO, body.optString("state", null))
                 .putLong(CHAVE_VALIDO_ATE, parseIso(body.optString("offlineValidUntil", null)))

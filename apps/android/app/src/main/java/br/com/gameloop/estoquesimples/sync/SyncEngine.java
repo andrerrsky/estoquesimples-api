@@ -103,6 +103,10 @@ public final class SyncEngine {
                     "Escolha uma empresa antes de sincronizar.", null);
         }
 
+        // Clientes cadastrados sem sincronização (antes da conta, por exemplo)
+        // entram na fila aqui; a carga inicial só conhece produtos e movimentações.
+        new br.com.gameloop.estoquesimples.data.CustomerRepository(db).enqueuePending();
+
         boolean recarregou = false;
         Envio envio;
         try {

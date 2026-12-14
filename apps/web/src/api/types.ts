@@ -64,9 +64,9 @@ export interface Entitlement {
   autoRenewing: boolean;
   features: Record<string, { enabled: boolean; limit: number | null }>;
   syncAllowed: boolean;
-  limits: { products: number | null; members: number | null; images: number | null };
+  limits: { products: number | null; members: number | null; images: number | null; customers?: number | null };
   /** `images`: espaço de fotos em uso, em MB. */
-  usage: { products: number; members: number; images: number };
+  usage: { products: number; members: number; images: number; customers?: number };
   /** Identidade visual a aplicar; `active=false` = visual padrão. */
   branding: BrandingView;
 }
@@ -227,6 +227,60 @@ export interface Movement {
   /** Dias de calendário (`YYYY-MM-DD`): a validade impressa não tem fuso. */
   manufacturedOn: string | null;
   expiresOn: string | null;
+  /** Cliente da saída (e do estorno dela); o nome é o guardado na venda. */
+  customerId?: string | null;
+  customerName?: string | null;
+  /** Valor unitário do produto no momento da saída. */
+  unitValue?: number | null;
+}
+
+/** Cliente da empresa, com o que já comprou (saídas não estornadas). */
+export interface Customer {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  document: string | null;
+  note: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  purchases: number;
+  units: number;
+  value: number;
+  lastPurchaseAt: string | null;
+}
+
+export interface CustomerDetail extends Customer {
+  firstPurchaseAt: string | null;
+  topProducts: Array<{ productId: string | null; productName: string; unit: string | null; purchases: number; units: number; value: number }>;
+}
+
+export interface CustomerRank {
+  id: string;
+  name: string;
+  purchases: number;
+  units: number;
+  value: number;
+  lastPurchaseAt: string | null;
+}
+
+export interface CustomerReport {
+  period: ReportPeriod;
+  customers: number;
+  totals: {
+    sales: number;
+    units: number;
+    value: number;
+    salesWithCustomer: number;
+    valueWithCustomer: number;
+    buyingCustomers: number;
+    averageTicket: number;
+  };
+  top: CustomerRank[];
+  bottom: CustomerRank[];
+  ranking: CustomerRank[];
+  daily: Array<{ day: string; sales: number; value: number; salesWithCustomer: number }>;
+  inactive: Array<{ id: string; name: string; purchases: number; lastPurchaseAt: string | null }>;
 }
 
 /**

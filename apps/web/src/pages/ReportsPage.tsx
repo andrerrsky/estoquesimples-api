@@ -3,11 +3,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
 import { api, download } from '../api/client';
-import type { ReportPeriod, ReportSummary } from '../api/types';
+import type { CustomerReport, ReportPeriod, ReportSummary } from '../api/types';
 import { Icon } from '../components/Icon';
 import { Card, Chips, Empty, PageHeader, QueryState, Tile, useToast } from '../components/ui';
 import { track } from '../lib/analytics';
-import { fmtDateTime, fmtDayMonth, fmtInteger, fmtMoney, fmtQuantity, fmtStock, plural } from '../lib/format';
+import { fmtDate, fmtDateTime, fmtDayMonth, fmtInteger, fmtMoney, fmtQuantity, fmtStock, plural } from '../lib/format';
 import { inventoryKeys } from '../lib/inventory';
 import { useCurrentWorkspace } from '../workspace/WorkspaceProvider';
 
@@ -375,6 +375,8 @@ export function ReportsPage() {
         </div>
       </Card>
 
+      <CustomersReportSection period={period} />
+
       <div className="grid grid--2">
         <Card title="Maiores valores em estoque" subtitle="Produtos que concentram mais dinheiro parado">
           {data.topValue.length === 0 ? (
@@ -464,6 +466,172 @@ export function ReportsPage() {
           </div>
         )}
       </Card>
+    </div>
+  );
+}
+
+/** Dias sem venda entram com zero, para a linha do tempo não pular (até 90 colunas). */
+function fillCustomerDays(daily: CustomerReport['daily'], period: ReportPeriod): CustomerReport['daily'] {
+  const today = new Date().toLocaleDateString('en-CA');
+  const span = period === '7d' ? 7 : period === '30d' ? 30 : 90;
+  const first = daily[0]?.day;
+  let start = period === 'all' ? (first ?? today) : addDays(today, -(span - 1));
+  if (period === 'all' && start < addDays(today, -89)) start = addDays(today, -89);
+  const byDay = new Map(daily.map((item) => [item.day, item]));
+  const out: CustomerReport['daily'] = [];
+  for (let day = start; day <= today && out.length < 90; day = addDays(day, 1)) {
+    out.push(byDay.get(day) ?? { day, sales: 0, value: 0, salesWithCustomer: 0 });
+  }
+  return out;
+}
+
+/**
+ * Clientes no relatório: quem compra, quanto e quem sumiu. Usa o mesmo
+ * período da página. Sem nenhum cliente cadastrado, vira um convite curto —
+ * o resto do relatório continua igual para quem não usa clientes.
+ */
+function CustomersReportSection({ period }: { period: (typeof PERIODS)[number] }) {
+  const { workspaceId, base, currency } = useCurrentWorkspace();
+  const report = useQuery({
+    queryKey: [...inventoryKeys.reports(workspaceId), 'customers', period.key],
+    queryFn: () => api.get<CustomerReport>(`${base}/reports/customers`, { period: period.key }),
+    placeholderData: keepPreviousData,
+  });
+  const data = report.data;
+
+  const seen = useRef<string | null>(null);
+  useEffect(() => {
+    if (!data || data.customers === 0 || seen.current === period.key) return;
+    seen.current = period.key;
+    track('customers.report_viewed', { period: period.key });
+  }, [data, period.key]);
+
+  if (!data) {
+    return report.error ? (
+      <Card title="Clientes" flush>
+        <QueryState loading={false} error={report.error} onRetry={() => void report.refetch()} />
+      </Card>
+    ) : null;
+  }
+
+  if (data.customers === 0) {
+    return (
+      <Card title="Clientes">
+        <Empty icon="users" title="Veja quem compra mais" actions={<Link to="/app/clientes" className="btn btn--secondary">Cadastrar clientes</Link>}>
+          Cadastre seus clientes e escolha o cliente na saída. Aqui aparecem quem compra mais, quem compra menos, o ticket médio e quem não volta há tempo.
+        </Empty>
+      </Card>
+    );
+  }
+
+  const { totals } = data;
+  const share = totals.sales > 0 ? Math.round((totals.salesWithCustomer / totals.sales) * 100) : 0;
+  const topMax = Math.max(1, ...data.top.map((item) => item.value || item.units));
+  const days = fillCustomerDays(data.daily, data.period);
+  const dailyMax = Math.max(1, ...days.map((day) => day.value));
+  const showDaily = data.period !== 'today' && days.some((day) => day.value > 0);
+  // A API só separa "quem menos compra" com mais de 10 compradores (senão
+  // seriam os mesmos do topo). Loja pequena também quer saber: com 3 ou mais,
+  // mostramos os 3 últimos do ranking.
+  const bottom = data.bottom.length > 0 ? data.bottom : data.ranking.length >= 3 ? data.ranking.slice(-3).reverse() : [];
+
+  return (
+    <div className="stack" style={{ opacity: report.isPlaceholderData ? 0.6 : 1 }}>
+      <Card
+        title="Clientes"
+        subtitle={`Vendas ${period.text}. Valor pelo preço de venda de cada produto na hora da saída.`}
+        actions={<Link to="/app/clientes" className="btn btn--ghost btn--sm no-print">Ver clientes</Link>}
+      >
+        <div className="grid grid--tiles">
+          <Tile label="Vendas (saídas)" value={fmtInteger(totals.sales)} foot={`${fmtQuantity(totals.units)} unidades`} />
+          <Tile label="Valor vendido" value={fmtMoney(totals.value, currency)} foot={`${fmtMoney(totals.valueWithCustomer, currency)} com cliente`} />
+          <Tile label="Saídas com cliente" value={`${share}%`} foot={`${fmtInteger(totals.salesWithCustomer)} de ${fmtInteger(totals.sales)}`} />
+          <Tile label="Clientes que compraram" value={fmtInteger(totals.buyingCustomers)} foot={`de ${plural(data.customers, 'cliente cadastrado', 'clientes cadastrados')}`} />
+          <Tile label="Ticket médio" value={totals.salesWithCustomer > 0 ? fmtMoney(totals.averageTicket, currency) : '—'} foot="Por venda com cliente" />
+        </div>
+
+        {showDaily && (
+          <div className="stack stack--tight" style={{ marginTop: 18 }}>
+            <div className="strong">Valor vendido por dia{data.period === 'all' ? ' (últimos 90 dias)' : ''}</div>
+            <div className="customer-days" role="img" aria-label="Valor vendido por dia no período">
+              {days.map((day) => (
+                <div
+                  key={day.day}
+                  className="customer-days__bar"
+                  style={{ height: `${Math.max(day.value > 0 ? 4 : 0, Math.round((day.value / dailyMax) * 100))}%` }}
+                  title={`${fmtDayMonth(day.day)}: ${fmtMoney(day.value, currency)} · ${plural(day.sales, 'venda', 'vendas')}, ${fmtInteger(day.salesWithCustomer)} com cliente`}
+                />
+              ))}
+            </div>
+            <div className="row row--between caption">
+              <span>{days[0] ? fmtDayMonth(days[0].day) : ''}</span>
+              <span>{days.length > 0 ? fmtDayMonth(days[days.length - 1]!.day) : ''}</span>
+            </div>
+          </div>
+        )}
+      </Card>
+
+      <div className="grid grid--2">
+        <Card title="Quem mais compra" subtitle={`Os 10 que mais gastaram ${period.text}`}>
+          {data.top.length === 0 ? (
+            <p className="muted">Nenhuma venda com cliente {period.text}. Escolha o cliente na saída para ver o ranking.</p>
+          ) : (
+            <div className="hbars">
+              {data.top.map((item) => (
+                <Link key={item.id} to={`/app/clientes/${item.id}`} className="hbar" title={`${item.name}: ${plural(item.purchases, 'compra', 'compras')}, ${fmtQuantity(item.units)} unidades`}>
+                  <span className="truncate">{item.name}</span>
+                  <span className="num nowrap strong">{fmtMoney(item.value, currency)}</span>
+                  <div className="hbar__track">
+                    <div className="hbar__fill" style={{ width: `${((item.value || item.units) / topMax) * 100}%` }} />
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </Card>
+
+        <div className="stack">
+          <Card title="Quem menos compra" subtitle={`Compraram ${period.text}, mas pouco`}>
+            {bottom.length === 0 ? (
+              <p className="muted">Com pelo menos 3 clientes comprando, aparecem aqui os que menos gastaram.</p>
+            ) : (
+              <ul className="list">
+                {bottom.map((item) => (
+                  <li key={item.id}>
+                    <Link to={`/app/clientes/${item.id}`} className="list__item">
+                      <div className="list__main">
+                        <div className="list__title truncate">{item.name}</div>
+                        <div className="list__sub">{plural(item.purchases, 'compra', 'compras')}</div>
+                      </div>
+                      <div className="list__meta strong">{fmtMoney(item.value, currency)}</div>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          <Card title="Sumiram" subtitle="Já compraram, mas não neste período. Vale um contato.">
+            {data.inactive.length === 0 ? (
+              <p className="muted">Ninguém sumiu: quem já comprou voltou {period.text}.</p>
+            ) : (
+              <ul className="list">
+                {data.inactive.map((item) => (
+                  <li key={item.id}>
+                    <Link to={`/app/clientes/${item.id}`} className="list__item">
+                      <div className="list__main">
+                        <div className="list__title truncate">{item.name}</div>
+                        <div className="list__sub">{plural(item.purchases, 'compra', 'compras')} no total</div>
+                      </div>
+                      <div className="list__meta caption nowrap">{item.lastPurchaseAt ? `última em ${fmtDate(item.lastPurchaseAt)}` : ''}</div>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+      </div>
     </div>
   );
 }

@@ -33,6 +33,7 @@
     <string name="subscription_benefit_sync">Produtos sem limite na nuvem: cadastre o estoque inteiro, no celular e no computador</string>
     <string name="subscription_benefit_devices">Análise Avançada: o que vende, o que está parado e quanto dinheiro está na prateleira</string>
     <string name="subscription_benefit_backup">Conferências de estoque sem limite, com histórico de cada balanço</string>
+    <string name="subscription_benefit_customers">Clientes sem limite: veja quem compra mais e o histórico de cada um</string>
     <string name="subscription_benefit_premium">Sua marca no app e na web, com mais espaço para fotos dos produtos</string>
     <string name="subscription_benefit_brand">Se alguém for te ajudar: funcionários e sócios entram sem custo por pessoa</string>
     <string name="subscription_cta">Assinar</string>

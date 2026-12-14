@@ -210,6 +210,11 @@ public class ReportsActivity extends BaseActivity {
             }
         });
 
+        View openCustomersReport = findViewById(R.id.openCustomersReportCard);
+        if (openCustomersReport != null) {
+            openCustomersReport.setOnClickListener(v -> CustomerReportActivity.open(this, "reports"));
+        }
+
         View openAnalyticsCard = findViewById(R.id.openAnalyticsCard);
         if (openAnalyticsCard != null) {
             openAnalyticsCard.setOnClickListener(v ->

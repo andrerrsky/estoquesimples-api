@@ -28,6 +28,7 @@ public final class OutboxRepository {
 
     public static final String ENTITY_PRODUTO = "produto";
     public static final String ENTITY_MOVIMENTACAO = "movimentacao";
+    public static final String ENTITY_CLIENTE = "cliente";
 
     public static final String OP_UPSERT = "upsert";
     public static final String OP_DELETE = "delete";

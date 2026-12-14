@@ -97,6 +97,8 @@ export const listMovementsQuerySchema = z
     q: z.string().trim().max(200).optional(),
     /** in = aumentaram o estoque; out = diminuíram; adjust = ajustes e estornos. */
     direction: z.enum(['in', 'out', 'adjust']).optional(),
+    /** Só as saídas (e estornos) ligadas a este cliente. */
+    customerId: z.string().uuid().optional(),
     from: z.coerce.date().optional(),
     to: z.coerce.date().optional(),
     page: z.coerce.number().int().min(1).default(1),
@@ -113,6 +115,8 @@ export const createMovementBodySchema = z
     note: z.string().trim().max(2000).optional(),
     /** Lançamento retroativo; datas futuras viram "agora". */
     occurredAt: z.coerce.date().optional(),
+    /** Cliente da saída (opcional; ignorado em entradas). */
+    customerId: z.string().uuid().nullish(),
   })
   .merge(batchFieldsSchema)
   .strict();
@@ -171,6 +175,43 @@ export const listBatchesQuerySchema = z
 export const reportQuerySchema = z
   .object({ period: z.enum(['today', '7d', '30d', '90d', 'all']).default('all') })
   .strict();
+
+// ---------------------------------------------------------------------------
+// Clientes
+// ---------------------------------------------------------------------------
+
+export const customerParams = workspaceParams.extend({ customerId: z.string().uuid() });
+
+const customerFields = {
+  name: z.string().trim().min(1, 'Informe o nome do cliente.').max(200),
+  phone: optionalText(40),
+  email: optionalText(200),
+  document: optionalText(40),
+  note: optionalText(2000),
+};
+
+export const createCustomerBodySchema = z
+  .object({ id: z.string().uuid().optional(), ...customerFields })
+  .strict();
+
+export const updateCustomerBodySchema = z.object(customerFields).partial().strict();
+
+export const listCustomersQuerySchema = z
+  .object({
+    q: z.string().trim().max(200).optional(),
+    /** Ordem da lista: nome, quem mais comprou (valor) ou compra mais recente. */
+    sort: z.enum(['name', 'value', 'recent']).default('name'),
+  })
+  .strict();
+
+export const customerReportQuerySchema = z
+  .object({ period: z.enum(['today', '7d', '30d', '90d', 'all']).default('30d') })
+  .strict();
+
+export type CreateCustomerBody = z.infer<typeof createCustomerBodySchema>;
+export type UpdateCustomerBody = z.infer<typeof updateCustomerBodySchema>;
+export type ListCustomersQuery = z.infer<typeof listCustomersQuerySchema>;
+export type ReportPeriod = z.infer<typeof customerReportQuerySchema>['period'];
 
 export type CreateProductBody = z.infer<typeof createProductBodySchema>;
 export type UpdateProductBody = z.infer<typeof updateProductBodySchema>;

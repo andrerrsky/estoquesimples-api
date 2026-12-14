@@ -7,13 +7,19 @@ import { inWorkspace, requireWorkspace, requireWorkspaceContext } from '../../pl
 import { AppError, ErrorCode } from '../../platform/http/errors.js';
 import { errorSchema, messageSchema } from '../auth/auth.schemas.js';
 import { assertCloudAccess } from '../billing/cloud-access.js';
-import { Feature, featureEnabled } from '../billing/plan-limits.js';
+import { Feature, featureEnabled, limitOf } from '../billing/plan-limits.js';
+import { CustomersService } from './customers.service.js';
 import {
   bulkBodySchema,
   bulkCancelBodySchema,
   bulkIdsBodySchema,
   cancelMovementBodySchema,
+  createCustomerBodySchema,
   createMovementBodySchema,
+  customerParams,
+  customerReportQuerySchema,
+  listCustomersQuerySchema,
+  updateCustomerBodySchema,
   createProductBodySchema,
   importBodySchema,
   listBatchesQuerySchema,
@@ -49,6 +55,7 @@ const errors = {
 export async function registerInventoryRoutes(app: FastifyInstance): Promise<void> {
   const routes = app.withTypeProvider<ZodTypeProvider>();
   const service = new InventoryService();
+  const customers = new CustomersService();
 
   async function context(request: FastifyRequest): Promise<InventoryContext> {
     const auth = requireAuth(request);
@@ -450,6 +457,126 @@ export async function registerInventoryRoutes(app: FastifyInstance): Promise<voi
         });
       }
       return inWorkspace(request, (tx) => service.analysis(tx, ctx.workspaceId));
+    },
+  );
+
+  // -------------------------------------------------------------------------
+  // Clientes (opcional; o gratuito tem teto em `clientes.cadastrados`)
+  // -------------------------------------------------------------------------
+  routes.get(
+    '/workspaces/:workspaceId/customers',
+    {
+      preHandler: read('movimentacoes.ver'),
+      schema: {
+        tags: ['clientes'],
+        summary: 'Clientes da empresa, com o que cada um já comprou',
+        security,
+        params: workspaceParams,
+        querystring: listCustomersQuerySchema,
+        response: { 200: z.any(), ...errors },
+      },
+    },
+    async (request) => {
+      const ctx = await context(request);
+      return inWorkspace(request, (tx) => customers.list(tx, ctx.workspaceId, request.query));
+    },
+  );
+
+  routes.get(
+    '/workspaces/:workspaceId/customers/:customerId',
+    {
+      preHandler: read('movimentacoes.ver'),
+      schema: {
+        tags: ['clientes'],
+        summary: 'Ficha do cliente: dados, totais e produtos que mais leva',
+        security,
+        params: customerParams,
+        response: { 200: z.any(), ...errors },
+      },
+    },
+    async (request) => {
+      const ctx = await context(request);
+      return inWorkspace(request, (tx) => customers.get(tx, ctx.workspaceId, request.params.customerId));
+    },
+  );
+
+  routes.post(
+    '/workspaces/:workspaceId/customers',
+    {
+      // A permissão fina (`movimentacoes.saida`) é conferida pelo motor de sincronização.
+      preHandler: read('movimentacoes.ver'),
+      schema: {
+        tags: ['clientes'],
+        summary: 'Cadastra um cliente',
+        security,
+        params: workspaceParams,
+        body: createCustomerBodySchema,
+        response: { 201: z.any(), ...errors },
+      },
+    },
+    async (request, reply) => {
+      const ctx = await context(request);
+      const access = await assertCloudAccess(app.services, request);
+      const limit = limitOf(access.entitlement, Feature.CUSTOMERS);
+      const result = await inWorkspace(request, (tx) => customers.create(tx, ctx, request.body, limit));
+      return reply.code(201).send(result);
+    },
+  );
+
+  routes.patch(
+    '/workspaces/:workspaceId/customers/:customerId',
+    {
+      preHandler: read('movimentacoes.ver'),
+      schema: {
+        tags: ['clientes'],
+        summary: 'Altera os dados de um cliente',
+        security,
+        params: customerParams,
+        body: updateCustomerBodySchema,
+        response: { 200: z.any(), ...errors },
+      },
+    },
+    async (request) => {
+      const ctx = await context(request);
+      return inWorkspace(request, (tx) => customers.update(tx, ctx, request.params.customerId, request.body));
+    },
+  );
+
+  routes.delete(
+    '/workspaces/:workspaceId/customers/:customerId',
+    {
+      preHandler: read('movimentacoes.ver'),
+      schema: {
+        tags: ['clientes'],
+        summary: 'Exclui um cliente (as vendas dele continuam no histórico, com o nome)',
+        security,
+        params: customerParams,
+        response: { 204: z.null(), ...errors },
+      },
+    },
+    async (request, reply) => {
+      const ctx = await context(request);
+      await inWorkspace(request, (tx) => customers.remove(tx, ctx, request.params.customerId));
+      return reply.code(204).send(null);
+    },
+  );
+
+  routes.get(
+    '/workspaces/:workspaceId/reports/customers',
+    {
+      preHandler: read('movimentacoes.ver'),
+      schema: {
+        tags: ['clientes'],
+        summary: 'Relatório de clientes: quem compra mais e menos, volume e valor no período',
+        security,
+        params: workspaceParams,
+        querystring: customerReportQuerySchema,
+        response: { 200: z.any(), ...errors },
+      },
+    },
+    async (request) => {
+      const ctx = await context(request);
+      return inWorkspace(request, (tx) => customers.report(tx, ctx.workspaceId, request.query.period));
     },
   );
 }

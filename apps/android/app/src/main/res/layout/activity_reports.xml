@@ -36,6 +36,67 @@
              as duas telas de números do estoque (esta e a Análise) não tinham
              nenhuma relação visível entre si, e o link só aparecia depois de
              rolar a tela inteira — quem estava com pressa nunca via. -->
+        <!-- Relatório de clientes (versão 54): quem compra mais, quem compra
+             menos, quantas vendas e o volume. Igual ao da Análise, um cartão
+             só, que abre a tela própria. -->
+        <LinearLayout
+            android:id="@+id/openCustomersReportCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/bg_surface"
+            android:foreground="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:padding="@dimen/group_padding_compact"
+            android:layout_marginBottom="@dimen/field_gap">
+
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:src="@drawable/ic_person"
+                app:tint="@color/color_brand"
+                android:contentDescription="@null" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:layout_marginStart="@dimen/field_gap">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Relatório de clientes"
+                    android:textColor="@color/color_brand_ink"
+                    android:textStyle="bold"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Quem compra mais, quem compra menos e quem sumiu"
+                    android:textAppearance="@style/TextAppearance.Estoque.Supporting"
+                    android:layout_marginTop="2dp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/openCustomersReportBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_badge_promo"
+                android:paddingLeft="8dp"
+                android:paddingRight="8dp"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp"
+                android:text="Novo"
+                android:textColor="@color/color_text_on_brand"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
         <LinearLayout
             android:id="@+id/openAnalyticsCard"
             android:layout_width="match_parent"

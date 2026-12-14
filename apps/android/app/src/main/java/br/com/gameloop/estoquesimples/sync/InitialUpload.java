@@ -303,7 +303,8 @@ public final class InitialUpload {
             cursor = db.rawQuery(
                     "SELECT uuid, product_uuid, product_name, change_type, "
                             + MovementRepository.SIGNED_QUANTITY_SQL + ", timestamp, "
-                            + "note, reverses_uuid FROM " + LocalDb.TABLE_MOVEMENTS
+                            + "note, reverses_uuid, batch_code, manufactured_on, expires_on, "
+                            + "customer_uuid, customer_name, unit_value FROM " + LocalDb.TABLE_MOVEMENTS
                             + " WHERE id > ? ORDER BY id LIMIT ?",
                     new String[]{String.valueOf(aposId), String.valueOf(limite)});
             while (cursor.moveToNext()) {
@@ -321,6 +322,18 @@ public final class InitialUpload {
                 movimentacao.put("note", cursor.isNull(6) ? JSONObject.NULL : cursor.getString(6));
                 movimentacao.put("reversesMovementId",
                         cursor.isNull(7) ? JSONObject.NULL : cursor.getString(7));
+                // Lote, cliente e preço do momento: a carga inicial manda o
+                // mesmo que a fila. Sem isso, quem usou lote ou cliente antes
+                // de criar a conta perdia essas informações na nuvem.
+                if (!cursor.isNull(8)) movimentacao.put("batchCode", cursor.getString(8));
+                if (!cursor.isNull(9)) movimentacao.put("manufacturedOn", cursor.getString(9));
+                if (!cursor.isNull(10)) movimentacao.put("expiresOn", cursor.getString(10));
+                if (!cursor.isNull(11)) {
+                    movimentacao.put("customerId", cursor.getString(11));
+                    movimentacao.put("customerName",
+                            cursor.isNull(12) ? JSONObject.NULL : cursor.getString(12));
+                }
+                if (!cursor.isNull(13)) movimentacao.put("unitValue", cursor.getDouble(13));
                 destino.put(movimentacao);
             }
         } catch (JSONException e) {
