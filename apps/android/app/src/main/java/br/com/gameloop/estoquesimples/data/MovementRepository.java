@@ -155,6 +155,17 @@ public final class MovementRepository {
      */
     public Result apply(String productUuid, String changeType, double delta, String note, long when,
                         Batch batch) {
+        return apply(productUuid, changeType, delta, note, when, batch, null, null);
+    }
+
+    /**
+     * @param customerUuid cliente da saída, ou {@code null}. Ignorado em
+     *                     entradas: cliente é de quem leva a mercadoria.
+     * @param customerName cópia do nome, guardada junto (a venda continua
+     *                     com o nome depois que o cliente for excluído).
+     */
+    public Result apply(String productUuid, String changeType, double delta, String note, long when,
+                        Batch batch, String customerUuid, String customerName) {
         if (productUuid == null) {
             return Result.fail("Produto sem identificação.");
         }
@@ -190,9 +201,12 @@ public final class MovementRepository {
                 return Result.fail("Produto não encontrado.");
             }
 
+            boolean saida = delta < 0d;
             String movementUuid = insertMovement(UUID.randomUUID().toString(), productUuid,
                     atual.name, changeType, Math.abs(delta), note, movementTime, null,
-                    delta > 0d ? batch : null);
+                    delta > 0d ? batch : null,
+                    saida ? customerUuid : null, saida ? customerName : null,
+                    saida ? atual.unitValue : null);
             if (movementUuid == null) {
                 return Result.fail("Não foi possível registrar a movimentação.");
             }
@@ -380,7 +394,8 @@ public final class MovementRepository {
         try {
             cursor = db.rawQuery(
                     "SELECT product_uuid, change_type, quantity, cancelled_at, "
-                            + "batch_code, manufactured_on, expires_on FROM "
+                            + "batch_code, manufactured_on, expires_on, "
+                            + "customer_uuid, customer_name, unit_value FROM "
                             + LocalDb.TABLE_MOVEMENTS
                             + " WHERE uuid=? AND deleted_at IS NULL",
                     new String[]{movementUuid});
@@ -434,9 +449,14 @@ public final class MovementRepository {
             // mercadoria que voltou para o fornecedor.
             Batch loteOriginal = Batch.orNull(cursor.getString(4), cursor.getString(5),
                     cursor.getString(6));
+            // O estorno de uma venda continua sendo do mesmo cliente: é o que
+            // permite à nuvem tirar a compra cancelada do relatório dele.
             String compensationUuid = insertMovement(UUID.randomUUID().toString(),
                     productUuid, atual.name, CANCELAMENTO, compensation, note, now,
-                    movementUuid, loteOriginal);
+                    movementUuid, loteOriginal,
+                    cursor.isNull(7) ? null : cursor.getString(7),
+                    cursor.isNull(8) ? null : cursor.getString(8),
+                    cursor.isNull(9) ? null : cursor.getDouble(9));
             if (compensationUuid == null) {
                 return Result.fail("Não foi possível registrar o cancelamento.");
             }
@@ -456,10 +476,13 @@ public final class MovementRepository {
     private static final class Snapshot {
         final double amount;
         final String name;
+        /** Preço de venda do produto agora (retrato guardado na saída). */
+        final double unitValue;
 
-        Snapshot(double amount, String name) {
+        Snapshot(double amount, String name, double unitValue) {
             this.amount = amount;
             this.name = name;
+            this.unitValue = unitValue;
         }
     }
 
@@ -467,12 +490,13 @@ public final class MovementRepository {
         Cursor cursor = null;
         try {
             cursor = db.rawQuery(
-                    "SELECT amount, name FROM " + LocalDb.TABLE_PRODUCTS + " WHERE uuid=?",
+                    "SELECT amount, name, value FROM " + LocalDb.TABLE_PRODUCTS + " WHERE uuid=?",
                     new String[]{productUuid});
             if (!cursor.moveToFirst()) {
                 return null;
             }
-            return new Snapshot(Quantities.parse(cursor.getString(0)), cursor.getString(1));
+            return new Snapshot(Quantities.parse(cursor.getString(0)), cursor.getString(1),
+                    Quantities.parse(cursor.getString(2)));
         } finally {
             LocalDb.closeQuietly(cursor);
         }
@@ -510,6 +534,14 @@ public final class MovementRepository {
     private String insertMovement(String movementUuid, String productUuid, String productName,
                                   String changeType, double quantity, String note, long timestamp,
                                   String reversesUuid, Batch batch) {
+        return insertMovement(movementUuid, productUuid, productName, changeType, quantity, note,
+                timestamp, reversesUuid, batch, null, null, null);
+    }
+
+    private String insertMovement(String movementUuid, String productUuid, String productName,
+                                  String changeType, double quantity, String note, long timestamp,
+                                  String reversesUuid, Batch batch, String customerUuid,
+                                  String customerName, Double unitValue) {
         double stored = keepsSign(changeType) ? quantity : Math.abs(quantity);
 
         ContentValues values = new ContentValues();
@@ -531,6 +563,13 @@ public final class MovementRepository {
             values.put("batch_code", batch.code);
             values.put("manufactured_on", batch.manufacturedOn);
             values.put("expires_on", batch.expiresOn);
+        }
+        if (customerUuid != null) {
+            values.put("customer_uuid", customerUuid);
+            values.put("customer_name", customerName);
+        }
+        if (unitValue != null) {
+            values.put("unit_value", unitValue);
         }
 
         if (db.insert(LocalDb.TABLE_MOVEMENTS, null, values) < 0) {

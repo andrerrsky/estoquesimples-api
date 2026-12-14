@@ -8,6 +8,7 @@ import { Icon } from '../components/Icon';
 import { MovementAmount, TypeBadge } from '../components/stock/MovementBits';
 import { Badge, Card, Chips, ConfirmDialog, Empty, Field, Notice, PageHeader, Pagination, QueryState, SearchInput, useToast } from '../components/ui';
 import { track } from '../lib/analytics';
+import { useCustomers } from '../lib/customers';
 import { fmtDateTime, fmtStock, plural } from '../lib/format';
 import { inventoryKeys, useDebounced, useInvalidateInventory } from '../lib/inventory';
 import { saldoAposEstorno } from '../lib/movements';
@@ -57,6 +58,8 @@ export function HistoryPage() {
 
   const productParam = params.get('produto') ?? '';
   const productId = UUID.test(productParam) ? productParam.toLowerCase() : '';
+  const customerParam = params.get('cliente') ?? '';
+  const customerId = UUID.test(customerParam) ? customerParam.toLowerCase() : '';
   const urlQuery = params.get('q') ?? '';
   const typeParam = params.get('tipo') ?? '';
   const type: TypeFilter = typeParam in DIRECTION ? (typeParam as keyof typeof DIRECTION) : 'todas';
@@ -94,10 +97,11 @@ export function HistoryPage() {
 
   const list = useQuery({
     // Na chave vão os valores da URL (texto); as datas são derivadas deles.
-    queryKey: [...inventoryKeys.movements(workspaceId), 'list', { productId, q: urlQuery, type, fromDay, toDay, page }],
+    queryKey: [...inventoryKeys.movements(workspaceId), 'list', { productId, customerId, q: urlQuery, type, fromDay, toDay, page }],
     queryFn: () =>
       api.get<Page<Movement>>(`${base}/movements`, {
         productId: productId || undefined,
+        customerId: customerId || undefined,
         q: urlQuery || undefined,
         direction: type === 'todas' ? undefined : DIRECTION[type],
         from: dayBoundary(fromDay, false),
@@ -173,14 +177,20 @@ export function HistoryPage() {
 
   const items = list.data?.items ?? [];
   const total = list.data?.total ?? 0;
-  const filtered = productId !== '' || urlQuery !== '' || type !== 'todas' || fromDay !== '' || toDay !== '';
+  // O filtro por cliente só aparece para quem tem clientes: sem cadastro, a
+  // tela fica exatamente como era.
+  const customers = useCustomers(workspaceId, base, { enabled: allowed });
+  const customerItems = customers.data?.items ?? [];
+  const customerName = customerItems.find((item) => item.id === customerId)?.name ?? items.find((item) => item.customerId === customerId)?.customerName ?? null;
+
+  const filtered = customerId !== '' || productId !== '' || urlQuery !== '' || type !== 'todas' || fromDay !== '' || toDay !== '';
   const productName = product.data?.name ?? items[0]?.productName ?? null;
   const canCancel = can('movimentacoes.cancelar');
   const today = new Date().toLocaleDateString('en-CA');
 
   const clearFilters = () => {
     setSearch('');
-    update({ produto: null, q: null, tipo: null, de: null, ate: null });
+    update({ produto: null, cliente: null, q: null, tipo: null, de: null, ate: null });
   };
 
   const flags = (movement: Movement) => (
@@ -196,6 +206,14 @@ export function HistoryPage() {
         lançada depois
       </span>
     );
+
+  /** Cliente da saída: leva à ficha (se o cadastro ainda existe, a ficha abre; senão, avisa). */
+  const customerLink = (movement: Movement) => (
+    <span className="row" style={{ gap: 4, display: 'inline-flex' }}>
+      <Icon name="user" size={13} />
+      {movement.customerId ? <Link to={`/app/clientes/${movement.customerId}`}>{movement.customerName}</Link> : movement.customerName}
+    </span>
+  );
 
   const cancelButton = (movement: Movement, compact: boolean) =>
     canCancel &&
@@ -236,8 +254,30 @@ export function HistoryPage() {
         </Notice>
       )}
 
+      {customerId !== '' && (
+        <Notice
+          tone="info"
+          action={
+            <button type="button" className="btn btn--secondary btn--sm" onClick={() => update({ cliente: null })}>
+              Ver todos os clientes
+            </button>
+          }
+        >
+          Mostrando só as compras de{' '}
+          {customerName ? <Link to={`/app/clientes/${customerId}`} className="strong">{customerName}</Link> : <strong>um cliente</strong>}.
+        </Notice>
+      )}
+
       <div className="toolbar no-print">
         <SearchInput value={search} onChange={setSearch} placeholder="Buscar pelo nome do produto" />
+        {customerItems.length > 0 && (
+          <select className="input history-customer" value={customerId} onChange={(event) => update({ cliente: event.target.value || null })} aria-label="Filtrar por cliente">
+            <option value="">Todos os clientes</option>
+            {customerItems.map((item) => (
+              <option key={item.id} value={item.id}>{item.name}</option>
+            ))}
+          </select>
+        )}
         <div className="date-range">
           <label className="date-range__field">
             De
@@ -305,6 +345,7 @@ export function HistoryPage() {
                           <span className="product-row__name">{movement.productName}</span>
                           {flags(movement)}
                         </div>
+                        {movement.customerName && <div className="product-row__meta">{customerLink(movement)}</div>}
                         {movement.note && <div className="product-row__meta">{movement.note}</div>}
                       </td>
                       <td className="num">
@@ -330,6 +371,7 @@ export function HistoryPage() {
                       {flags(movement)}
                     </div>
                     <div className="list__title" style={{ marginTop: 4 }}>{movement.productName}</div>
+                    {movement.customerName && <div className="list__sub">{customerLink(movement)}</div>}
                     {movement.note && <div className="list__sub">{movement.note}</div>}
                     <div className="list__sub">
                       {fmtDateTime(movement.occurredAt)}

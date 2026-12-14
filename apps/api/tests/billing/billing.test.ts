@@ -103,7 +103,7 @@ describe('vinculação de compra', () => {
     expect(entitlement.state).toBe('ativa');
     expect(entitlement.features['sync.nuvem'].enabled).toBe(true);
     expect(entitlement.features['equipe.membros'].enabled).toBe(true);
-    expect(entitlement.limits).toEqual({ products: null, members: null, images: 5000 });
+    expect(entitlement.limits).toEqual({ products: null, members: null, images: 5000, customers: null });
   });
 
   it('confirma a compra no Google para não ser reembolsada automaticamente', async () => {
@@ -315,12 +315,12 @@ describe('estados da assinatura', () => {
     expect(response.json().syncAllowed).toBe(true);
     expect(response.json().features['equipe.membros'].enabled).toBe(false);
     // Teto de 30 nas empresas novas (0043)…
-    expect(response.json().limits).toEqual({ products: 30, members: 0, images: 100 });
+    expect(response.json().limits).toEqual({ products: 30, members: 0, images: 100, customers: 5 });
     // …e as de antes guardam os 50 que tinham.
     await context.services.db.execute(sql`UPDATE workspaces SET free_products_floor = 50 WHERE id = ${workspaceId}`);
     const old = await context.app.inject({ method: 'GET', url: `/v1/workspaces/${workspaceId}/entitlement`, headers: owner.authHeader });
     expect(old.json().limits.products).toBe(50);
-    expect(response.json().usage).toEqual({ products: 0, members: 1, images: 0 });
+    expect(response.json().usage).toEqual({ products: 0, members: 1, images: 0, customers: 0 });
   });
 
   it('informa até quando o app pode confiar no retrato sem rede', async () => {

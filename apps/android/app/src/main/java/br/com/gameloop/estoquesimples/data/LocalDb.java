@@ -53,7 +53,7 @@ public final class LocalDb extends SQLiteOpenHelper {
      *     nenhum: o resultado de uma conferência vira movimentação `ajuste`
      *     comum, que já sobe pela outbox (ver docs/conferencia-de-estoque.md).
      */
-    public static final int VERSION = 11;
+    public static final int VERSION = 12;
 
     public static final String TABLE_PRODUCTS = "Estoque";
     public static final String TABLE_MOVEMENTS = "EstoqueHistorico";
@@ -61,6 +61,7 @@ public final class LocalDb extends SQLiteOpenHelper {
     public static final String TABLE_SYNC_META = "sync_meta";
     public static final String TABLE_CONFERENCES = "inventory_sessions";
     public static final String TABLE_CONFERENCE_COUNTS = "inventory_counts";
+    public static final String TABLE_CUSTOMERS = "customers";
 
     /** Filtro padrão de produtos visíveis. Exclusão passou a ser suave. */
     public static final String ACTIVE_PRODUCTS = "deleted_at IS NULL";
@@ -148,6 +149,7 @@ public final class LocalDb extends SQLiteOpenHelper {
         upgradeToV9(db);
         upgradeToV10(db);
         upgradeToV11(db);
+        upgradeToV12(db);
     }
 
     @Override
@@ -183,6 +185,9 @@ public final class LocalDb extends SQLiteOpenHelper {
         }
         if (oldVersion < 11) {
             upgradeToV11(db);
+        }
+        if (oldVersion < 12) {
+            upgradeToV12(db);
         }
     }
 
@@ -499,6 +504,37 @@ public final class LocalDb extends SQLiteOpenHelper {
         // percorreria o histórico inteiro a cada abertura.
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_historico_validade "
                 + "ON " + TABLE_MOVEMENTS + " (expires_on) WHERE expires_on IS NOT NULL");
+    }
+
+    /**
+     * Clientes (versão 54 do app, solicitação #1023).
+     *
+     * Tabela própria, com o mesmo uuid da nuvem. {@code pending} marca o que
+     * ainda não foi para a fila de envio: o cliente cadastrado antes de a
+     * pessoa ter conta (ou com a sincronização desligada) sobe na primeira
+     * rodada em que a sincronização estiver ativa, sem depender da carga
+     * inicial — que só conhece produtos e movimentações.
+     *
+     * <p>Na movimentação, o cliente vai com uuid e uma cópia do nome (a venda
+     * continua dizendo "Maria" depois que a Maria for excluída), e o valor
+     * unitário do produto no momento da saída, para o relatório não mudar o
+     * passado quando o preço for reajustado.
+     */
+    private void upgradeToV12(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_CUSTOMERS + " ("
+                + "uuid TEXT PRIMARY KEY, "
+                + "name TEXT NOT NULL, phone TEXT, email TEXT, document TEXT, note TEXT, "
+                + "created_at INTEGER, updated_at INTEGER, deleted_at INTEGER, "
+                + "pending INTEGER NOT NULL DEFAULT 0)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_customers_ativos "
+                + "ON " + TABLE_CUSTOMERS + " (deleted_at)");
+
+        addColumnIfMissing(db, TABLE_MOVEMENTS, "customer_uuid", "TEXT");
+        addColumnIfMissing(db, TABLE_MOVEMENTS, "customer_name", "TEXT");
+        addColumnIfMissing(db, TABLE_MOVEMENTS, "unit_value", "NUMERIC");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_historico_cliente "
+                + "ON " + TABLE_MOVEMENTS + " (customer_uuid, timestamp DESC) "
+                + "WHERE customer_uuid IS NOT NULL");
     }
 
     private void backfillProductUuids(SQLiteDatabase db) {

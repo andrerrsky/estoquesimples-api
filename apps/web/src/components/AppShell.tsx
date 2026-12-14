@@ -28,6 +28,8 @@ const STOCK_NAV: NavItem[] = [
   { to: '/app/estoque', label: 'Estoque', icon: 'box' },
   { to: '/app/historico', label: 'Histórico', icon: 'history' },
   { to: '/app/relatorios', label: 'Relatórios', icon: 'chart' },
+  // Depois dos três da barra inferior do celular, que continua igual.
+  { to: '/app/clientes', label: 'Clientes', icon: 'users' },
   { to: '/app/analise', label: 'Análise', icon: 'trend' },
   { to: '/app/importar', label: 'Importar e exportar', icon: 'transfer' },
 ];

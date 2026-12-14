@@ -1,7 +1,20 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-11",
+  "updatedAt": "2026-12-14",
   "releases": [
+    {
+      "version": 54,
+      "date": "2026-12-14",
+      "title": "Clientes",
+      "highlights": [
+        "Cadastre seus clientes no menu ⋮ › Clientes, com telefone, e-mail, documento e observação.",
+        "Ao dar saída, escolha quem levou a mercadoria. O campo só aparece depois do primeiro cliente cadastrado — quem não usa continua com a saída de sempre.",
+        "A ficha de cada cliente mostra o que ele comprou, quanto gastou, o que mais leva e tem atalho para ligar ou chamar no WhatsApp.",
+        "Relatórios › Relatório de clientes: quem compra mais, quem compra menos, quem sumiu, número de vendas e valor médio por compra.",
+        "No Histórico, a busca também acha pelo nome do cliente."
+      ],
+      "fixes": []
+    },
     {
       "version": 53,
       "date": "2026-12-11",

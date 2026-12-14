@@ -127,8 +127,11 @@ public class HistoryActivity extends BaseActivity {
         for (HistoryAdapter.HistoryItem item : allItems) {
             boolean casaTipo = semFiltroTipo || casaFiltro(filtroTipo, item);
             // Mesma regra da Início: sem acento, sem caixa ("moida" acha "Moída").
+            // A busca também acha pelo cliente: "maria" lista o que a Maria levou.
             boolean casaBusca = buscaLower.isEmpty()
-                    || MainActivity.fold(item.getProductName()).contains(buscaLower);
+                    || MainActivity.fold(item.getProductName()).contains(buscaLower)
+                    || (item.getCustomerName() != null
+                            && MainActivity.fold(item.getCustomerName()).contains(buscaLower));
             if (casaTipo && casaBusca) {
                 visiveis.add(item);
             }
@@ -175,7 +178,8 @@ public class HistoryActivity extends BaseActivity {
                             + "h.reverses_uuid, "
                             + "(SELECT e.unit FROM Estoque e WHERE e.uuid = h.product_uuid) AS unit, "
                             + "h.product_uuid, h.updated_at, "
-                            + "(SELECT e.deleted_at FROM Estoque e WHERE e.uuid = h.product_uuid) AS product_deleted "
+                            + "(SELECT e.deleted_at FROM Estoque e WHERE e.uuid = h.product_uuid) AS product_deleted, "
+                            + "h.customer_name "
                             + "FROM EstoqueHistorico h WHERE h.deleted_at IS NULL "
                             + "ORDER BY h.timestamp DESC",
                     null
@@ -198,6 +202,7 @@ public class HistoryActivity extends BaseActivity {
                     item.setProductUuid(cursor.getString(8));
                     item.setRecordedAt(cursor.isNull(9) ? 0L : cursor.getLong(9));
                     item.setProductDeleted(!cursor.isNull(10));
+                    item.setCustomerName(cursor.isNull(11) ? null : cursor.getString(11));
                     items.add(item);
                 } while (cursor.moveToNext());
             }

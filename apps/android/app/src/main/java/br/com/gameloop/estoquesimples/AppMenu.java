@@ -38,7 +38,10 @@ public final class AppMenu {
 
     public static boolean handle(Activity activity, MenuItem item) {
         int id = item.getItemId();
-        if (id == R.id.menu_reorder) {
+        if (id == R.id.menu_customers) {
+            CustomersActivity.open(activity, "menu");
+            return true;
+        } else if (id == R.id.menu_reorder) {
             ReorderActivity.open(activity, "menu");
             return true;
         } else if (id == R.id.menu_conference) {

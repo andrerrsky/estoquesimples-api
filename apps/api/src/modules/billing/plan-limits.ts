@@ -17,6 +17,8 @@ export const Feature = {
   ANALYSIS: 'analise.avancada',
   /** Cota de imagens da empresa, em MB (limit_value; NULL = sem limite). */
   IMAGES_MB: 'imagens.armazenamento_mb',
+  /** Clientes cadastrados por empresa (limit_value; NULL = sem limite). */
+  CUSTOMERS: 'clientes.cadastrados',
 } as const;
 
 /** Teto de um recurso: `null` quando o plano não limita. */

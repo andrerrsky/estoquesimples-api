@@ -3,6 +3,7 @@ import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'driz
 import { pgErrorCode, type Transaction } from '../../platform/db/client.js';
 import {
   conflictLog,
+  customers,
   products,
   stockMovements,
   syncCursors,
@@ -21,8 +22,11 @@ import {
 import { AuditAction, recordAudit } from '../audit/audit.service.js';
 import { nextChangeSeq } from './change-seq.js';
 import {
+  ENTITY_CLIENTE,
   ENTITY_MOVIMENTACAO,
   ENTITY_PRODUTO,
+  customerInputSchema,
+  customerTombstoneSchema,
   movementInputSchema,
   productInputSchema,
   productTombstoneSchema,
@@ -87,6 +91,10 @@ function iguais(a: unknown, b: unknown): boolean {
 const PERMISSAO_POR_OPERACAO: Record<string, string> = {
   'produto:upsert': 'produtos.criar',
   'produto:delete': 'produtos.excluir',
+  // Quem vende cadastra o cliente na hora da venda; excluir é de quem pode
+  // excluir produto (o vendedor não apaga a carteira da loja).
+  'cliente:upsert': 'movimentacoes.saida',
+  'cliente:delete': 'produtos.excluir',
 };
 
 /**
@@ -125,6 +133,7 @@ function permissaoDeMovimento(payload: unknown): string {
 
 type ProdutoRow = typeof products.$inferSelect;
 type MovimentoRow = typeof stockMovements.$inferSelect;
+type ClienteRow = typeof customers.$inferSelect;
 
 /**
  * Sincronização incremental: o que o aparelho alterou sobe, o que os outros
@@ -374,6 +383,12 @@ export class SyncService {
     }
     if (operation.entity === ENTITY_MOVIMENTACAO && operation.op === 'movement') {
       return this.registrarMovimento(tx, workspaceId, userId, operation);
+    }
+    if (operation.entity === ENTITY_CLIENTE && operation.op === 'upsert') {
+      return this.upsertCliente(tx, workspaceId, userId, operation);
+    }
+    if (operation.entity === ENTITY_CLIENTE && operation.op === 'delete') {
+      return this.excluirCliente(tx, workspaceId, userId, operation);
     }
 
     return {
@@ -924,7 +939,7 @@ export class SyncService {
 
     const [produto] = payload.productId
       ? await tx
-          .select({ id: products.id, name: products.name })
+          .select({ id: products.id, name: products.name, unitValue: products.unitValue })
           .from(products)
           .where(and(eq(products.workspaceId, workspaceId), eq(products.id, payload.productId)))
       : [];
@@ -957,6 +972,18 @@ export class SyncService {
       batchCode: payload.batchCode?.trim() || null,
       manufacturedOn: payload.manufacturedOn ?? null,
       expiresOn: payload.expiresOn ?? null,
+      // Cliente da saída (opcional). Sem id não há nome a guardar: um nome
+      // solto não teria como entrar no relatório de nenhum cliente.
+      customerId: payload.customerId ?? null,
+      customerName: payload.customerId ? (payload.customerName?.trim() || null) : null,
+      // Retrato do preço: o que o aparelho mandou ou, na falta (versões
+      // antigas, web), o valor do produto agora.
+      unitValue:
+        payload.unitValue != null
+          ? String(payload.unitValue)
+          : produto
+            ? String(produto.unitValue)
+            : null,
     });
 
     return {
@@ -965,6 +992,106 @@ export class SyncService {
       status: 'aplicada',
       changeSeq: String(seq),
     };
+  }
+
+  /**
+   * Grava o cadastro de um cliente. A última gravação vale: não há mesclagem
+   * nem conflito para telefone e observação, e recusar uma edição feita sem
+   * internet deixaria a operação presa na fila sem nada a corrigir.
+   */
+  private async upsertCliente(
+    tx: Transaction,
+    workspaceId: string,
+    userId: string,
+    operation: Operation,
+  ): Promise<OperationResult> {
+    const entrada = customerInputSchema.safeParse(operation.payload);
+    if (!entrada.success || entrada.data.id !== operation.entityId) {
+      return {
+        opId: operation.opId,
+        entityId: operation.entityId,
+        status: 'rejeitada',
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Cliente em formato não reconhecido.',
+      };
+    }
+    const payload = entrada.data;
+    const limpo = (valor: string | null | undefined) => valor?.trim() || null;
+    const seq = await nextChangeSeq(tx, workspaceId);
+    const campos = {
+      name: payload.name.trim(),
+      phone: limpo(payload.phone),
+      email: limpo(payload.email),
+      document: limpo(payload.document),
+      note: limpo(payload.note),
+      changeSeq: seq,
+    };
+
+    const [atual] = await tx
+      .select({ deletedAt: customers.deletedAt })
+      .from(customers)
+      .where(and(eq(customers.workspaceId, workspaceId), eq(customers.id, payload.id)));
+
+    // Editar um cliente já excluído em outro aparelho não o ressuscita: a
+    // exclusão foi uma decisão explícita, a edição provavelmente não a viu.
+    if (atual?.deletedAt) {
+      return { opId: operation.opId, entityId: payload.id, status: 'aplicada' };
+    }
+
+    if (atual) {
+      await tx
+        .update(customers)
+        .set(campos)
+        .where(and(eq(customers.workspaceId, workspaceId), eq(customers.id, payload.id)));
+    } else {
+      await tx.insert(customers).values({ id: payload.id, workspaceId, createdBy: userId, ...campos });
+    }
+
+    // O nome guardado nas vendas acompanha o cadastro: a cópia existe para
+    // sobreviver à exclusão, não para congelar um erro de digitação.
+    await tx
+      .update(stockMovements)
+      .set({ customerName: campos.name })
+      .where(
+        and(
+          eq(stockMovements.workspaceId, workspaceId),
+          eq(stockMovements.customerId, payload.id),
+          sql`${stockMovements.customerName} IS DISTINCT FROM ${campos.name}`,
+        ),
+      );
+
+    return { opId: operation.opId, entityId: payload.id, status: 'aplicada', changeSeq: String(seq) };
+  }
+
+  private async excluirCliente(
+    tx: Transaction,
+    workspaceId: string,
+    userId: string,
+    operation: Operation,
+  ): Promise<OperationResult> {
+    const entrada = customerTombstoneSchema.safeParse(operation.payload);
+    if (!entrada.success) {
+      return {
+        opId: operation.opId,
+        entityId: operation.entityId,
+        status: 'rejeitada',
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Exclusão em formato não reconhecido.',
+      };
+    }
+    const [atual] = await tx
+      .select({ deletedAt: customers.deletedAt })
+      .from(customers)
+      .where(and(eq(customers.workspaceId, workspaceId), eq(customers.id, operation.entityId)));
+    if (!atual || atual.deletedAt) {
+      return { opId: operation.opId, entityId: operation.entityId, status: 'aplicada' };
+    }
+    const seq = await nextChangeSeq(tx, workspaceId);
+    await tx
+      .update(customers)
+      .set({ deletedAt: new Date(), deletedBy: userId, changeSeq: seq })
+      .where(and(eq(customers.workspaceId, workspaceId), eq(customers.id, operation.entityId)));
+    return { opId: operation.opId, entityId: operation.entityId, status: 'aplicada', changeSeq: String(seq) };
   }
 
   // ---------------------------------------------------------------------------
@@ -1195,9 +1322,23 @@ export class SyncService {
       .orderBy(asc(stockMovements.changeSeq))
       .limit(limite + 1);
 
+    const clientes = await tx
+      .select()
+      .from(customers)
+      .where(
+        and(
+          eq(customers.workspaceId, workspaceId),
+          gt(customers.changeSeq, query.cursor),
+          lte(customers.changeSeq, teto),
+        ),
+      )
+      .orderBy(asc(customers.changeSeq))
+      .limit(limite + 1);
+
     const todas: Change[] = [
       ...produtos.map(({ row, posteriores }) => this.produtoComoAlteracao(row, Number(posteriores))),
       ...movimentos.map((row) => this.movimentoComoAlteracao(row)),
+      ...clientes.map((row) => this.clienteComoAlteracao(row)),
     ].sort((a, b) => Number(a.changeSeq) - Number(b.changeSeq));
 
     const pagina = todas.slice(0, limite);
@@ -1266,6 +1407,28 @@ export class SyncService {
         batchCode: row.batchCode,
         manufacturedOn: row.manufacturedOn,
         expiresOn: row.expiresOn,
+        customerId: row.customerId,
+        customerName: row.customerName,
+        unitValue: row.unitValue === null ? null : Number(row.unitValue),
+      },
+    };
+  }
+
+  private clienteComoAlteracao(row: ClienteRow): Change {
+    return {
+      entity: ENTITY_CLIENTE,
+      changeSeq: String(row.changeSeq),
+      deleted: row.deletedAt !== null,
+      data: {
+        id: row.id,
+        name: row.name,
+        phone: row.phone,
+        email: row.email,
+        document: row.document,
+        note: row.note,
+        createdAt: row.createdAt.getTime(),
+        updatedAt: row.updatedAt.getTime(),
+        deletedAt: row.deletedAt ? row.deletedAt.getTime() : null,
       },
     };
   }

@@ -10,6 +10,7 @@ Modelo em vigor desde a migration `0013_free_sync` (1º de outubro de 2026).
 | Aparelhos | sem teto (do próprio dono) | sem teto |
 | Análise Avançada (`analise.avancada`) | não (a Versão PRO antiga libera no aparelho) | sim |
 | Conferência de estoque | **3 por mês**, completas | ilimitadas, com histórico ([conferencia-de-estoque.md](conferencia-de-estoque.md)) |
+| Clientes cadastrados (`clientes.cadastrados`) | **até 5** | **sem limite** ([clientes.md](clientes.md)); ficha, histórico e relatório nos dois |
 | Espaço de fotos (`imagens.armazenamento_mb`) | 100 MB | 5.000 MB |
 | Identidade visual (`marca.personalizada`) | não | sim ([branding.md](branding.md)) |
 | Histórico, relatórios, importação, exportação, backup | tudo igual, no aparelho | |

@@ -714,6 +714,7 @@ export function LandingPage() {
                   <li><Icon name="check" /> Produtos, entradas, saídas e histórico</li>
                   <li><Icon name="check" /> Aviso de estoque baixo e relatórios</li>
                   <li><Icon name="check" /> Android e web com a mesma conta</li>
+                  <li><Icon name="check" /> Clientes na saída: até 5, com histórico</li>
                   <li className="hm-check__limit"><Icon name="info" /> Limite de produtos e fotos na nuvem</li>
                 </ul>
                 {authed ? (
@@ -749,6 +750,7 @@ export function LandingPage() {
                   <li><Icon name="check" /> Tudo do Gratuito, com produtos sem limite</li>
                   <li><Icon name="check" /> Pessoas sem limite, sem custo por pessoa</li>
                   <li><Icon name="check" /> Análise avançada: giro e previsão de fim</li>
+                  <li><Icon name="check" /> Clientes sem limite e relatório de quem compra mais</li>
                   <li><Icon name="check" /> Sua marca, cores e logotipo</li>
                 </ul>
                 {authed ? (

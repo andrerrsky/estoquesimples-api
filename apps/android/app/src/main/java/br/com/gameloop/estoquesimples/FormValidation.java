@@ -44,7 +44,11 @@ public final class FormValidation {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         if (inputType != 0) {
             field.setInputType(inputType);
-            if ((inputType & android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL) != 0) {
+            // A classe primeiro: TYPE_NUMBER_FLAG_DECIMAL tem o mesmo bit de
+            // TYPE_TEXT_FLAG_CAP_WORDS, e um campo de nome virava teclado numérico.
+            boolean numerico = (inputType & android.text.InputType.TYPE_MASK_CLASS)
+                    == android.text.InputType.TYPE_CLASS_NUMBER;
+            if (numerico && (inputType & android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL) != 0) {
                 // Brasileiro digita "1,5". Com o inputType numérico puro o
                 // teclado ignorava a vírgula e "1,5" virava "15" — um erro de
                 // estoque silencioso. Mesmo tratamento dos campos do cadastro.

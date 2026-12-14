@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-10-02",
+  "updatedAt": "2026-12-14",
   "categories": [
     {
       "id": "comecar",
@@ -373,6 +373,28 @@
         "unidade",
         "kg",
         "fracionado"
+      ]
+    },
+    {
+      "id": "clientes",
+      "category": "estoque",
+      "question": "Como cadastrar clientes e ver o que cada um comprou?",
+      "answer": [
+        "No app, abra o menu ⋮ › **Clientes**; na web, **Clientes** no menu lateral. Toque em **Novo cliente** e informe o nome (telefone, e-mail, CPF/CNPJ e observação são opcionais).",
+        "Depois do primeiro cliente cadastrado, a **saída** de produto ganha o campo **Cliente (opcional)**. Escolha quem levou a mercadoria — ou cadastre ali mesmo, com **Cadastrar cliente**.",
+        "Toque no cliente na lista para ver a ficha: compras, valor gasto, o que mais leva e o histórico. Em **Relatórios › Relatório de clientes** você vê quem compra mais, quem compra menos e quem não voltou.",
+        "Saídas estornadas não contam como compra. O valor de cada compra usa o preço do produto no momento da saída.",
+        "O plano gratuito guarda até **5 clientes**; no **Equipe**, o cadastro é ilimitado. Histórico e relatório funcionam nos dois planos."
+      ],
+      "keywords": [
+        "cliente",
+        "clientes",
+        "comprador",
+        "quem comprou",
+        "venda por cliente",
+        "cadastro de cliente",
+        "relatório de clientes",
+        "fiado"
       ]
     },
     {

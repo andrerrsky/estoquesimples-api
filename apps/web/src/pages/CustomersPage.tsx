@@ -1,0 +1,501 @@
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+
+import { ApiError, api, errorMessage } from '../api/client';
+import type { CustomerDetail, Movement, Page } from '../api/types';
+import { Icon } from '../components/Icon';
+import {
+  Card,
+  Chips,
+  ConfirmDialog,
+  Empty,
+  Field,
+  Meter,
+  Modal,
+  Notice,
+  PageHeader,
+  Pagination,
+  QueryState,
+  SearchInput,
+  Tile,
+  useToast,
+} from '../components/ui';
+import { maskDocument, maskPhone, useCustomers, whatsappLink, type CustomerSort } from '../lib/customers';
+import { track } from '../lib/analytics';
+import { newId } from '../lib/device';
+import { fmtDate, fmtDateTime, fmtInteger, fmtMoney, fmtQuantity, plural } from '../lib/format';
+import { inventoryKeys, useDebounced, useInvalidateInventory } from '../lib/inventory';
+import { useCurrentWorkspace } from '../workspace/WorkspaceProvider';
+import '../styles/pages-stock.css';
+
+const SORTS: Array<{ key: CustomerSort; label: string }> = [
+  { key: 'name', label: 'Nome' },
+  { key: 'value', label: 'Quem mais compra' },
+  { key: 'recent', label: 'Compra mais recente' },
+];
+
+/**
+ * Clientes da empresa. É opcional: quem não cadastra ninguém continua
+ * usando o estoque como sempre, e o campo de cliente nem aparece na saída.
+ * A ficha (`/app/clientes/:id`) tem endereço próprio para dar para abrir a
+ * partir do histórico e do relatório.
+ */
+export function CustomersPage() {
+  const { customerId } = useParams();
+  return customerId ? <CustomerRecord customerId={customerId} /> : <CustomerList />;
+}
+
+/** Limite do plano gratuito (null = sem limite). */
+function useCustomerLimit() {
+  const { entitlement } = useCurrentWorkspace();
+  const limit = entitlement?.limits.customers ?? null;
+  const used = entitlement?.usage.customers ?? 0;
+  return { limit, used, atLimit: limit !== null && used >= limit };
+}
+
+function CustomerList() {
+  const { workspaceId, base, can, currency } = useCurrentWorkspace();
+  const navigate = useNavigate();
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<CustomerSort>('name');
+  const [creating, setCreating] = useState(false);
+  const q = useDebounced(search.trim());
+  const query = useCustomers(workspaceId, base, { sort, q });
+  const { limit, used, atLimit } = useCustomerLimit();
+  const canCreate = can('movimentacoes.saida');
+
+  const items = query.data?.items ?? [];
+  const firstLoad = query.data !== undefined && !q;
+  // Sem cliente nenhum e sem busca: a tela vira o convite.
+  const none = firstLoad && items.length === 0;
+
+  const viewed = useRef(false);
+  useEffect(() => {
+    if (!firstLoad || viewed.current) return;
+    viewed.current = true;
+    track('customers.viewed', { customers: query.data?.total ?? 0 });
+  }, [firstLoad, query.data?.total]);
+
+  const newButton = canCreate && (
+    atLimit ? (
+      <Link to="/app/plano?origem=clientes_limite" className="btn btn--primary">
+        <Icon name="plus" size={16} /> Novo cliente
+      </Link>
+    ) : (
+      <button type="button" className="btn btn--primary" onClick={() => setCreating(true)}>
+        <Icon name="plus" size={16} /> Novo cliente
+      </button>
+    )
+  );
+
+  return (
+    <div className="page">
+      <PageHeader title="Clientes" subtitle="Quem compra o quê. Escolha o cliente na saída e o histórico de cada um se monta sozinho." actions={!none ? newButton : undefined} />
+
+      {limit !== null && !none && (
+        atLimit ? (
+          <Notice
+            tone="warning"
+            title={`Você usa ${fmtInteger(used)} de ${fmtInteger(limit)} clientes do plano gratuito`}
+            action={<Link to="/app/plano?origem=clientes_limite" className="btn btn--primary btn--sm">Liberar clientes sem limite</Link>}
+          >
+            Os cadastrados continuam funcionando. Para cadastrar mais, o plano Equipe libera clientes sem limite e o relatório completo.
+          </Notice>
+        ) : (
+          <div className="customer-limit caption">
+            <span>{fmtInteger(used)} de {fmtInteger(limit)} clientes no plano gratuito</span>
+            <Meter value={used} max={limit} />
+          </div>
+        )
+      )}
+
+      {none ? (
+        <Card>
+          <Empty icon="users" title="Saiba quem compra o quê" actions={newButton || undefined}>
+            Cadastre seus clientes e escolha o cliente na saída. Cada um ganha uma ficha com o que comprou, quanto gastou e quando voltou, e os Relatórios mostram quem compra mais e quem sumiu.
+            <br />
+            É opcional: sem clientes cadastrados, a saída continua igual.
+          </Empty>
+        </Card>
+      ) : (
+        <>
+          <div className="toolbar">
+            <SearchInput value={search} onChange={setSearch} placeholder="Buscar por nome, telefone ou e-mail" />
+          </div>
+          <Chips label="Ordenar" value={sort} onChange={setSort} items={SORTS} />
+
+          <Card flush>
+            {query.isLoading || query.error ? (
+              <QueryState loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()} />
+            ) : items.length === 0 ? (
+              <Empty icon="search" title="Nenhum cliente encontrado">Confira a busca.</Empty>
+            ) : (
+              <>
+                <div className="table-wrap hide-mobile">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Cliente</th>
+                        <th>Telefone</th>
+                        <th className="num">Compras</th>
+                        <th className="num">Valor</th>
+                        <th>Última compra</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {items.map((customer) => (
+                        <tr key={customer.id} className="clickable" onClick={() => navigate(`/app/clientes/${customer.id}`)}>
+                          <td>
+                            <Link to={`/app/clientes/${customer.id}`} className="strong" onClick={(event) => event.stopPropagation()}>
+                              {customer.name}
+                            </Link>
+                            {customer.email && <div className="caption truncate">{customer.email}</div>}
+                          </td>
+                          <td className="nowrap">{customer.phone ?? <span className="muted">—</span>}</td>
+                          <td className="num">{fmtInteger(customer.purchases)}</td>
+                          <td className="num nowrap">{fmtMoney(customer.value, currency)}</td>
+                          <td className="nowrap">{customer.lastPurchaseAt ? fmtDate(customer.lastPurchaseAt) : <span className="muted">Ainda não comprou</span>}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <ul className="list show-mobile">
+                  {items.map((customer) => (
+                    <li key={customer.id}>
+                      <Link to={`/app/clientes/${customer.id}`} className="list__item">
+                        <div className="list__main">
+                          <div className="list__title truncate">{customer.name}</div>
+                          <div className="list__sub">
+                            {customer.purchases > 0
+                              ? `${plural(customer.purchases, 'compra', 'compras')} · última em ${fmtDate(customer.lastPurchaseAt)}`
+                              : 'Ainda não comprou'}
+                          </div>
+                        </div>
+                        <div className="list__meta strong">{fmtMoney(customer.value, currency)}</div>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </Card>
+        </>
+      )}
+
+      <CustomerForm open={creating} onClose={() => setCreating(false)} onSaved={(customer) => navigate(`/app/clientes/${customer.id}`)} />
+    </div>
+  );
+}
+
+/**
+ * Cadastro e edição. O id nasce aqui (como no app) para que repetir o envio
+ * depois de uma falha de rede não crie o mesmo cliente duas vezes.
+ */
+export function CustomerForm({
+  open,
+  onClose,
+  onSaved,
+  customer,
+  initialName,
+  from = 'list',
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSaved?: (customer: CustomerDetail) => void;
+  customer?: CustomerDetail;
+  initialName?: string;
+  from?: 'list' | 'sale';
+}) {
+  const { workspaceId, base } = useCurrentWorkspace();
+  const invalidate = useInvalidateInventory(workspaceId);
+  const toast = useToast();
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [document, setDocument] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [limitHit, setLimitHit] = useState(false);
+  const [id, setId] = useState(newId);
+
+  useEffect(() => {
+    if (!open) return;
+    setName(customer?.name ?? initialName ?? '');
+    setPhone(customer?.phone ?? '');
+    setEmail(customer?.email ?? '');
+    setDocument(customer?.document ?? '');
+    setNote(customer?.note ?? '');
+    setError(null);
+    setLimitHit(false);
+    setId(newId());
+  }, [open, customer, initialName]);
+
+  const save = useMutation({
+    mutationFn: () => {
+      // Campo vazio vira null: apaga o dado na edição em vez de guardar "".
+      const body = { name: name.trim(), phone: phone.trim() || null, email: email.trim() || null, document: document.trim() || null, note: note.trim() || null };
+      return customer
+        ? api.patch<CustomerDetail>(`${base}/customers/${customer.id}`, body)
+        : api.post<CustomerDetail>(`${base}/customers`, { id, ...body });
+    },
+    onSuccess: (saved) => {
+      invalidate();
+      if (customer) {
+        track('customer.updated');
+        toast.success('Dados do cliente salvos.');
+      } else {
+        track('customer.created', { from });
+        toast.success(`${saved.name} cadastrado.`);
+      }
+      onSaved?.(saved);
+      onClose();
+    },
+    onError: (caught) => {
+      if (caught instanceof ApiError && caught.code === 'PLAN_LIMIT_REACHED') {
+        setLimitHit(true);
+        return;
+      }
+      setError(errorMessage(caught));
+    },
+  });
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!name.trim()) {
+      setError('Informe o nome do cliente.');
+      return;
+    }
+    setError(null);
+    save.mutate();
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} title={customer ? 'Editar cliente' : 'Novo cliente'} description={customer ? undefined : 'Só o nome é obrigatório.'}>
+      {limitHit ? (
+        <div className="stack">
+          <Notice tone="warning" title="Limite de clientes do plano gratuito">
+            O plano gratuito guarda até 5 clientes. Com o plano Equipe você cadastra sem limite e vê o relatório de quem compra mais.
+          </Notice>
+          <div className="row row--end">
+            <button type="button" className="btn btn--ghost" onClick={onClose}>Agora não</button>
+            <Link to="/app/plano?origem=clientes_limite" className="btn btn--primary" onClick={onClose}>Ver o plano Equipe</Link>
+          </div>
+        </div>
+      ) : (
+        <form className="stack" onSubmit={submit}>
+          <Field label="Nome">
+            <input className="input" value={name} onChange={(event) => setName(event.target.value)} maxLength={200} autoFocus required />
+          </Field>
+          <div className="grid grid--2">
+            <Field label="Telefone" optional>
+              <input className="input" type="tel" inputMode="tel" value={phone} onChange={(event) => setPhone(maskPhone(event.target.value))} placeholder="(11) 91234-5678" maxLength={40} />
+            </Field>
+            <Field label="E-mail" optional>
+              <input className="input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={200} />
+            </Field>
+          </div>
+          <Field label="CPF ou CNPJ" optional>
+            <input className="input" inputMode="numeric" value={document} onChange={(event) => setDocument(maskDocument(event.target.value))} maxLength={40} />
+          </Field>
+          <Field label="Observação" optional hint="Endereço, preferência, combinado de pagamento…">
+            <textarea className="input" rows={3} value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} />
+          </Field>
+          {error && <Notice tone="error">{error}</Notice>}
+          <div className="row row--end">
+            <button type="button" className="btn btn--ghost" onClick={onClose} disabled={save.isPending}>Cancelar</button>
+            <button type="submit" className="btn btn--primary" disabled={save.isPending}>
+              {save.isPending ? 'Salvando…' : customer ? 'Salvar' : 'Cadastrar'}
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+const HISTORY_PAGE_SIZE = 15;
+
+function CustomerRecord({ customerId }: { customerId: string }) {
+  const { workspaceId, base, can, currency } = useCurrentWorkspace();
+  const invalidate = useInvalidateInventory(workspaceId);
+  const toast = useToast();
+  const navigate = useNavigate();
+  const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [page, setPage] = useState(1);
+
+  const detail = useQuery({
+    queryKey: [...inventoryKeys.customers(workspaceId), 'detail', customerId],
+    queryFn: () => api.get<CustomerDetail>(`${base}/customers/${customerId}`),
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
+  });
+  const history = useQuery({
+    queryKey: [...inventoryKeys.movements(workspaceId), 'customer', customerId, page],
+    queryFn: () => api.get<Page<Movement>>(`${base}/movements`, { customerId, page, pageSize: HISTORY_PAGE_SIZE }),
+    enabled: can('movimentacoes.ver'),
+  });
+
+  const customer = detail.data;
+  const crumbs = [{ label: 'Clientes', to: '/app/clientes' }, { label: customer?.name ?? 'Cliente' }];
+
+  if (!customer) {
+    const notFound = detail.error instanceof ApiError && detail.error.status === 404;
+    return (
+      <div className="page">
+        <PageHeader title="Cliente" crumbs={crumbs} />
+        <Card flush>
+          {notFound ? (
+            <Empty icon="users" title="Cliente não encontrado" actions={<Link to="/app/clientes" className="btn btn--secondary">Ver todos os clientes</Link>}>
+              Ele pode ter sido excluído. As vendas feitas para ele continuam no histórico.
+            </Empty>
+          ) : (
+            <QueryState loading={detail.isLoading} error={detail.error} onRetry={() => void detail.refetch()} />
+          )}
+        </Card>
+      </div>
+    );
+  }
+
+  const ticket = customer.purchases > 0 ? customer.value / customer.purchases : 0;
+  const whatsapp = whatsappLink(customer.phone);
+  const topMax = Math.max(1, ...customer.topProducts.map((product) => product.value || product.units));
+  const contact = [customer.phone, customer.email, customer.document].filter(Boolean).join(' · ');
+
+  const remove = async () => {
+    await api.delete(`${base}/customers/${customer.id}`);
+    track('customer.deleted');
+    invalidate();
+    toast.success(`${customer.name} excluído. As vendas continuam no histórico.`);
+    navigate('/app/clientes');
+  };
+
+  return (
+    <div className="page">
+      <PageHeader
+        title={customer.name}
+        subtitle={contact || 'Sem telefone ou e-mail cadastrado.'}
+        crumbs={crumbs}
+        actions={
+          <>
+            {whatsapp && (
+              <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="btn btn--secondary">
+                <Icon name="phone" size={16} /> WhatsApp
+              </a>
+            )}
+            {can('movimentacoes.saida') && (
+              <button type="button" className="btn btn--secondary" onClick={() => setEditing(true)}>
+                <Icon name="edit" size={16} /> Editar
+              </button>
+            )}
+            {can('produtos.excluir') && (
+              <button type="button" className="btn btn--ghost" onClick={() => setDeleting(true)} aria-label="Excluir cliente">
+                <Icon name="trash" size={16} />
+              </button>
+            )}
+          </>
+        }
+      />
+
+      <div className="grid grid--tiles">
+        <Tile label="Compras" value={fmtInteger(customer.purchases)} foot={customer.purchases > 0 ? `${fmtQuantity(customer.units)} ${customer.units === 1 ? 'unidade' : 'unidades'}` : 'Nenhuma saída ainda'} />
+        <Tile label="Valor comprado" value={fmtMoney(customer.value, currency)} foot="Pelo preço de venda na hora da saída" />
+        <Tile label="Ticket médio" value={customer.purchases > 0 ? fmtMoney(ticket, currency) : '—'} foot="Valor por compra" />
+        <Tile
+          label="Última compra"
+          value={customer.lastPurchaseAt ? fmtDate(customer.lastPurchaseAt) : '—'}
+          foot={customer.firstPurchaseAt ? `Cliente desde ${fmtDate(customer.firstPurchaseAt)}` : customer.createdAt ? `Cadastrado em ${fmtDate(customer.createdAt)}` : undefined}
+        />
+      </div>
+
+      {customer.note && (
+        <Card title="Observação">
+          <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{customer.note}</p>
+        </Card>
+      )}
+
+      <div className="grid grid--2">
+        <Card title="O que mais compra" subtitle="Produtos deste cliente, pelo valor">
+          {customer.topProducts.length === 0 ? (
+            <p className="muted" style={{ margin: 0 }}>Quando você registrar uma saída para {customer.name}, os produtos aparecem aqui.</p>
+          ) : (
+            <div className="hbars">
+              {customer.topProducts.map((product) => (
+                <div key={product.productId ?? product.productName} className="hbar">
+                  <div className="row row--between" style={{ gap: 8 }}>
+                    <span className="truncate">{product.productName}</span>
+                    <span className="caption nowrap">
+                      {fmtQuantity(product.units)} {product.unit || 'un'} · {fmtMoney(product.value, currency)}
+                    </span>
+                  </div>
+                  <div className="hbar__track">
+                    <div className="hbar__fill" style={{ width: `${Math.max(4, Math.round(((product.value || product.units) / topMax) * 100))}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+
+        <Card title="Como registrar uma venda">
+          <p className="muted" style={{ marginTop: 0 }}>
+            No Estoque, use <strong>Saída</strong> no produto e escolha {customer.name} em “Cliente”. A compra entra nesta ficha e nos Relatórios.
+          </p>
+          <Link to="/app/estoque" className="btn btn--secondary btn--sm">Ir para o estoque</Link>
+        </Card>
+      </div>
+
+      {can('movimentacoes.ver') && (
+        <Card flush title="Histórico de compras" subtitle="Saídas registradas para este cliente" actions={history.data && history.data.total > 0 ? <Link to={`/app/historico?cliente=${customer.id}`} className="btn btn--ghost btn--sm">Ver no Histórico</Link> : undefined}>
+          {history.isLoading || history.error ? (
+            <QueryState loading={history.isLoading} error={history.error} onRetry={() => void history.refetch()} />
+          ) : (history.data?.items.length ?? 0) === 0 ? (
+            <Empty icon="history" title="Nenhuma compra registrada ainda" />
+          ) : (
+            <>
+              <ul className="list">
+                {history.data!.items.map((movement) => {
+                  const reversal = movement.reversesMovementId !== null;
+                  const units = Math.abs(movement.quantity);
+                  const value = movement.unitValue !== null && movement.unitValue !== undefined ? units * movement.unitValue : null;
+                  return (
+                    <li key={movement.id} className="list__item">
+                      <div className="list__main">
+                        <div className={`list__title truncate ${movement.reversedBy ? 'muted' : ''}`} style={movement.reversedBy ? { textDecoration: 'line-through' } : undefined}>
+                          {reversal ? 'Estorno: ' : ''}{movement.productName}
+                        </div>
+                        <div className="list__sub">
+                          {fmtDateTime(movement.occurredAt)}
+                          {movement.createdByName ? ` · ${movement.createdByName}` : ''}
+                          {movement.reversedBy ? ' · estornada' : ''}
+                          {movement.note ? ` · ${movement.note}` : ''}
+                        </div>
+                      </div>
+                      <div className="list__meta" style={{ textAlign: 'right' }}>
+                        <div className="strong nowrap">{fmtQuantity(units)} {movement.unit || 'un'}</div>
+                        {value !== null && <div className="caption nowrap">{fmtMoney(value, currency)}</div>}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <Pagination page={page} pageSize={HISTORY_PAGE_SIZE} total={history.data!.total} onPage={setPage} />
+            </>
+          )}
+        </Card>
+      )}
+
+      <CustomerForm open={editing} onClose={() => setEditing(false)} customer={customer} />
+      <ConfirmDialog
+        open={deleting}
+        onClose={() => setDeleting(false)}
+        title={`Excluir ${customer.name}?`}
+        description="O cadastro sai da lista. As vendas feitas para este cliente continuam no histórico e nos relatórios, com o nome dele."
+        confirmLabel="Excluir cliente"
+        danger
+        onConfirm={remove}
+      />
+    </div>
+  );
+}

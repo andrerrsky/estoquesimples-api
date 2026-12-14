@@ -114,6 +114,7 @@ public final class WorkspaceSwitch {
             db.delete(LocalDb.TABLE_CONFERENCES, null, null);
             db.delete(LocalDb.TABLE_MOVEMENTS, null, null);
             db.delete(LocalDb.TABLE_PRODUCTS, null, null);
+            db.delete(LocalDb.TABLE_CUSTOMERS, null, null);
             new OutboxRepository(db).clear();
             new SyncMeta(db).clear();
             db.setTransactionSuccessful();

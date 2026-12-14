@@ -182,6 +182,10 @@ public final class RemoteChanges {
         if (OutboxRepository.ENTITY_MOVIMENTACAO.equals(entity)) {
             return applyMovement(data);
         }
+        if (OutboxRepository.ENTITY_CLIENTE.equals(entity)) {
+            return new CustomerRepository(db).applyRemote(data, change.optBoolean("deleted", false))
+                    ? Efeito.APLICADA : Efeito.IGNORADA;
+        }
         return Efeito.IGNORADA;
     }
 
@@ -335,6 +339,12 @@ public final class RemoteChanges {
         values.put("batch_code", optString(data, "batchCode"));
         values.put("manufactured_on", optString(data, "manufacturedOn"));
         values.put("expires_on", optString(data, "expiresOn"));
+        // Cliente da saída e o preço do momento, quando vieram.
+        values.put("customer_uuid", optString(data, "customerId"));
+        values.put("customer_name", optString(data, "customerName"));
+        if (data.has("unitValue") && !data.isNull("unitValue")) {
+            values.put("unit_value", data.optDouble("unitValue", 0d));
+        }
         values.put("rev", 0);
 
         if (db.insert(LocalDb.TABLE_MOVEMENTS, null, values) < 0) {

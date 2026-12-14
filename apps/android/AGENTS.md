@@ -173,6 +173,16 @@ inicial ou pelo `LocalMerge`.
   `help.searched` (`results`; uma vez por busca, 1 s depois da última tecla,
   nunca com o texto digitado).
 
+## Clientes (versão 54, dezembro de 2026)
+
+- **Clientes** (`CustomersActivity`, menu ⋮), ficha (`CustomerDetailActivity`)
+  e **Relatório de clientes** (`CustomerReportActivity`, cartão nos
+  Relatórios). O campo **Cliente** da saída (`ClienteNaSaida`) só aparece
+  com ao menos um cliente cadastrado. Cadastros feitos sem sincronização
+  ficam `pending=1` e entram na fila no começo de `SyncEngine.run`. Teto do
+  gratuito em `EntitlementManager.customerLimit()` (5 sem retrato). Detalhes
+  em [docs/clientes.md](../../docs/clientes.md).
+
 ## Telas de novembro de 2026
 
 - **Validades** (`ExpiryActivity`, menu ⋮): lotes em estoque, o que vence

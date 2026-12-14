@@ -36,7 +36,7 @@ type Row = Record<string, unknown>;
 
 interface Operation {
   opId: string;
-  entity: 'produto' | 'movimentacao';
+  entity: 'produto' | 'movimentacao' | 'cliente';
   op: 'upsert' | 'delete' | 'movement';
   entityId: string;
   baseRev?: number | null;
@@ -164,6 +164,9 @@ function movementView(row: Row) {
     batchCode: text(row['batch_code']),
     manufacturedOn: (row['manufactured_on'] as string | null) ?? null,
     expiresOn: (row['expires_on'] as string | null) ?? null,
+    customerId: (row['customer_id'] as string | null) ?? null,
+    customerName: text(row['customer_name']),
+    unitValue: numOrNull(row['movement_unit_value']),
     balanceAfter: row['balance_after'] === null || row['balance_after'] === undefined ? null : num(row['balance_after']),
     createdByName: text(row['created_by_name']),
     canCancel: !reversed && type !== 'cancelamento' && row['product_id'] !== null && row['product_deleted_at'] === null,
@@ -269,6 +272,7 @@ export class InventoryService {
   async listMovements(tx: Transaction, workspaceId: string, query: ListMovementsQuery) {
     const filters: SQL[] = [sql`true`];
     if (query.productId) filters.push(sql`m.product_id = ${query.productId}`);
+    if (query.customerId) filters.push(sql`m.customer_id = ${query.customerId}`);
     if (query.direction === 'in') filters.push(sql`m.quantity > 0`);
     if (query.direction === 'out') filters.push(sql`m.quantity < 0`);
     if (query.direction === 'adjust') filters.push(sql`m.type IN ('ajuste', 'edicao', 'cancelamento')`);
@@ -290,6 +294,7 @@ export class InventoryService {
         SELECT sm.id, sm.product_id, sm.product_name, sm.type, sm.quantity, sm.note, sm.occurred_at, sm.recorded_at,
                sm.reverses_movement_id, sm.change_seq,
                sm.batch_code, sm.manufactured_on, sm.expires_on,
+               sm.customer_id, sm.customer_name, sm.unit_value AS movement_unit_value,
                p.name AS current_name, p.unit, p.deleted_at AS product_deleted_at,
                CASE WHEN sm.product_id IS NULL OR p.id IS NULL THEN NULL ELSE
                  p.quantity_cache - coalesce(sum(sm.quantity) OVER (
@@ -1034,6 +1039,7 @@ export class InventoryService {
         quantity: signed,
         occurredAt,
         note: body.note || null,
+        ...(body.type === 'saida' && body.customerId ? await this.customerPayload(tx, ctx.workspaceId, body.customerId) : {}),
         // Saída não escolhe lote: o que sai é decidido pela validade (FEFO),
         // então guardar lote numa saída só criaria um segundo saldo possível.
         ...(body.type === 'entrada' ? this.batchPayload(body) : {}),
@@ -1090,6 +1096,11 @@ export class InventoryService {
         occurredAt: Date.now(),
         note: note || `Estorno de ${MOVEMENT_LABEL[String(original['type'])] ?? 'movimentação'}`,
         reversesMovementId: movementId,
+        // O estorno de uma venda continua sendo do mesmo cliente: é o que
+        // tira a compra cancelada do relatório dele.
+        customerId: (original['customer_id'] as string | null) ?? null,
+        customerName: (original['customer_name'] as string | null) ?? null,
+        unitValue: numOrNull(original['unit_value']),
         // Sem isto o estorno de uma entrada tiraria do saldo do produto sem
         // tirar do lote: a conta de validade continuaria contando mercadoria
         // que voltou para o fornecedor.
@@ -1103,6 +1114,16 @@ export class InventoryService {
     const results = await this.push(tx, ctx, [operation]);
     this.assertApplied(results.get(operation.opId));
     return { movementId: id, product: await this.getProduct(tx, ctx.workspaceId, original['product_id'] as string) };
+  }
+
+  /** Id e nome do cliente para a saída; cliente inexistente é recusado. */
+  private async customerPayload(tx: Transaction, workspaceId: string, customerId: string) {
+    const rows = await tx.execute<Row>(
+      sql`SELECT name FROM customers WHERE workspace_id = ${workspaceId} AND id = ${customerId} AND deleted_at IS NULL`,
+    );
+    const customer = rows.rows[0];
+    if (!customer) throw notFound('Cliente não encontrado.');
+    return { customerId, customerName: customer['name'] as string };
   }
 
   /** Edição em massa: ajuste de quantidade, categoria ou fornecedor. */

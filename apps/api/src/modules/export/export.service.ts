@@ -158,6 +158,8 @@ export class ExportService {
       'quantity',
       'occurred_at',
       'note',
+      // No fim, para não deslocar as colunas de quem já lê este arquivo.
+      'customer_name',
     ];
     const lines = [header.map(csvCell).join(',')];
     for (const row of rows) {
@@ -170,6 +172,7 @@ export class ExportService {
           String(row.quantity),
           String(row.occurredAt),
           row.note ?? '',
+          row.customerName ?? '',
         ]
           .map(csvCell)
           .join(','),
@@ -235,6 +238,8 @@ export class ExportService {
       note: row.note,
       recordedAt: row.recordedAt.getTime(),
       reversesMovementId: row.reversesMovementId,
+      customerId: row.customerId,
+      customerName: row.customerName,
     }));
   }
 }

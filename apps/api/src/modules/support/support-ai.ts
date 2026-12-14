@@ -71,6 +71,7 @@ const FEATURE_LABEL: Record<string, string> = {
   [Feature.ANALYSIS]: 'análise avançada',
   [Feature.IMAGES_MB]: 'armazenamento de fotos (MB)',
   'marca.personalizada': 'identidade visual da empresa',
+  [Feature.CUSTOMERS]: 'clientes cadastrados',
 };
 
 /**
@@ -79,7 +80,7 @@ const FEATURE_LABEL: Record<string, string> = {
  * quer dizer "sem limite", e dizer isso faria a IA responder "análise
  * avançada: sem limite" no lugar de "sim".
  */
-const NUMERIC_FEATURES = new Set<string>([Feature.PRODUCTS, Feature.MEMBERS, Feature.DEVICES, Feature.IMAGES_MB]);
+const NUMERIC_FEATURES = new Set<string>([Feature.PRODUCTS, Feature.MEMBERS, Feature.DEVICES, Feature.IMAGES_MB, Feature.CUSTOMERS]);
 
 /** Como um recurso do plano é descrito para a IA. */
 function describeFeature(featureKey: string, enabled: boolean, limitValue: number | null): string {
