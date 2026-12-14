@@ -2,7 +2,6 @@ package br.com.gameloop.estoquesimples;
 
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -20,12 +19,14 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.TimeZone;
 
 import br.com.gameloop.estoquesimples.analytics.Analytics;
 import br.com.gameloop.estoquesimples.branding.BrandStore;
 import br.com.gameloop.estoquesimples.data.Customer;
 import br.com.gameloop.estoquesimples.data.CustomerReport;
 import br.com.gameloop.estoquesimples.data.CustomerRepository;
+import br.com.gameloop.estoquesimples.data.Periodo;
 
 /**
  * Ficha do cliente: contato (com atalho para ligar e para o WhatsApp), os
@@ -44,10 +45,14 @@ public class CustomerDetailActivity extends BaseActivity {
         context.startActivity(new Intent(context, CustomerDetailActivity.class).putExtra(EXTRA_ID, uuid));
     }
 
+    private static final String STATE_PERIODO = "periodo";
+
     private LinearLayout container;
     private String uuid;
     private Customer cliente;
     private boolean todas;
+    /** Padrão "Tudo": a ficha abre com a história inteira do cliente. */
+    private Periodo periodo = Periodo.atalho(Periodo.TUDO, System.currentTimeMillis(), TimeZone.getDefault());
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -74,34 +79,54 @@ public class CustomerDetailActivity extends BaseActivity {
             finish();
             return;
         }
-        List<CustomerReport.Sale> compras;
+        List<CustomerReport.Sale> vida;
         synchronized (MainActivity.DB_LOCK) {
             CustomerRepository repo = new CustomerRepository(MainActivity.stock);
             cliente = repo.get(uuid);
-            compras = cliente == null ? new ArrayList<>() : repo.sales(0L, uuid);
+            vida = cliente == null ? new ArrayList<>() : repo.sales(0L, Periodo.SEM_FIM, uuid);
         }
         if (cliente == null) {
             // Excluído em outro aparelho enquanto a ficha estava aberta.
             finish();
             return;
         }
+        // As compras de um cliente são poucas: lê a vida toda uma vez e recorta
+        // o período aqui. "Cliente desde" e "última compra" usam a vida toda.
+        long primeira = Long.MAX_VALUE;
+        List<CustomerReport.Sale> compras = new ArrayList<>();
+        for (CustomerReport.Sale s : vida) {
+            primeira = Math.min(primeira, s.when);
+            if (periodo.contem(s.when)) compras.add(s);
+        }
         Collections.sort(compras, (a, b) -> Long.compare(b.when, a.when));
 
-        cabecalho();
-        numeros();
-        if (!compras.isEmpty()) {
-            produtos(compras);
-            historico(compras);
-        } else {
-            TextView vazio = text("Nenhuma compra ainda.\n\nAo dar saída de um produto, escolha "
-                    + cliente.name + " no campo Cliente: a compra aparece aqui.",
-                    R.style.TextAppearance_Estoque_Supporting);
-            vazio.setPadding(0, dp(20), 0, 0);
-            container.addView(vazio);
+        cabecalho(vida.isEmpty() ? 0L : primeira);
+        if (vida.isEmpty()) {
+            container.addView(CustomerUi.vazio(this, "Nenhuma compra ainda.\nNa saída, escolha "
+                    + cliente.name + " no campo Cliente."));
+            return;
         }
+
+        View chips = PeriodChips.build(this, periodo, "customer_detail", p -> {
+            periodo = p;
+            todas = false;
+            render();
+        });
+        container.addView(CustomerUi.topo(this, chips, CustomerUi.ANTES_DA_SECAO));
+        numeros(compras);
+        if (compras.isEmpty()) {
+            container.addView(CustomerUi.vazio(this, "Nenhuma compra " + trecho() + "."));
+            return;
+        }
+        produtos(compras);
+        historico(compras);
     }
 
-    private void cabecalho() {
+    private String trecho() {
+        return periodo.trecho(System.currentTimeMillis(), TimeZone.getDefault());
+    }
+
+    private void cabecalho(long primeiraCompra) {
         LinearLayout topo = new LinearLayout(this);
         topo.setOrientation(LinearLayout.HORIZONTAL);
         topo.setGravity(Gravity.CENTER_VERTICAL);
@@ -114,24 +139,29 @@ public class CustomerDetailActivity extends BaseActivity {
         textos.setLayoutParams(tp);
         textos.addView(text(cliente.name, R.style.TextAppearance_Estoque_Title));
         StringBuilder sub = new StringBuilder();
-        if (cliente.document != null) sub.append(cliente.document);
-        if (cliente.email != null) {
+        for (String parte : new String[]{cliente.phone, cliente.document, cliente.email}) {
+            if (parte == null) continue;
             if (sub.length() > 0) sub.append(" · ");
-            sub.append(cliente.email);
+            sub.append(parte);
         }
         if (sub.length() > 0) {
-            textos.addView(text(sub.toString(), R.style.TextAppearance_Estoque_Caption));
+            TextView contato = text(sub.toString(), R.style.TextAppearance_Estoque_Caption);
+            contato.setPadding(0, dp(2), 0, 0);
+            textos.addView(contato);
         }
         topo.addView(textos);
         container.addView(topo);
 
+        if (primeiraCompra > 0) {
+            TextView vida = text("Cliente desde " + data(primeiraCompra) + " · última compra "
+                    + data(cliente.lastPurchaseAt), R.style.TextAppearance_Estoque_Caption);
+            container.addView(CustomerUi.topo(this, vida, CustomerUi.ENTRE_BLOCOS));
+        }
+
         if (cliente.phone != null) {
             LinearLayout acoes = new LinearLayout(this);
             acoes.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            ap.topMargin = dp(14);
-            acoes.setLayoutParams(ap);
+            CustomerUi.topo(this, acoes, CustomerUi.ENTRE_BLOCOS);
             acoes.addView(botao("Ligar", v -> abrir(Uri.parse("tel:" + cliente.phone), "phone")));
             acoes.addView(botao("WhatsApp", v -> abrir(Uri.parse("https://wa.me/"
                     + whatsapp(cliente.phone)), "whatsapp")));
@@ -139,130 +169,92 @@ public class CustomerDetailActivity extends BaseActivity {
         }
         if (cliente.note != null) {
             TextView nota = text(cliente.note, R.style.TextAppearance_Estoque_Body_Muted);
-            nota.setPadding(0, dp(12), 0, 0);
-            container.addView(nota);
+            nota.setBackgroundResource(R.drawable.bg_surface);
+            nota.setPadding(dp(16), dp(12), dp(16), dp(12));
+            container.addView(CustomerUi.topo(this, nota, CustomerUi.ENTRE_BLOCOS));
         }
     }
 
-    private void numeros() {
-        LinearLayout grade = new LinearLayout(this);
-        grade.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        gp.topMargin = dp(18);
-        grade.setLayoutParams(gp);
-        grade.addView(tile(String.valueOf(cliente.purchases),
-                cliente.purchases == 1 ? "compra" : "compras"));
-        grade.addView(tile(CurrencyHelper.formatQuantity(cliente.units), "unidades"));
-        grade.addView(tile(CurrencyHelper.formatCurrency(this, cliente.value), "em compras"));
-        container.addView(grade);
-
-        if (cliente.purchases > 0) {
-            String linha = "Valor médio " + CurrencyHelper.formatCurrency(this, cliente.averageTicket())
-                    + " · última compra " + data(cliente.lastPurchaseAt);
-            TextView t = text(linha, R.style.TextAppearance_Estoque_Caption);
-            t.setPadding(0, dp(8), 0, 0);
-            container.addView(t);
+    private void numeros(List<CustomerReport.Sale> compras) {
+        int n = compras.size();
+        double unidades = 0;
+        double valor = 0;
+        for (CustomerReport.Sale s : compras) {
+            unidades += s.units;
+            valor += s.value;
         }
+        container.addView(CustomerUi.tiles(this, new String[][]{
+                {String.valueOf(n), "Compras"},
+                {CurrencyHelper.formatQuantity(unidades), "Unidades"},
+                {CurrencyHelper.formatCurrency(this, valor), "Valor"},
+                {n > 0 ? CurrencyHelper.formatCurrency(this, valor / n) : "—", "Ticket médio"},
+        }));
     }
 
     private void produtos(List<CustomerReport.Sale> compras) {
-        container.addView(secao("O que mais leva"));
+        container.addView(CustomerUi.secao(this, "O que mais leva"));
         for (CustomerReport.ProductRow p : CustomerReport.topProducts(compras, 5)) {
-            container.addView(linha(p.name,
+            container.addView(CustomerUi.linha(this, p.name,
                     CurrencyHelper.formatQuantity(p.units) + " un. · "
-                            + Texto.plural(p.purchases, "vez", "vezes"),
-                    p.value > 0 ? CurrencyHelper.formatCurrency(this, p.value) : null));
+                            + Texto.plural(p.purchases, "compra", "compras"),
+                    p.value > 0 ? CurrencyHelper.formatCurrency(this, p.value) : null, null));
         }
     }
 
     private void historico(List<CustomerReport.Sale> compras) {
-        container.addView(secao("Compras"));
+        container.addView(CustomerUi.secao(this, "Compras"));
         int n = todas ? compras.size() : Math.min(COMPRAS_VISIVEIS, compras.size());
         for (int i = 0; i < n; i++) {
             CustomerReport.Sale s = compras.get(i);
-            container.addView(linha(s.productName == null ? "(produto removido)" : s.productName,
+            container.addView(CustomerUi.linha(this,
+                    s.productName == null ? "(produto removido)" : s.productName,
                     data(s.when) + " · " + CurrencyHelper.formatQuantity(s.units) + " un.",
-                    s.value > 0 ? CurrencyHelper.formatCurrency(this, s.value) : null));
+                    s.value > 0 ? CurrencyHelper.formatCurrency(this, s.value) : null, null));
         }
         if (n < compras.size()) {
-            TextView mais = text("Ver todas as " + compras.size() + " compras",
+            TextView mais = text("Ver todas (" + compras.size() + ")",
                     R.style.TextAppearance_Estoque_Section);
             mais.setTextColor(BrandStore.color(this, R.color.color_accent));
-            mais.setPadding(0, dp(14), 0, dp(4));
+            mais.setGravity(Gravity.CENTER);
+            mais.setPadding(0, dp(12), 0, dp(12));
             mais.setOnClickListener(v -> {
                 todas = true;
                 render();
             });
-            container.addView(mais);
+            container.addView(CustomerUi.topo(this, mais, CustomerUi.ENTRE_ITENS));
         }
-        TextView dica = text("Compras estornadas não entram na conta.",
-                R.style.TextAppearance_Estoque_Caption);
-        dica.setPadding(0, dp(12), 0, 0);
-        container.addView(dica);
+        TextView dica = text("Estornos não entram na conta.", R.style.TextAppearance_Estoque_Caption);
+        container.addView(CustomerUi.topo(this, dica, CustomerUi.ENTRE_BLOCOS));
     }
 
     // ------------------------------------------------------------------
 
-    private View tile(String valor, String rotulo) {
-        LinearLayout t = new LinearLayout(this);
-        t.setOrientation(LinearLayout.VERTICAL);
-        t.setBackgroundResource(R.drawable.bg_surface);
-        t.setPadding(dp(12), dp(12), dp(12), dp(12));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        lp.rightMargin = dp(8);
-        t.setLayoutParams(lp);
-        TextView v = text(valor, R.style.TextAppearance_Estoque_Value);
-        v.setMaxLines(1);
-        v.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        t.addView(v);
-        t.addView(text(rotulo, R.style.TextAppearance_Estoque_Caption));
-        return t;
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString(STATE_PERIODO, periodo.chave);
     }
 
-    private TextView secao(String titulo) {
-        TextView t = text(titulo, R.style.TextAppearance_Estoque_Label);
-        t.setPadding(0, dp(24), 0, dp(4));
-        return t;
-    }
-
-    private View linha(String titulo, String detalhe, String valor) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackgroundResource(R.drawable.bg_surface);
-        row.setPadding(dp(14), dp(12), dp(14), dp(12));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(6);
-        row.setLayoutParams(lp);
-        LinearLayout textos = new LinearLayout(this);
-        textos.setOrientation(LinearLayout.VERTICAL);
-        textos.setLayoutParams(new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        TextView t = text(titulo, R.style.TextAppearance_Estoque_Body);
-        t.setTypeface(null, Typeface.BOLD);
-        textos.addView(t);
-        textos.addView(text(detalhe, R.style.TextAppearance_Estoque_Caption));
-        row.addView(textos);
-        if (valor != null) {
-            TextView v = text(valor, R.style.TextAppearance_Estoque_Body);
-            v.setLayoutParams(new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-            v.setPadding(dp(8), 0, 0, 0);
-            row.addView(v);
+    @Override
+    protected void onRestoreInstanceState(Bundle state) {
+        super.onRestoreInstanceState(state);
+        String chave = state.getString(STATE_PERIODO);
+        // O intervalo livre não volta (o calendário pode ser reaberto); os atalhos voltam.
+        if (chave != null && !Periodo.DATAS.equals(chave)) {
+            periodo = Periodo.atalho(chave, System.currentTimeMillis(), TimeZone.getDefault());
         }
-        return row;
     }
 
     private TextView botao(String rotulo, View.OnClickListener click) {
         TextView b = new TextView(this, null, 0, R.style.Widget_Estoque_Button_Secondary_Compact);
         b.setText(rotulo);
         b.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = dp(8);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        // Dois botões dividindo a largura, com o espaço padrão entre eles.
+        if (!"Ligar".equals(rotulo)) {
+            lp.leftMargin = dp(CustomerUi.ENTRE_ITENS);
+        }
         b.setLayoutParams(lp);
         b.setOnClickListener(click);
         return b;
@@ -320,8 +312,7 @@ public class CustomerDetailActivity extends BaseActivity {
         if (id == MENU_EXCLUIR && cliente != null) {
             new AlertDialog.Builder(this)
                     .setTitle("Excluir " + cliente.name + "?")
-                    .setMessage("O cliente sai da lista. As saídas já registradas continuam no "
-                            + "histórico com o nome dele.")
+                    .setMessage("Sai da lista. As compras continuam no histórico.")
                     .setNegativeButton("Cancelar", null)
                     .setPositiveButton("Excluir", (d, w) -> {
                         boolean ok;

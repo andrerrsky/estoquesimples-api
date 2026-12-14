@@ -251,6 +251,10 @@ export interface Customer {
 }
 
 export interface CustomerDetail extends Customer {
+  /** Compras, unidades, valor e produtos são deste período. */
+  range: ReportRange;
+  /** Compras de sempre: diz se o vazio é do período ou do cliente. */
+  lifetimePurchases: number;
   firstPurchaseAt: string | null;
   topProducts: Array<{ productId: string | null; productName: string; unit: string | null; purchases: number; units: number; value: number }>;
 }
@@ -266,6 +270,7 @@ export interface CustomerRank {
 
 export interface CustomerReport {
   period: ReportPeriod;
+  range: ReportRange;
   customers: number;
   totals: {
     sales: number;
@@ -320,10 +325,18 @@ export interface Page<T> {
   total: number;
 }
 
-export type ReportPeriod = 'today' | '7d' | '30d' | '90d' | 'all';
+export type ReportPeriod = 'today' | '7d' | '30d' | '90d' | 'year' | 'lastYear' | 'all' | 'custom';
+
+/** Período que a API usou, em dias da loja (`from` null = desde o início). */
+export interface ReportRange {
+  period: ReportPeriod;
+  from: string | null;
+  to: string;
+}
 
 export interface ReportSummary {
   period: ReportPeriod;
+  range: ReportRange;
   products: number;
   stockValue: number;
   /** Valor do estoque pelo preço de custo (só produtos com custo informado). */

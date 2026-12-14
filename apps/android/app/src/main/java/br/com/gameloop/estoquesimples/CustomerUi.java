@@ -54,11 +54,10 @@ public final class CustomerUi {
         Analytics.track(activity, "customer.limit_reached",
                 Analytics.props("origin", origem, "limit", String.valueOf(limite)));
         new AlertDialog.Builder(activity)
-                .setTitle("Limite de clientes do plano gratuito")
-                .setMessage("O plano gratuito guarda até " + limite + " clientes. No Equipe, "
-                        + "o cadastro de clientes é ilimitado — com histórico e relatório de "
-                        + "quem compra mais para todos eles.")
-                .setPositiveButton("Conhecer o Equipe",
+                .setTitle("Limite do plano gratuito")
+                .setMessage("O gratuito guarda até " + limite + " clientes. No Equipe, "
+                        + "clientes sem limite.")
+                .setPositiveButton("Ver o Equipe",
                         (d, w) -> SubscriptionActivity.open(activity, "customer_limit"))
                 .setNegativeButton("Agora não", null)
                 .show();
@@ -84,7 +83,7 @@ public final class CustomerUi {
 
         TextInputLayout nome = FormValidation.addField(box, "Nome",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
-        TextInputLayout telefone = FormValidation.addField(box, "Telefone ou WhatsApp (opcional)",
+        TextInputLayout telefone = FormValidation.addField(box, "Telefone (opcional)",
                 InputType.TYPE_CLASS_PHONE);
         TextInputLayout email = FormValidation.addField(box, "E-mail (opcional)",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
@@ -170,6 +169,150 @@ public final class CustomerUi {
         bg.setColor(BrandStore.color(activity, R.color.color_brand));
         view.setBackground(bg);
         return view;
+    }
+
+    // ------------------------------------------------------------------
+    // Blocos das telas de clientes, com um espaçamento só:
+    //   16 dp dentro dos cartões, 12 dp entre blocos, 8 dp entre itens de
+    //   lista e entre o título de uma seção e o conteúdo, 24 dp antes de
+    //   cada seção e 16 dp acima de botões.
+    // ------------------------------------------------------------------
+
+    static final int ENTRE_BLOCOS = 12;
+    static final int ENTRE_ITENS = 8;
+    static final int ANTES_DA_SECAO = 24;
+    static final int ACIMA_DO_BOTAO = 16;
+
+    /** Texto em largura total. */
+    static TextView text(Activity activity, String value, int style) {
+        TextView view = new TextView(activity);
+        view.setTextAppearance(style);
+        view.setText(value);
+        view.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        return view;
+    }
+
+    /** Afasta a vista do bloco de cima. */
+    static <V extends android.view.View> V topo(Activity activity, V view, int dp) {
+        LinearLayout.LayoutParams lp = view.getLayoutParams() instanceof LinearLayout.LayoutParams
+                ? (LinearLayout.LayoutParams) view.getLayoutParams()
+                : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(activity, dp);
+        view.setLayoutParams(lp);
+        return view;
+    }
+
+    /** Título de seção ("Quem compra mais"). */
+    static TextView secao(Activity activity, String titulo) {
+        TextView t = text(activity, titulo, R.style.TextAppearance_Estoque_Section);
+        t.setPadding(0, dp(activity, ANTES_DA_SECAO), 0, dp(activity, ENTRE_ITENS));
+        return t;
+    }
+
+    /**
+     * Grade de números em duas colunas, com 8 dp só entre os cartões (a borda
+     * direita alinha com o resto da tela). Cada par é {valor, rótulo}.
+     */
+    static LinearLayout tiles(Activity activity, String[][] pares) {
+        LinearLayout grade = new LinearLayout(activity);
+        grade.setOrientation(LinearLayout.VERTICAL);
+        topo(activity, grade, ENTRE_BLOCOS);
+        for (int i = 0; i < pares.length; i += 2) {
+            LinearLayout linha = new LinearLayout(activity);
+            linha.setOrientation(LinearLayout.HORIZONTAL);
+            linha.setBaselineAligned(false);
+            if (i > 0) topo(activity, linha, ENTRE_ITENS);
+            linha.addView(tile(activity, pares[i][0], pares[i][1], false));
+            if (i + 1 < pares.length) {
+                linha.addView(tile(activity, pares[i + 1][0], pares[i + 1][1], true));
+            }
+            grade.addView(linha);
+        }
+        return grade;
+    }
+
+    private static android.view.View tile(Activity activity, String valor, String rotulo, boolean direita) {
+        LinearLayout t = new LinearLayout(activity);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setBackgroundResource(R.drawable.bg_surface);
+        int p = dp(activity, 16);
+        t.setPadding(p, dp(activity, 12), p, dp(activity, 12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+        if (direita) lp.leftMargin = dp(activity, ENTRE_ITENS);
+        t.setLayoutParams(lp);
+        TextView r = text(activity, rotulo, R.style.TextAppearance_Estoque_Caption);
+        t.addView(r);
+        TextView v = text(activity, valor, R.style.TextAppearance_Estoque_Section);
+        v.setMaxLines(1);
+        v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        v.setPadding(0, dp(activity, 2), 0, 0);
+        t.addView(v);
+        return t;
+    }
+
+    /** Cartão de lista: título em negrito, detalhe embaixo e valor à direita. */
+    static LinearLayout linha(Activity activity, String titulo, String detalhe, String valor,
+                              android.view.View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackgroundResource(R.drawable.bg_surface);
+        int p = dp(activity, 16);
+        row.setPadding(p, dp(activity, 12), p, dp(activity, 12));
+        topo(activity, row, ENTRE_ITENS);
+        if (click != null) {
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setOnClickListener(click);
+        }
+        LinearLayout textos = new LinearLayout(activity);
+        textos.setOrientation(LinearLayout.VERTICAL);
+        textos.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView t = text(activity, titulo, R.style.TextAppearance_Estoque_Body);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setMaxLines(2);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        textos.addView(t);
+        if (detalhe != null) {
+            TextView d = text(activity, detalhe, R.style.TextAppearance_Estoque_Caption);
+            d.setPadding(0, dp(activity, 2), 0, 0);
+            textos.addView(d);
+        }
+        row.addView(textos);
+        if (valor != null) {
+            TextView v = text(activity, valor, R.style.TextAppearance_Estoque_Body);
+            v.setTypeface(null, Typeface.BOLD);
+            LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            vp.leftMargin = dp(activity, 12);
+            v.setLayoutParams(vp);
+            row.addView(v);
+        }
+        return row;
+    }
+
+    /** Botão primário em largura total, afastado do texto de cima. */
+    static TextView botaoPrimario(Activity activity, String rotulo, android.view.View.OnClickListener click) {
+        TextView b = new TextView(activity, null, 0, R.style.Widget_Estoque_Button_Primary);
+        b.setText(rotulo);
+        b.setGravity(Gravity.CENTER);
+        b.setOnClickListener(click);
+        topo(activity, b, ACIMA_DO_BOTAO);
+        return b;
+    }
+
+    /** Aviso de lista vazia: texto curto, centralizado, com respiro. */
+    static TextView vazio(Activity activity, String texto) {
+        TextView t = text(activity, texto, R.style.TextAppearance_Estoque_Supporting);
+        t.setGravity(Gravity.CENTER);
+        int p = dp(activity, 16);
+        t.setBackgroundResource(R.drawable.bg_surface);
+        t.setPadding(p, dp(activity, 20), p, dp(activity, 20));
+        topo(activity, t, ENTRE_BLOCOS);
+        return t;
     }
 
     private static void set(TextInputLayout layout, String value) {

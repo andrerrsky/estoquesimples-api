@@ -78,6 +78,35 @@ public class CustomerReportTest {
     }
 
     @Test
+    public void sumidosSaoQuemComprouAntesENadaNoIntervalo() {
+        Map<String, String> clientes = new HashMap<>();
+        clientes.put("a", "Ana");
+        clientes.put("b", "Bruno");
+        clientes.put("c", "Carla");
+        clientes.put("d", "Davi");
+        List<CustomerReport.Sale> vendas = new ArrayList<>();
+        vendas.add(venda("a", "p", 1, 10, 50));   // antes
+        vendas.add(venda("a", "p", 1, 10, 150));  // dentro: não sumiu
+        vendas.add(venda("b", "p", 1, 10, 40));   // só antes: sumiu
+        vendas.add(venda("b", "p", 1, 10, 80));
+        vendas.add(venda("c", "p", 1, 10, 250));  // só depois do intervalo: não comprou antes
+        vendas.add(venda("d", "p", 1, 10, 90));   // antes e depois, nada dentro: sumiu no período
+        vendas.add(venda("d", "p", 1, 10, 300));
+        vendas.add(venda("excluido", "p", 1, 10, 10));
+        vendas.add(venda(null, "p", 1, 10, 10));
+
+        List<CustomerReport.Row> sumidos = CustomerReport.inactive(vendas, clientes, 100, 200, 5);
+        assertEquals(2, sumidos.size());
+        assertEquals("Davi", sumidos.get(0).name);
+        assertEquals(90L, sumidos.get(0).lastPurchaseAt);
+        assertEquals("Bruno", sumidos.get(1).name);
+        assertEquals(2, sumidos.get(1).purchases);
+
+        assertEquals(1, CustomerReport.inactive(vendas, clientes, 100, 200, 1).size());
+        assertTrue(CustomerReport.inactive(vendas, clientes, 0, Periodo.SEM_FIM, 5).isEmpty());
+    }
+
+    @Test
     public void iniciais() {
         assertEquals("MO", Customer.initials("Maria  Obras"));
         assertEquals("J", Customer.initials("joão"));

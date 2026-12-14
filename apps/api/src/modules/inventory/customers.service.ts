@@ -8,12 +8,8 @@ import { Feature, planLimitReached } from '../billing/plan-limits.js';
 import { SyncService } from '../sync/sync.service.js';
 import type { Operation, OperationResult } from '../sync/sync.schemas.js';
 import type { InventoryContext } from './inventory.service.js';
-import type {
-  CreateCustomerBody,
-  ListCustomersQuery,
-  ReportPeriod,
-  UpdateCustomerBody,
-} from './inventory.schemas.js';
+import type { CreateCustomerBody, ListCustomersQuery, UpdateCustomerBody } from './inventory.schemas.js';
+import { chartRange, inRange, rangeView, resolveRange, type Range, type RangeQuery } from './period.js';
 
 type Row = Record<string, unknown>;
 
@@ -27,21 +23,12 @@ const FOLD_TO = 'aaaaaaeeeeiiiiooooouuuucn';
 const fold = (column: SQL): SQL => sql`translate(lower(coalesce(${column}, '')), ${FOLD_FROM}, ${FOLD_TO})`;
 const foldText = (value: string): string => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-/** Início do período no fuso da loja; `all` = desde sempre. */
-export function periodStart(period: ReportPeriod): SQL {
-  if (period === 'today') {
-    return sql`(date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo')`;
-  }
-  if (period === 'all') return sql`'-infinity'::timestamptz`;
-  return sql`now() - ${`${period === '7d' ? 7 : period === '30d' ? 30 : 90} days`}::interval`;
-}
-
 /**
  * Saídas que contam como compra: tipo saída (ou o legado "venda") ainda não
  * estornadas. Quantidade e valor vêm positivos. O valor usa o preço guardado
  * na própria saída e, nas antigas (antes do retrato existir), o preço de hoje.
  */
-function salesCte(workspaceId: string, from: SQL): SQL {
+function salesCte(workspaceId: string, when: SQL = sql`true`): SQL {
   return sql`
     WITH vendas AS (
       SELECT m.id, m.customer_id, m.product_id, coalesce(p.name, m.product_name) AS product_name, p.unit,
@@ -52,7 +39,7 @@ function salesCte(workspaceId: string, from: SQL): SQL {
       LEFT JOIN products p ON p.workspace_id = m.workspace_id AND p.id = m.product_id
       WHERE m.workspace_id = ${workspaceId}
         AND m.type IN ('saida', 'venda')
-        AND m.occurred_at >= ${from}
+        AND ${when}
         AND NOT EXISTS (
           SELECT 1 FROM stock_movements r
           WHERE r.workspace_id = m.workspace_id AND r.reverses_movement_id = m.id
@@ -105,7 +92,7 @@ export class CustomersService {
           ? sql`s.last_purchase_at DESC NULLS LAST, lower(c.name)`
           : sql`lower(c.name)`;
     const rows = await tx.execute<Row>(sql`
-      ${salesCte(workspaceId, sql`'-infinity'::timestamptz`)}
+      ${salesCte(workspaceId)}
       SELECT c.*, s.purchases, s.units, s.value, s.last_purchase_at
       FROM customers c
       LEFT JOIN (
@@ -119,30 +106,40 @@ export class CustomersService {
     return { items: rows.rows.map(customerView), total: rows.rows.length };
   }
 
-  /** Ficha do cliente: dados, totais e os produtos que ele mais leva. */
-  async get(tx: Transaction, workspaceId: string, customerId: string) {
+  /**
+   * Ficha do cliente: dados, totais e os produtos que ele mais leva.
+   * Compras, unidades, valor e produtos são do período; primeira e última
+   * compra são de sempre (dizem há quanto tempo é cliente e se sumiu).
+   */
+  async get(tx: Transaction, workspaceId: string, customerId: string, query: RangeQuery = { period: 'all' }) {
+    const range = resolveRange(query);
+    const within = inRange(sql`occurred_at`, range);
     const rows = await tx.execute<Row>(sql`
-      ${salesCte(workspaceId, sql`'-infinity'::timestamptz`)}
+      ${salesCte(workspaceId)}
       SELECT c.*,
-             (SELECT count(*)::int FROM vendas WHERE customer_id = c.id) AS purchases,
-             (SELECT sum(qty) FROM vendas WHERE customer_id = c.id) AS units,
-             (SELECT sum(val) FROM vendas WHERE customer_id = c.id) AS value,
+             (SELECT count(*)::int FROM vendas WHERE customer_id = c.id AND ${within}) AS purchases,
+             (SELECT sum(qty) FROM vendas WHERE customer_id = c.id AND ${within}) AS units,
+             (SELECT sum(val) FROM vendas WHERE customer_id = c.id AND ${within}) AS value,
              (SELECT max(occurred_at) FROM vendas WHERE customer_id = c.id) AS last_purchase_at,
-             (SELECT min(occurred_at) FROM vendas WHERE customer_id = c.id) AS first_purchase_at
+             (SELECT min(occurred_at) FROM vendas WHERE customer_id = c.id) AS first_purchase_at,
+             (SELECT count(*)::int FROM vendas WHERE customer_id = c.id) AS lifetime_purchases
       FROM customers c
       WHERE c.workspace_id = ${workspaceId} AND c.id = ${customerId} AND c.deleted_at IS NULL
     `);
     const row = rows.rows[0];
     if (!row) throw notFound('Cliente não encontrado.');
     const products = await tx.execute<Row>(sql`
-      ${salesCte(workspaceId, sql`'-infinity'::timestamptz`)}
+      ${salesCte(workspaceId)}
       SELECT product_id, max(product_name) AS product_name, max(unit) AS unit,
              count(*)::int AS purchases, sum(qty) AS units, sum(val) AS value
-      FROM vendas WHERE customer_id = ${customerId}
-      GROUP BY product_id ORDER BY sum(qty) DESC LIMIT 10
+      FROM vendas WHERE customer_id = ${customerId} AND ${within}
+      GROUP BY product_id ORDER BY sum(val) DESC, sum(qty) DESC LIMIT 10
     `);
     return {
       ...customerView(row),
+      range: rangeView(range),
+      /** Compras de sempre, para a tela saber se o vazio é do período ou do cliente. */
+      lifetimePurchases: num(row['lifetime_purchases']),
       firstPurchaseAt: iso(row['first_purchase_at']),
       topProducts: products.rows.map((p) => ({
         productId: text(p['product_id']),
@@ -209,9 +206,10 @@ export class CustomersService {
    * Relatório de clientes no período: quem compra mais, quem compra menos,
    * quanto das saídas tem cliente e quem sumiu (comprava e parou).
    */
-  async report(tx: Transaction, workspaceId: string, period: ReportPeriod) {
-    const from = periodStart(period);
-    const cte = salesCte(workspaceId, from);
+  async report(tx: Transaction, workspaceId: string, query: RangeQuery) {
+    const range: Range = resolveRange(query);
+    const cte = salesCte(workspaceId, inRange(sql`m.occurred_at`, range));
+    const chart = salesCte(workspaceId, chartRange(sql`m.occurred_at`, range));
     const perCustomer = sql`
       SELECT c.id, c.name, count(v.id)::int AS purchases, coalesce(sum(v.qty), 0) AS units,
              coalesce(sum(v.val), 0) AS value, max(v.occurred_at) AS last_purchase_at
@@ -233,22 +231,25 @@ export class CustomersService {
       `),
       tx.execute<Row>(sql`${cte} ${perCustomer} ORDER BY value DESC, units DESC, lower(c.name)`),
       tx.execute<Row>(sql`
-        ${cte}
+        ${chart}
         SELECT to_char(occurred_at AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS day,
                count(*)::int AS sales, coalesce(sum(val), 0) AS value,
                count(*) FILTER (WHERE customer_id IS NOT NULL)::int AS sales_with_customer
         FROM vendas GROUP BY 1 ORDER BY 1
       `),
-      // Compraram alguma vez, mas não no período: a lista de quem chamar de volta.
-      period === 'all'
+      // Compraram antes do período e nada dentro dele: a lista de quem chamar de volta.
+      range.open
         ? Promise.resolve({ rows: [] as Row[] })
         : tx.execute<Row>(sql`
-            ${salesCte(workspaceId, sql`'-infinity'::timestamptz`)}
+            ${salesCte(workspaceId)}
             SELECT c.id, c.name, max(v.occurred_at) AS last_purchase_at, count(v.id)::int AS purchases
             FROM customers c JOIN vendas v ON v.customer_id = c.id
             WHERE c.workspace_id = ${workspaceId} AND c.deleted_at IS NULL
+              AND v.occurred_at < ${range.from}
+              AND NOT EXISTS (
+                SELECT 1 FROM vendas d WHERE d.customer_id = c.id AND d.occurred_at >= ${range.from} AND d.occurred_at < ${range.to}
+              )
             GROUP BY c.id, c.name
-            HAVING max(v.occurred_at) < ${from}
             ORDER BY max(v.occurred_at) DESC LIMIT 20
           `),
       tx.execute<{ total: number }>(
@@ -269,7 +270,8 @@ export class CustomersService {
     const buying = num(t['buying_customers']);
     const valueWithCustomer = num(t['value_with_customer']);
     return {
-      period,
+      period: range.period,
+      range: rangeView(range),
       customers: customersCount.rows[0]?.total ?? 0,
       totals: {
         sales,

@@ -71,6 +71,7 @@ export const AnalyticsEventName = {
   CUSTOMER_SELECTED_ON_SALE: 'customer.selected_on_sale',
   CUSTOMERS_VIEWED: 'customers.viewed',
   CUSTOMERS_REPORT_VIEWED: 'customers.report_viewed',
+  CUSTOMER_PERIOD: 'customer.period',
 
   // Relatórios, importação e exportação
   REPORT_GENERATED: 'report.generated',
@@ -199,7 +200,8 @@ export const ANALYTICS_EVENT_CATALOG: AnalyticsEventDefinition[] = [
   { name: 'customer.deleted', source: 'app', description: 'Cliente excluído (as vendas continuam no histórico).' },
   { name: 'customer.selected_on_sale', source: 'app', description: 'Saída registrada com cliente escolhido.' },
   { name: 'customers.viewed', source: 'app', description: 'Lista de clientes aberta.', properties: { customers: 'quantidade' } },
-  { name: 'customers.report_viewed', source: 'app', description: 'Relatório de clientes aberto.', properties: { period: 'today | 7d | 30d | 90d | all' } },
+  { name: 'customers.report_viewed', source: 'app', description: 'Relatório de clientes aberto.', properties: { period: 'today | 7d | 30d | 90d | year | lastYear | all | custom' } },
+  { name: 'customer.period', source: 'app', description: 'Período trocado na ficha ou no relatório de clientes (app 55).', properties: { screen: 'customer_detail | customer_report', period: 'chave do atalho ou datas' } },
   { name: 'report.generated', source: 'app', description: 'Relatório gerado.', properties: { format: 'pdf | texto' } },
   { name: 'analysis.viewed', source: 'app', description: 'Análise de estoque aberta.' },
   { name: 'analysis.preview_viewed', source: 'app', description: 'Prévia da Análise Avançada (plano gratuito) com os números do próprio estoque.', properties: { surface: 'web | android', hasNumbers: 'se havia algo a mostrar', stalled: 'produtos parados', runningOut: 'produtos que acabam em 15 dias' } },

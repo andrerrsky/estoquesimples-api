@@ -79,7 +79,7 @@ public class CustomersActivity extends BaseActivity {
 
     private void montarCabecalho() {
         busca = new EditText(this);
-        busca.setHint("Buscar por nome, telefone ou documento");
+        busca.setHint("Buscar cliente");
         busca.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         busca.setBackgroundResource(R.drawable.bg_search);
         busca.setSingleLine(true);
@@ -100,7 +100,7 @@ public class CustomersActivity extends BaseActivity {
         ordens.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(10);
+        lp.topMargin = dp(CustomerUi.ENTRE_BLOCOS);
         ordens.setLayoutParams(lp);
         String[] rotulos = {"A–Z", "Compram mais", "Recentes"};
         String[] chaves = {CustomerRepository.SORT_NAME, CustomerRepository.SORT_VALUE,
@@ -109,7 +109,7 @@ public class CustomersActivity extends BaseActivity {
             TextView chip = new TextView(this);
             chip.setText(rotulos[i]);
             chip.setBackgroundResource(R.drawable.bg_chip_toggle);
-            chip.setPadding(dp(14), dp(7), dp(14), dp(7));
+            chip.setPadding(dp(14), dp(8), dp(14), dp(8));
             chip.setTypeface(null, Typeface.BOLD);
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -181,15 +181,12 @@ public class CustomersActivity extends BaseActivity {
         if (limite != EntitlementManager.SEM_LIMITE) {
             resumo.append(" de ").append(limite).append(" no plano gratuito");
         }
-        TextView resumoView = text(resumo.toString(), R.style.TextAppearance_Estoque_Supporting);
-        resumoView.setPadding(0, dp(12), 0, 0);
+        TextView resumoView = text(resumo.toString(), R.style.TextAppearance_Estoque_Caption);
+        resumoView.setPadding(0, dp(CustomerUi.ENTRE_BLOCOS), 0, dp(4));
         lista.addView(resumoView);
 
         if (clientes.isEmpty()) {
-            TextView nada = text("Nenhum cliente encontrado para essa busca.",
-                    R.style.TextAppearance_Estoque_Supporting);
-            nada.setPadding(0, dp(16), 0, 0);
-            lista.addView(nada);
+            lista.addView(CustomerUi.vazio(this, "Nenhum cliente encontrado."));
             return;
         }
         for (Customer c : clientes) {
@@ -206,21 +203,19 @@ public class CustomersActivity extends BaseActivity {
         TextView titulo = text("Saiba quem compra de você", R.style.TextAppearance_Estoque_Title);
         titulo.setGravity(Gravity.CENTER);
         box.addView(titulo);
-        TextView corpo = text("Cadastre seus clientes e escolha quem levou a mercadoria ao dar "
-                        + "saída. Você vê o histórico de compras de cada um e, nos Relatórios, "
-                        + "quem compra mais, quem compra menos e quem sumiu.\n\n"
-                        + "É opcional: enquanto não houver cliente cadastrado, a saída continua "
-                        + "igual.",
+        TextView corpo = text("Escolha o cliente na saída e veja o histórico de cada um e "
+                        + "quem compra mais.",
                 R.style.TextAppearance_Estoque_Supporting);
         corpo.setGravity(Gravity.CENTER);
-        corpo.setPadding(0, dp(8), 0, dp(20));
+        corpo.setPadding(0, dp(CustomerUi.ENTRE_ITENS), 0, 0);
         box.addView(corpo);
+        TextView opcional = text("É opcional: sem clientes, a saída fica igual.",
+                R.style.TextAppearance_Estoque_Caption);
+        opcional.setGravity(Gravity.CENTER);
+        opcional.setPadding(0, dp(CustomerUi.ENTRE_ITENS), 0, 0);
+        box.addView(opcional);
 
-        TextView botao = new TextView(this, null, 0, R.style.Widget_Estoque_Button_Primary);
-        botao.setText("Cadastrar primeiro cliente");
-        botao.setGravity(Gravity.CENTER);
-        botao.setOnClickListener(v -> novo());
-        box.addView(botao);
+        box.addView(CustomerUi.botaoPrimario(this, "Cadastrar primeiro cliente", v -> novo()));
         return box;
     }
 
@@ -229,11 +224,10 @@ public class CustomersActivity extends BaseActivity {
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setBackgroundResource(R.drawable.bg_surface);
-        int pad = dp(14);
-        card.setPadding(pad, pad, pad, pad);
+        card.setPadding(dp(16), dp(12), dp(16), dp(12));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.topMargin = dp(10);
+        params.topMargin = dp(CustomerUi.ENTRE_ITENS);
         card.setLayoutParams(params);
         card.setClickable(true);
         card.setFocusable(true);
@@ -245,7 +239,7 @@ public class CustomersActivity extends BaseActivity {
         textos.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        tp.leftMargin = dp(14);
+        tp.leftMargin = dp(12);
         textos.setLayoutParams(tp);
         TextView nome = text(c.name, R.style.TextAppearance_Estoque_Section);
         nome.setMaxLines(1);
@@ -259,7 +253,7 @@ public class CustomersActivity extends BaseActivity {
                     R.style.TextAppearance_Estoque_Value);
             valor.setLayoutParams(new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-            valor.setPadding(dp(8), 0, 0, 0);
+            valor.setPadding(dp(12), 0, 0, 0);
             card.addView(valor);
         }
         return card;
@@ -267,15 +261,15 @@ public class CustomersActivity extends BaseActivity {
 
     private String linhaResumo(Customer c) {
         if (c.purchases == 0) {
-            return c.phone != null ? c.phone + " · nenhuma compra ainda" : "Nenhuma compra ainda";
+            return c.phone != null ? c.phone + " · sem compras" : "Sem compras";
         }
-        return Texto.plural(c.purchases, "compra", "compras") + " · última em "
+        return Texto.plural(c.purchases, "compra", "compras") + " · última "
                 + new SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(new Date(c.lastPurchaseAt));
     }
 
     private void novo() {
         CustomerUi.showForm(this, null, null, "customers", (uuid, nome) -> {
-            Feedback.show(this, "Cliente " + nome + " cadastrado.");
+            Feedback.show(this, nome + " cadastrado.");
             render();
         });
     }

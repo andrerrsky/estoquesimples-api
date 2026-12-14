@@ -123,7 +123,7 @@ sem campanha.
 | Eventos de uso, o que o painel entende | [docs/analytics.md](docs/analytics.md) |
 | Conferência de estoque (contagem física, limite do gratuito) | [docs/conferencia-de-estoque.md](docs/conferencia-de-estoque.md) |
 | Lote, fabricação e validade (opcional, por empresa; web e app) | [docs/lote-e-validade.md](docs/lote-e-validade.md) |
-| Clientes: cadastro, cliente na saída, ficha, relatório (web e app 54) | [docs/clientes.md](docs/clientes.md) |
+| Clientes: cadastro, cliente na saída, ficha, relatório, período por datas (web; app 54/55) | [docs/clientes.md](docs/clientes.md) |
 | Novidades do app, aviso de versão nova, versões no painel | [docs/novidades-do-app.md](docs/novidades-do-app.md) |
 | Suporte pelo app e chat, resposta automática por IA, escalonamento | [docs/support.md](docs/support.md) |
 | Notificações e push (FCM) | [docs/notifications.md](docs/notifications.md) · [docs/push.md](docs/push.md) |
