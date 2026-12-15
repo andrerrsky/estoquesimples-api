@@ -683,6 +683,11 @@ code,
   padding: 4px 10px;
   font-size: var(--fs-supporting);
 }
+/* O "padding: 4px 10px" acima apagava o espaço da seta: o texto passava por baixo dela. */
+.select.select--sm {
+  padding-right: 32px;
+  background-position: right 8px center;
+}
 .checkbox {
   display: inline-flex;
   align-items: center;
@@ -2232,4 +2237,25 @@ code,
   color: inherit;
   text-decoration: underline dotted;
   text-underline-offset: 2px;
+}
+
+/* Regras de resposta ao cliente, acima do campo de resposta do chamado. */
+.reply-rules {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-content);
+  padding: 10px 14px;
+  font-size: var(--fs-caption);
+  color: var(--text-muted);
+}
+.reply-rules summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+}
+.reply-rules ul {
+  margin: 8px 0 2px;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
 }

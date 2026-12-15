@@ -107,8 +107,14 @@ public final class SplashActivity extends AppCompatActivity {
      * @param escura ícones escuros, para fundo claro.
      */
     private void pintarBarraDeStatus(int corDeFundo, boolean escura) {
-        getWindow().setStatusBarColor(androidx.core.content.ContextCompat.getColor(this, corDeFundo));
-        getWindow().setNavigationBarColor(androidx.core.content.ContextCompat.getColor(this, corDeFundo));
+        // No Android 15+ (targetSdk 36) a janela é de ponta a ponta e essas
+        // chamadas são descontinuadas e ignoradas: o fundo da tela já aparece
+        // atrás das barras. Só valem abaixo disso (aviso do Play Vitals).
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            int cor = androidx.core.content.ContextCompat.getColor(this, corDeFundo);
+            getWindow().setStatusBarColor(cor);
+            getWindow().setNavigationBarColor(cor);
+        }
         androidx.core.view.WindowInsetsControllerCompat controlador =
                 androidx.core.view.WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         controlador.setAppearanceLightStatusBars(escura);

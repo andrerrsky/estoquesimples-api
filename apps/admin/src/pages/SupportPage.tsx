@@ -352,6 +352,8 @@ export function TicketDetailPage() {
   const queryKey = ['support', 'ticket', ticketId];
   const query = useQuery({ queryKey, queryFn: () => api.get<TicketDetail>(`/support/tickets/${ticketId}`), refetchInterval: 30_000 });
   const stats = useQuery({ queryKey: ['support', 'stats'], queryFn: () => api.get<Stats>('/support/stats') });
+  // As mesmas regras que a IA segue (docs/regras-de-resposta.md), à vista de quem responde.
+  const replyRules = useQuery({ queryKey: ['support', 'reply-rules'], queryFn: () => api.get<{ rules: string[] }>('/support/reply-rules'), staleTime: Infinity });
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey });
@@ -487,6 +489,16 @@ export function TicketDetailPage() {
           {can('support') && (
             <Card title={internal ? 'Nota interna' : 'Responder'} subtitle={internal ? 'Fica só no painel; o usuário não é avisado' : ticket.reachableDevices > 0 ? 'O aparelho recebe um push com o começo da resposta' : 'Sem aparelho com push: a resposta fica na conversa e o aviso vai por e-mail, se houver'}>
               <form onSubmit={submit} className="stack stack--tight">
+                {!internal && replyRules.data && (
+                  <details className="reply-rules" open>
+                    <summary>Regras de resposta — leia antes de enviar</summary>
+                    <ul>
+                      {replyRules.data.rules.map((rule) => (
+                        <li key={rule}>{rule}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
                 <textarea
                   className="textarea"
                   rows={6}

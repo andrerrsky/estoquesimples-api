@@ -1,10 +1,14 @@
 import { AppError, ErrorCode } from '../../platform/http/errors.js';
+import { PRODUCT_FACT_LINES } from '../blog/product-facts.js';
+import { nameAlreadyUsed, replyRulesPrompt } from '../support/reply-rules.js';
 
 /**
  * Cliente mínimo da API de chat da OpenAI, só para rascunhar respostas a
  * avaliações. Implementado sobre `fetch`, sem SDK: é uma chamada.
  */
 const API_URL = 'https://api.openai.com/v1/chat/completions';
+
+const firstName = (name: string): string => name.trim().split(/\s+/)[0] ?? name;
 const TIMEOUT_MS = 30_000;
 
 export interface ReviewDraftInput {
@@ -39,14 +43,25 @@ export interface SupportDraftInput {
   maxLength: number;
 }
 
-const SUPPORT_SYSTEM_PROMPT = `Você é da equipe de suporte do aplicativo Android "Estoque Simples" e escreve a próxima resposta numa solicitação aberta pelo app.
-O Estoque Simples é um app brasileiro de controle de estoque para pequenos negócios: cadastro de produtos com foto e código de barras, entradas e saídas, histórico, relatórios em PDF, importação/exportação por planilha, backup, e um plano pago (assinatura pelo Google Play) que liga a sincronização em nuvem e o uso em equipe com vários aparelhos. Sem assinatura os dados ficam só no aparelho.
-Regras:
-- Responda em português do Brasil, como uma pessoa do time: cordial, direta, sem formalidade excessiva e sem emojis. Trate a pessoa pelo nome se ele for informado.
-- Responda ao que foi perguntado. Se for um problema, use o diagnóstico (versão do app, Android, assinatura, sincronização, operações pendentes) para orientar passos concretos; se faltar informação, faça no máximo duas perguntas objetivas.
-- Nunca prometa prazos, recursos futuros, reembolsos ou descontos. Reembolsos de assinatura são feitos pelo Google Play.
-- Não invente funcionalidades que o app não tem. Não peça senha.
-- Texto corrido, sem títulos, listas numeradas longas, assinatura ou aspas. Máximo de {MAX} caracteres.`;
+/**
+ * Rascunho de resposta no painel. Mesmas regras da resposta automática
+ * (`support/reply-rules.ts`) e os mesmos fatos do produto; uma pessoa lê
+ * antes de enviar.
+ */
+function supportDraftSystemPrompt(maxLength: number): string {
+  return [
+    'Você é do time de atendimento do Estoque Simples e escreve a próxima resposta numa solicitação de suporte, em português do Brasil.',
+    '',
+    'O QUE O PRODUTO É E FAZ (só pode citar o que está aqui):',
+    ...PRODUCT_FACT_LINES.map((line) => `- ${line}`),
+    '',
+    'REGRAS DE RESPOSTA:',
+    replyRulesPrompt(),
+    '- Responda ao que foi perguntado por último. Se faltar informação, faça no máximo uma pergunta objetiva.',
+    '- Não peça senha. Sem emoji, sem título, sem lista longa, sem assinatura, sem aspas.',
+    `- No máximo ${maxLength} caracteres.`,
+  ].join('\n');
+}
 
 /** O corpo de erro da OpenAI: `{ "error": { "code", "type", "message" } }`. */
 async function openAiError(response: Response): Promise<{ code: string | null; message: string | null }> {
@@ -176,8 +191,11 @@ export class OpenAiClient {
     const context = [
       `Assunto: ${input.subject}`,
       `Categoria: ${input.category}`,
-      input.userName ? `Nome da pessoa: ${input.userName}.` : 'A pessoa não informou o nome.',
-      input.signedIn ? 'A pessoa tem conta no app.' : 'A pessoa usa o app sem conta (dados só no aparelho).',
+      input.userName ? `Primeiro nome da pessoa: ${firstName(input.userName)}.` : 'A pessoa não informou o nome.',
+      input.userName && nameAlreadyUsed(firstName(input.userName), input.transcript.filter((entry) => entry.author === 'suporte').map((entry) => entry.body))
+        ? 'Já chamamos a pessoa pelo nome numa resposta anterior: não use o nome de novo.'
+        : null,
+      input.signedIn ? 'A pessoa tem conta.' : 'A pessoa não estava conectada a uma conta de onde escreveu (pode ter conta e só não ter entrado).',
       input.device ? `Aparelho: ${input.device}.` : null,
       input.diagnostics ? `Diagnóstico enviado pelo app: ${input.diagnostics}` : null,
       input.instructions ? `Orientação de quem vai responder: ${input.instructions}` : null,
@@ -188,7 +206,7 @@ export class OpenAiClient {
       .filter((line) => line !== null)
       .join('\n');
 
-    const text = await this.complete(SUPPORT_SYSTEM_PROMPT.replace('{MAX}', String(input.maxLength)), context, 700);
+    const text = await this.complete(supportDraftSystemPrompt(input.maxLength), context, 700);
     return text.length > input.maxLength ? `${text.slice(0, input.maxLength - 1).trimEnd()}…` : text;
   }
 

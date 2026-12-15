@@ -17,25 +17,29 @@
     
     <!-- Assinatura (oferta atual) -->
     <string name="subscription_title">Assinatura</string>
-    <string name="subscription_hero_title">Cadastre o estoque inteiro e veja onde está o seu dinheiro</string>
-    <string name="subscription_hero_subtitle">O plano Equipe tira o limite de produtos, liga a Análise Avançada e libera conferências sem limite. Vale para quem toca a loja sozinho e para quem tem ajuda.</string>
+    <string name="subscription_hero_title">Tire os limites do seu estoque</string>
+    <string name="subscription_hero_subtitle">Produtos, clientes e conferências sem limite, e a Análise Avançada. Para quem trabalha sozinho ou com equipe.</string>
     <string name="subscription_hero_title_limit">Você chegou ao limite do plano gratuito</string>
-    <string name="subscription_hero_subtitle_limit">Nada foi apagado: o estoque no aparelho continua funcionando. A cópia na nuvem fica pausada até você assinar. Com o plano Equipe ela volta na hora, sem limite de produtos, com a Análise Avançada e conferências sem limite.</string>
+    <string name="subscription_hero_subtitle_limit">Nada foi apagado e o app continua funcionando. Só a cópia na nuvem está pausada. Com o plano Equipe ela volta na hora.</string>
     <string name="subscription_hero_title_analysis">Veja onde está o dinheiro do seu estoque</string>
-    <string name="subscription_hero_subtitle_analysis">A Análise Avançada mostra o que está parado, o que vende mais e quando cada produto vai acabar, com os seus números. Ela vem no plano Equipe, com produtos sem limite.</string>
+    <string name="subscription_hero_subtitle_analysis">Mostra o que está parado, o que mais vende e quando cada produto vai acabar. Vem no plano Equipe.</string>
     <string name="subscription_go_account_hint">Leva menos de um minuto. Depois você volta direto para cá.</string>
-    <string name="subscription_free_summary_signed_out">Com uma conta grátis, seus dados ficam na nuvem, em todos os seus aparelhos, com um limite de produtos. O plano Equipe tira o teto.</string>
+    <string name="subscription_free_summary_signed_out">No plano grátis: até 30 produtos, 5 clientes, 3 conferências por mês, 100 MB de fotos e só você na conta.</string>
     <string name="subscription_hero_title_active">Plano Equipe ativo</string>
-    <string name="subscription_hero_subtitle_active">Produtos sem limite, Análise Avançada, conferências sem limite e a identidade visual da empresa estão liberados. Se alguém for te ajudar, entra sem custo a mais.</string>
+    <string name="subscription_hero_subtitle_active">Produtos, clientes, conferências e pessoas sem limite, Análise Avançada e a sua marca no app estão liberados.</string>
     <string name="subscription_hero_title_legacy_pro">Falta pouco para o estoque sem limite</string>
-    <string name="subscription_hero_subtitle_legacy_pro">Você já tem a Análise Avançada neste aparelho. O plano Equipe tira o limite de produtos na nuvem e libera conferências sem limite.</string>
+    <string name="subscription_hero_subtitle_legacy_pro">Você já tem a Análise Avançada neste aparelho. O plano Equipe tira o limite de produtos, clientes e conferências.</string>
     <string name="subscription_benefits_title">O que o plano Equipe libera</string>
-    <string name="subscription_benefit_sync">Produtos sem limite na nuvem: cadastre o estoque inteiro, no celular e no computador</string>
-    <string name="subscription_benefit_devices">Análise Avançada: o que vende, o que está parado e quanto dinheiro está na prateleira</string>
-    <string name="subscription_benefit_backup">Conferências de estoque sem limite, com histórico de cada balanço</string>
-    <string name="subscription_benefit_customers">Clientes sem limite: veja quem compra mais e o histórico de cada um</string>
-    <string name="subscription_benefit_premium">Sua marca no app e na web, com mais espaço para fotos dos produtos</string>
-    <string name="subscription_benefit_brand">Se alguém for te ajudar: funcionários e sócios entram sem custo por pessoa</string>
+    <string name="subscription_benefit_products">Produtos sem limite</string>
+    <string name="subscription_benefit_analysis">Análise Avançada: o que mais vende, o que está parado e quanto vale o estoque</string>
+    <string name="subscription_benefit_counts">Conferências de estoque sem limite, com histórico</string>
+    <string name="subscription_benefit_customers">Clientes sem limite</string>
+    <string name="subscription_benefit_team">Pessoas sem limite na equipe, sem cobrança por pessoa</string>
+    <string name="subscription_benefit_photos">5.000 MB para fotos dos produtos</string>
+    <string name="subscription_benefit_brand">Sua marca (logotipo e cores) no app e na web</string>
+    <!-- Resumo do grátis com o teto real de produtos e clientes da empresa (SubscriptionActivity.renderFreeSummary); %s = "30 produtos", "5 clientes" (Texto.plural). -->
+    <string name="subscription_free_summary_limits">No plano grátis: até %1$s, %2$s, 3 conferências por mês, 100 MB de fotos e só você na conta.</string>
+    <string name="subscription_free_summary_used">Você já usa %1$s de %2$s.</string>
     <string name="subscription_cta">Assinar</string>
     <string name="subscription_cta_with_price">Assinar — %1$s/mês</string>
     <string name="subscription_price_suffix">/ mês</string>
@@ -46,14 +50,14 @@
     <string name="open_web_version">Abrir a versão web (já conectado)</string>
     <string name="subscription_go_account">Entrar ou criar conta para assinar</string>
     <string name="subscription_retry">Tentar novamente</string>
-    <string name="subscription_legal">A cobrança é feita pela Google Play na conta Google deste aparelho. Cancelamento e forma de pagamento ficam no Google Play. Cancelar a assinatura não apaga nada: a empresa volta ao plano gratuito, que continua sincronizando para o proprietário dentro do teto de produtos.</string>
+    <string name="subscription_legal">A cobrança é feita pela Google Play, na conta Google deste aparelho. Cancele quando quiser no Google Play. Se cancelar, nada é apagado: a empresa volta ao plano grátis.</string>
     <string name="subscription_legacy_title">Já adquiriu a antiga Versão PRO?</string>
     <string name="subscription_legacy_body">Essa compra não está mais à venda. Se você já a fez, recupere-a aqui para manter os recursos premium neste aparelho.</string>
     <string name="subscription_legacy_restore">Recuperar compra antiga</string>
     <string name="subscription_legacy_active">Sua antiga Versão PRO está ativa neste aparelho. Os recursos premium permanecem; equipe e produtos sem limite são do plano Equipe.</string>
     <string name="subscription_legacy_recognized">Compra antiga reconhecida. Seus benefícios PRO foram restaurados neste aparelho.</string>
     <string name="menu_subscription">Plano Equipe</string>
-    <string name="subscription_free_summary">No plano gratuito você já tem seus dados na nuvem, em todos os seus aparelhos, com um limite de produtos. O plano Equipe tira o teto.</string>
+    <string name="subscription_free_summary">No plano grátis: produtos limitados, até 5 clientes, 3 conferências por mês, 100 MB de fotos e só você na conta.</string>
 
     <!-- Restauração da compra única antiga (não é oferta de venda) -->
     <string name="pro_restoring">Verificando compras anteriores…</string>

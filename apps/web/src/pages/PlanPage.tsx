@@ -4,9 +4,9 @@ import { Link, useSearchParams } from 'react-router-dom';
 
 import { api, ApiError, errorMessage } from '../api/client';
 import { checkout, getCoupon, getPix } from '../api/promo';
-import type { BillingCycle, BillingOverview, CheckoutResult, PaymentView, PromoPrices, SubscriptionState, WorkspacePromo } from '../api/types';
+import type { BillingCycle, BillingOverview, CheckoutResult, Entitlement, PaymentView, PromoPrices, SubscriptionState, WorkspacePromo } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { Icon } from '../components/Icon';
+import { Icon, type IconName } from '../components/Icon';
 import { Badge, Card, ConfirmDialog, Field, KeyValue, Meter, Modal, Notice, PageHeader, QueryState, useToast } from '../components/ui';
 import { track } from '../lib/analytics';
 import { fmtCents, fmtDate, fmtInteger } from '../lib/format';
@@ -389,7 +389,7 @@ export function PlanPage() {
         </Notice>
       )}
 
-      {offer && <PromoCard offer={offer} onPick={pickOffer} />}
+      {offer && <PromoCard offer={offer} onPick={pickOffer} freeLimits={onFreePlan ? entitlement?.limits ?? null : null} />}
 
       {showPix && (
         <PixPanel
@@ -721,7 +721,58 @@ function PaymentPanel({
  * anual em destaque (é assim que o lojista compara preço), o total à vista
  * pequeno logo abaixo e um só botão. O mensal fica num link discreto.
  */
-function PromoCard({ offer, onPick }: { offer: Offer; onPick: (cycle: Cycle) => void }) {
+/**
+ * O que o plano Equipe libera, em frases curtas: o ganho em negrito e, para
+ * quem está no gratuito, o limite que sai ("Hoje: até 30"). Os números vêm
+ * dos direitos da empresa (Painel › Planos), não do código.
+ */
+function EquipeBenefits({ freeLimits }: { freeLimits: Entitlement['limits'] | null }) {
+  const today = (limit: number | null | undefined, unit: string) =>
+    freeLimits && typeof limit === 'number' ? `Hoje: até ${fmtInteger(limit)} ${unit}` : null;
+  const items: Array<{ icon: IconName; title: string; text: string; now?: string | null }> = [
+    { icon: 'users', title: 'Toda a equipe no mesmo estoque', text: 'Pessoas sem limite, e não se cobra por pessoa.', now: freeLimits ? 'Hoje: só você' : null },
+    { icon: 'box', title: 'Produtos sem limite', text: 'Cadastre tudo o que vende, sem teto.', now: today(freeLimits?.products, 'produtos') },
+    { icon: 'user', title: 'Clientes sem limite', text: 'Quem comprou o quê, quando e quanto.', now: today(freeLimits?.customers, 'clientes') },
+    { icon: 'trend', title: 'Análise Avançada', text: 'O que vende, o que encalha e quanto você lucra.' },
+    { icon: 'check', title: 'Conferências sem limite', text: 'Contagem do estoque quando quiser, com histórico.', now: freeLimits ? 'Hoje: 3 por mês' : null },
+    { icon: 'camera', title: 'Mais espaço para fotos', text: '5.000 MB para as fotos dos produtos.', now: freeLimits && typeof freeLimits.images === 'number' ? `Hoje: ${fmtInteger(freeLimits.images)} MB` : null },
+    { icon: 'palette', title: 'Sua marca no sistema', text: 'Logo, cores e página de entrada da sua empresa.' },
+    { icon: 'monitor', title: 'Celular e computador', text: 'Os mesmos dados no app Android e no navegador.' },
+  ];
+  return (
+    <section className="equipe-benefits" aria-labelledby="equipe-benefits-title">
+      <h2 id="equipe-benefits-title" className="equipe-benefits__title">O que você ganha no plano Equipe</h2>
+      <ul className="equipe-benefits__list">
+        {items.map((item) => (
+          <li key={item.title} className="equipe-benefits__item">
+            <span className="equipe-benefits__icon" aria-hidden="true">
+              <Icon name={item.icon} size={18} />
+            </span>
+            <span>
+              <strong>{item.title}</strong>
+              <span className="equipe-benefits__text">{item.text}</span>
+              {item.now && <span className="equipe-benefits__now">{item.now}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Sinais de confiança perto do botão de pagar: o que costuma travar a compra. */
+function TrustRow() {
+  return (
+    <ul className="trust-row" aria-label="Garantias">
+      <li><Icon name="lock" size={15} /> Pagamento seguro</li>
+      <li><Icon name="refresh" size={15} /> Cancele quando quiser, sem multa</li>
+      <li><Icon name="card" size={15} /> Pix, cartão ou boleto no anual</li>
+      <li><Icon name="shield" size={15} /> Seus dados continuam seus</li>
+    </ul>
+  );
+}
+
+function PromoCard({ offer, onPick, freeLimits }: { offer: Offer; onPick: (cycle: Cycle) => void; freeLimits: Entitlement['limits'] | null }) {
   const until = endDayLabel(offer.endsAt);
   const t = promoTexts(offer);
   // O selo compara com o mensal sem desconto (mesmo número da faixa do topo).
@@ -729,6 +780,7 @@ function PromoCard({ offer, onPick }: { offer: Offer; onPick: (cycle: Cycle) => 
   const off = Math.max(0, Math.floor((1 - perMonth / offer.monthly.fullCents) * 100));
   return (
     <section className="promo-hero" aria-labelledby="promo-card-title">
+      <div className="promo-hero__top">
       <div className="promo-hero__eyebrow">
         <span className="promo-bar__tag">{offer.label ?? 'Oferta'}</span>
         {until && <span>até {until}</span>}
@@ -742,13 +794,22 @@ function PromoCard({ offer, onPick }: { offer: Offer; onPick: (cycle: Cycle) => 
       <p className="promo-hero__total">
         Plano anual: {t.yearlyPromo} uma vez, no lugar de <s>{t.yearlyFull}</s>. {t.yearlyRenewal}
       </p>
-      <p className="promo-hero__lead">Produtos ilimitados, equipe e Análise Avançada.</p>
       <button type="button" className="btn btn--promo btn--lg btn--block" onClick={() => onPick('YEARLY')}>
         Assinar o plano anual
       </button>
       <button type="button" className="promo-hero__alt" onClick={() => onPick('MONTHLY')}>
-        Prefere pagar por mês? {t.monthlyFirst} no {t.monthlyFirstLabel}, depois {t.monthlyFull}
+        Prefere pagar por mês? {t.monthlyFirst} {t.monthlyFirstLabel === '1º mês' ? 'no' : 'nos'} {t.monthlyFirstLabel}, depois {t.monthlyFull}
       </button>
+      </div>
+      <div className="promo-hero__body">
+        <EquipeBenefits freeLimits={freeLimits} />
+        <div className="promo-hero__close">
+          <button type="button" className="btn btn--primary btn--lg" onClick={() => onPick('YEARLY')}>
+            Assinar por {t.yearlyPerMonth}/mês
+          </button>
+          <TrustRow />
+        </div>
+      </div>
     </section>
   );
 }
@@ -1359,7 +1420,7 @@ function CheckoutDialog({
                   ) : promo !== null && couponTexts ? (
                     <>
                       <span className="option__was">De {fmtCents(option.totalCents)}</span>
-                      <span className="option__price">{fmtCents(promo)}<small> no {couponTexts.monthlyFirstLabel}</small></span>
+                      <span className="option__price">{fmtCents(promo)}<small> {couponTexts.monthlyFirstLabel === '1º mês' ? 'no' : 'nos'} {couponTexts.monthlyFirstLabel}</small></span>
                       <span className="option__sub">Depois {couponTexts.monthlyFull}/mês, com aviso antes.</span>
                     </>
                   ) : (

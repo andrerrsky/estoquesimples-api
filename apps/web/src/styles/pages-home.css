@@ -494,10 +494,10 @@
   counter-increment: cena;
   display: flex;
   gap: 18px;
-  font-size: 19px;
-  font-weight: 700;
-  line-height: 1.4;
-  letter-spacing: -0.01em;
+  /* Mesmo tamanho e peso dos dois lados: a cena e a solução se leem como par. */
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.55;
   color: var(--hm-ink);
 }
 .hm-compare__pain::before {
@@ -511,7 +511,8 @@
 .hm-compare__fix {
   display: flex;
   align-items: center;
-  font-size: 16px;
+  font-size: 17px;
+  font-weight: 500;
   line-height: 1.55;
   color: var(--hm-ink);
   background: var(--brand-tint);
@@ -1030,7 +1031,7 @@
   }
   .hm-compare__pain {
     padding: 22px 20px 14px;
-    font-size: 17px;
+    font-size: 16px;
     gap: 12px;
   }
   .hm-compare__pain::before {
@@ -1040,7 +1041,7 @@
     margin: 0 16px 18px;
     padding: 14px 16px;
     border-radius: 12px;
-    font-size: 15px;
+    font-size: 16px;
   }
 }
 

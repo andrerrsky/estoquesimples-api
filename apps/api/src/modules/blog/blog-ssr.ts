@@ -182,7 +182,7 @@ function shell(inner: string, authedHint = false): string {
   return `<div class="site blog" data-ssr="blog">
 <header class="landing__nav">
   <a href="/" class="row strong" style="gap:10px;color:var(--text)"><img src="/icon.svg" alt="" width="28" height="28" style="border-radius:7px"> Estoque Simples</a>
-  <span class="spacer"></span>
+  <nav class="public-nav" aria-label="Site"><a href="/blog">Blog</a><a href="/plataformas">Onde usar</a><a href="/ajuda">Ajuda</a></nav>
   <a href="${authedHint ? '/app' : '/entrar'}" class="btn btn--secondary btn--sm">Entrar</a>
 </header>
 ${inner}

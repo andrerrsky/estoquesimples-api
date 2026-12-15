@@ -347,14 +347,100 @@
 }
 
 /* ---- Cartão único da página Plano (oferta ativa) --------------------------- */
+/* Em cima, o preço (faixa azul); embaixo, o que se ganha e o fechamento com as
+   garantias — o caminho de leitura de uma página de planos: preço, valor,
+   botão de novo perto das dúvidas que travam a compra. */
 .promo-hero {
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border);
+  background: var(--surface-content);
+  overflow: hidden;
+}
+.promo-hero__top {
   display: grid;
   gap: 14px;
   justify-items: start;
   padding: 24px;
-  border-radius: var(--radius-card);
   background: linear-gradient(135deg, var(--brand-dark) 0%, var(--brand) 100%);
   color: #ffffff;
+}
+.promo-hero__body {
+  display: grid;
+  gap: 20px;
+  padding: 24px;
+}
+.promo-hero__close {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.equipe-benefits__title {
+  margin: 0 0 14px;
+  font-size: var(--fs-section);
+  font-weight: 700;
+}
+.equipe-benefits__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+}
+.equipe-benefits__item {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  font-size: var(--fs-supporting);
+  line-height: 1.4;
+}
+.equipe-benefits__item strong {
+  display: block;
+  color: var(--text);
+}
+.equipe-benefits__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+.equipe-benefits__text {
+  display: block;
+  color: var(--text-muted);
+}
+.equipe-benefits__now {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: var(--fs-caption);
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+
+.trust-row {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: var(--fs-label);
+  color: var(--text-muted);
+}
+.trust-row li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.trust-row svg {
+  color: var(--success);
 }
 .promo-hero__eyebrow {
   display: flex;
@@ -408,8 +494,18 @@
 .promo-hero__alt:hover {
   opacity: 1;
 }
+@media (max-width: 720px) {
+  .equipe-benefits__list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .promo-hero__close .btn {
+    width: 100%;
+  }
+}
 @media (max-width: 480px) {
-  .promo-hero {
+  .promo-hero__top,
+  .promo-hero__body {
     padding: 20px 18px;
   }
   .promo-hero__price {

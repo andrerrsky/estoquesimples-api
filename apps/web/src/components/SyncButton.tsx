@@ -5,6 +5,9 @@ import { Icon } from './Icon';
 
 type State = 'idle' | 'syncing' | 'done' | 'error' | 'offline';
 
+/** Giro mínimo de um toque: curto, mas o bastante para não piscar. */
+const MIN_SPIN_MS = 900;
+
 /**
  * Ícone de atualização na barra superior, ao lado do sino.
  *
@@ -20,6 +23,10 @@ export function SyncButton({ workspaceId }: { workspaceId: string | null }) {
   const [failed, setFailed] = useState(false);
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
   const [done, setDone] = useState(false);
+  // Toque em andamento. Fica no ar um tempo mínimo: numa tela sem consulta de
+  // estoque aberta (Plano, Opções…) a atualização termina em milissegundos e
+  // o ícone nem piscava — parecia que o clique não tinha feito nada.
+  const [manual, setManual] = useState(false);
 
   // Observa só as consultas do estoque desta empresa: quantas estão no ar e
   // se alguma terminou em erro. Assinar o cache uma vez é mais barato do que
@@ -56,7 +63,7 @@ export function SyncButton({ workspaceId }: { workspaceId: string | null }) {
 
   if (!workspaceId) return null;
 
-  const state: State = !online ? 'offline' : fetching > 0 ? 'syncing' : failed ? 'error' : done ? 'done' : 'idle';
+  const state: State = manual || (online && fetching > 0) ? 'syncing' : !online ? 'offline' : failed ? 'error' : done ? 'done' : 'idle';
   const label = {
     idle: 'Tudo atualizado. Clique para atualizar agora.',
     syncing: 'Atualizando…',
@@ -64,16 +71,23 @@ export function SyncButton({ workspaceId }: { workspaceId: string | null }) {
     error: 'Não foi possível atualizar. Clique para tentar de novo.',
     offline: 'Sem conexão. Os dados voltam a atualizar quando a internet voltar.',
   }[state];
-  const icon = state === 'syncing' ? 'refresh' : state === 'error' || state === 'offline' ? 'cloudOff' : 'cloudDone';
+  const icon = state === 'syncing' ? 'refresh' : state === 'done' ? 'check' : state === 'error' || state === 'offline' ? 'cloudOff' : 'cloudDone';
 
   const refresh = () => {
     if (state === 'syncing') return;
     setDone(false);
-    void Promise.all([
+    setManual(true);
+    const work = Promise.all([
       queryClient.invalidateQueries({ queryKey: ['inventory', workspaceId] }),
       queryClient.invalidateQueries({ queryKey: ['entitlement', workspaceId] }),
       queryClient.invalidateQueries({ queryKey: ['notifications'] }),
-    ]).then(() => setDone(true));
+    ]).catch(() => undefined);
+    // Mesmo sem nada para buscar (ou sem internet), o giro dura um instante:
+    // o clique foi visto e a checagem aconteceu.
+    void Promise.all([work, new Promise((resolve) => setTimeout(resolve, MIN_SPIN_MS))]).then(() => {
+      setManual(false);
+      if (navigator.onLine) setDone(true);
+    });
   };
 
   return (

@@ -54,8 +54,9 @@ function chatTicket(installId: string, message: string) {
  * Finge a OpenAI: devolve o JSON combinado e guarda os prompts, para o teste
  * conferir que os números dos planos vieram do banco, e não do prompt.
  */
-function fakeOpenAi(answer: Record<string, unknown>) {
+function fakeOpenAi(answer: Record<string, unknown>, review: Record<string, unknown> = { veredito: 'ok' }) {
   const prompts: Array<{ system: string; user: string }> = [];
+  const reviews: Array<{ system: string; user: string }> = [];
   const realFetch = globalThis.fetch;
   const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
@@ -64,12 +65,18 @@ function fakeOpenAi(answer: Record<string, unknown>) {
       const body = JSON.parse(String(init?.body ?? '{}')) as { messages: Array<{ content: string }>; max_tokens?: number };
       // O ping de validação da chave manda um token só; não é uma resposta ao cliente.
       if (body.max_tokens === 1) return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 });
-      prompts.push({ system: body.messages[0]?.content ?? '', user: body.messages[1]?.content ?? '' });
+      const call = { system: body.messages[0]?.content ?? '', user: body.messages[1]?.content ?? '' };
+      // A segunda leitura (revisão antes de enviar) tem a sua própria resposta.
+      if (call.system.includes('AGORA VOCÊ É O REVISOR')) {
+        reviews.push(call);
+        return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(review) } }] }), { status: 200 });
+      }
+      prompts.push(call);
       return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }), { status: 200 });
     }
     return realFetch(input, init);
   });
-  return { prompts, restore: () => spy.mockRestore() };
+  return { prompts, reviews, restore: () => spy.mockRestore() };
 }
 
 async function ligarRespostaAutomatica(cookie: string): Promise<void> {
@@ -138,7 +145,11 @@ describe('resposta automática por IA no suporte', () => {
       expect(system).toContain('Plano "Gratuito"');
       expect(system).toMatch(/produtos sincronizados na nuvem: 30/);
       expect(system).toContain('Não existe plano "Pro"');
-      expect(system).toContain('Nunca ofereça reembolso, desconto ou cupom.');
+      expect(system).toContain('Nunca ofereça desconto nem cupom.');
+      expect(system).toContain('Nunca diga nem dê a entender que a mensagem é automática');
+      // A resposta passou pela revisão antes de sair.
+      expect(openai.reviews).toHaveLength(1);
+      expect(openai.reviews[0]!.user).toContain('Resposta a revisar:');
       expect(user).toContain('Primeiro nome do cliente: Marina.');
       expect(user).not.toContain('marina@exemplo.com.br');
 
@@ -171,6 +182,37 @@ describe('resposta automática por IA no suporte', () => {
     } finally {
       stop();
       openai.restore();
+    }
+  });
+
+  it('a revisão corrige ou segura a resposta, e nada que diga ser automático sai', async () => {
+    const cookie = await ownerCookie();
+    const casos: Array<{ answer: Record<string, unknown>; review?: Record<string, unknown>; sent: string | null }> = [
+      { answer: { acao: 'responder', resposta: 'No Gratuito são até 50 produtos.' }, review: { veredito: 'corrigir', resposta: 'No Gratuito são até 30 produtos na nuvem.' }, sent: 'No Gratuito são até 30 produtos na nuvem.' },
+      { answer: { acao: 'responder', resposta: 'Dá para filtrar por cliente.' }, review: { veredito: 'humano', motivo: 'Não há essa informação nos fatos.' }, sent: null },
+      { answer: { acao: 'responder', resposta: 'Esta é uma mensagem automática: no Gratuito são 30 produtos.' }, sent: null },
+    ];
+    for (const caso of casos) {
+      const openai = fakeOpenAi(caso.answer, caso.review);
+      const stop = startJobRunner(context.services, context.app.log, { intervalMs: 50 });
+      try {
+        await ligarRespostaAutomatica(cookie);
+        const installId = randomUUID();
+        const created = await context.app.inject({ method: 'POST', url: '/v1/support/tickets', payload: chatTicket(installId, 'Quantos produtos o plano gratuito sincroniza na nuvem?') });
+        const ticketId = (created.json() as { id: string }).id;
+        await filaVazia();
+        const enviadas = await context.services.db.execute<{ body: string }>(sql`SELECT body FROM support_messages WHERE ticket_id = ${ticketId} AND ai AND NOT internal`);
+        const humano = await context.services.db.execute<{ needs_human: boolean }>(sql`SELECT needs_human FROM support_tickets WHERE id = ${ticketId}`);
+        if (caso.sent === null) {
+          expect(enviadas.rows).toHaveLength(0);
+          expect(humano.rows[0]?.needs_human).toBe(true);
+        } else {
+          expect(enviadas.rows.map((row) => row.body)).toEqual([caso.sent]);
+        }
+      } finally {
+        stop();
+        openai.restore();
+      }
     }
   });
 

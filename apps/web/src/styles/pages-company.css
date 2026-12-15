@@ -422,3 +422,34 @@
     flex: 1 1 100%;
   }
 }
+
+/* Endereço de entrada (Identidade visual): o link e os botões de abrir e copiar. */
+.link-box {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px 4px 4px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--brand-tint);
+}
+.link-box__url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--brand);
+}
+.link-box__btn {
+  flex: none;
+  color: var(--text-muted);
+}
+.link-box__btn:hover {
+  color: var(--brand);
+}
+.link-box__btn.is-done {
+  color: var(--success);
+}

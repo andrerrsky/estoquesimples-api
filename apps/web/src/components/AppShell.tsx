@@ -15,6 +15,7 @@ import { Icon, type IconName } from './Icon';
 import { SyncButton } from './SyncButton';
 import { Empty, Menu, Meter, Modal, Notice, Skeleton, Spinner } from './ui';
 import { useNewVersion } from '../lib/version-check';
+import { clearAppReturn, rememberAppReturn } from '../lib/appReturn';
 
 interface NavItem {
   to: string;
@@ -49,7 +50,8 @@ const BRAND_NAV: NavItem = { to: '/app/marca', label: 'Identidade visual', icon:
 const HELP_NAV: NavItem[] = [
   { to: '/app/ajuda', label: 'Central de ajuda', icon: 'book' },
   { to: '/app/novidades', label: 'Novidades', icon: 'sparkle' },
-  // O blog é o site público: abre em outra aba para não tirar a pessoa do estoque.
+  // O blog é o site público: abre na mesma aba (no iPhone, outra aba não tem
+  // "voltar") e o cabeçalho do blog oferece "Voltar ao estoque" (lib/appReturn).
   { to: '/blog', label: 'Blog', icon: 'book', newTab: true },
   { to: '/app/plataformas', label: 'Plataformas', icon: 'phone' },
   { to: '/app/suporte', label: 'Falar com o suporte', icon: 'help' },
@@ -76,6 +78,10 @@ export function AppShell() {
   const [scrolled, setScrolled] = useState(false);
   const newVersion = useNewVersion();
 
+  // De volta à aplicação: o "Voltar ao estoque" do blog já cumpriu o papel.
+  useEffect(() => {
+    clearAppReturn();
+  }, []);
   useEffect(() => {
     trackScreen(location.pathname.split('/').slice(1, 3).join('/'));
     setMoreOpen(false);
@@ -121,10 +127,9 @@ export function AppShell() {
 
   const renderNav = (items: NavItem[]) =>
     items.map((item) => item.newTab ? (
-      <a key={item.to} href={item.to} target="_blank" rel="noopener" className="navlink">
+      <a key={item.to} href={item.to} className="navlink" onClick={() => rememberAppReturn(`${location.pathname}${location.search}`)}>
         <Icon name={item.icon} />
         {item.label}
-        <Icon name="external" size={14} />
       </a>
     ) : (
       <NavLink key={item.to} to={item.to} className={({ isActive }) => `navlink ${isActive ? 'active' : ''}`}>
