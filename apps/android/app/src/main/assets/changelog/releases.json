@@ -3,6 +3,19 @@
   "updatedAt": "2026-12-14",
   "releases": [
     {
+      "version": 56,
+      "date": "2026-12-15",
+      "title": "Tela do plano mais clara",
+      "highlights": [
+        "A tela do plano Equipe mostra o preço logo no topo e o que muda quando você assina, em frases curtas.",
+        "Ao lado de cada item, o que o plano grátis tem hoje, para comparar."
+      ],
+      "fixes": [
+        "Em alguns aparelhos, a tela inicial travava por alguns segundos ao abrir o app. Corrigido.",
+        "Se a Play Store não responder, o aviso agora diz o que fazer."
+      ]
+    },
+    {
       "version": 55,
       "date": "2026-12-14",
       "title": "Período em Clientes",
