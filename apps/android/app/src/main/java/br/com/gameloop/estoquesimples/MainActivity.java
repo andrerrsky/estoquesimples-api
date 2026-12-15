@@ -559,6 +559,10 @@ public class MainActivity extends BaseActivity {
         new Thread(() -> {
             try {
                 int migrated;
+                // Resolve a pasta (IPC lento em alguns aparelhos) antes de
+                // segurar o DB_LOCK: a tela inicial espera por ele em
+                // getListValues() e dava ANR (Play, v42 a v55).
+                PhotoPathHelper.getImagesFolder(MainActivity.this);
                 synchronized (DB_LOCK) {
                     migrated = PhotoPathHelper.migrateAllPhotosInDatabase(MainActivity.this, db);
                 }
@@ -618,19 +622,27 @@ public class MainActivity extends BaseActivity {
     private static final java.util.concurrent.ExecutorService ENTITLEMENT_EXECUTOR =
             java.util.concurrent.Executors.newSingleThreadExecutor();
 
+    /** Subtítulo com a empresa e conferência de direitos, com a sessão já aberta. */
+    private void applySession(br.com.gameloop.estoquesimples.sync.SessionManager sessao) {
+        if (getSupportActionBar() != null) {
+            getSupportActionBar().setSubtitle(sessao.isSignedIn() ? sessao.workspaceName() : null);
+        }
+        refreshEntitlementSoon(sessao);
+    }
+
     /**
      * Confere direitos e identidade visual ao voltar para a tela inicial (no
      * máximo uma vez por minuto). Assim uma marca trocada pela web aparece no
      * app em segundos, sem esperar a próxima sincronização (15 min) nem sair
      * da conta. Sem conta ou sem rede, não faz nada.
      */
-    private void refreshEntitlementSoon() {
+    private void refreshEntitlementSoon(br.com.gameloop.estoquesimples.sync.SessionManager sessao) {
         long now = System.currentTimeMillis();
         if (now - lastEntitlementRefresh < ENTITLEMENT_REFRESH_MS) {
             return;
         }
         final android.content.Context app = getApplicationContext();
-        if (!br.com.gameloop.estoquesimples.sync.SessionManager.get(app).isSignedIn()) {
+        if (!sessao.isSignedIn()) {
             return;
         }
         lastEntitlementRefresh = now;
@@ -675,12 +687,25 @@ public class MainActivity extends BaseActivity {
         // Logotipo da empresa (se a marca estiver ativa e o arquivo já tiver sido baixado).
         br.com.gameloop.estoquesimples.branding.BrandApplier.applyLogo(this);
         // Nome da empresa embaixo do título: quem tem mais de uma vê em qual está.
-        if (getSupportActionBar() != null) {
-            br.com.gameloop.estoquesimples.sync.SessionManager sessao =
-                    br.com.gameloop.estoquesimples.sync.SessionManager.get(this);
-            getSupportActionBar().setSubtitle(sessao.isSignedIn() ? sessao.workspaceName() : null);
+        // A sessão ainda pode estar sendo aberta em outra thread (Keystore
+        // lento): esperar por ela aqui dava ANR. Se não estiver pronta, abre
+        // fora da thread principal e volta para cá.
+        br.com.gameloop.estoquesimples.sync.SessionManager pronta =
+                br.com.gameloop.estoquesimples.sync.SessionManager.peek();
+        if (pronta != null) {
+            applySession(pronta);
+        } else {
+            final android.content.Context app = getApplicationContext();
+            ENTITLEMENT_EXECUTOR.execute(() -> {
+                br.com.gameloop.estoquesimples.sync.SessionManager sessao =
+                        br.com.gameloop.estoquesimples.sync.SessionManager.get(app);
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        applySession(sessao);
+                    }
+                });
+            });
         }
-        refreshEntitlementSoon();
         if (bottomNavigationView != null) {
             bottomNavigationView.setSelectedItemId(R.id.navigation_home);
         }

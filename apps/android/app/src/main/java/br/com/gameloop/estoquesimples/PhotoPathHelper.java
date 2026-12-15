@@ -32,7 +32,26 @@ public final class PhotoPathHelper {
      * Preferência: external files/Pictures; fallback: internal files.
      */
     public static File getImagesFolder(Context context) {
-        Context appContext = context.getApplicationContext();
+        // getExternalFilesDir() cria a pasta por IPC com o StorageManager e,
+        // em alguns aparelhos, leva segundos. Era chamado a cada foto da
+        // migração (que segura o DB_LOCK) e no onCreate das telas, e a tela
+        // inicial esperava: ANR "PhotoPathHelper.getImagesFolder" na Play
+        // (v42 a v55). A pasta não muda enquanto o processo vive; um stat
+        // local basta para confirmar que ela continua lá.
+        File cached = cachedFolder;
+        if (cached != null && cached.isDirectory()) {
+            return cached;
+        }
+        File resolved = resolveImagesFolder(context.getApplicationContext());
+        cachedFolder = resolved;
+        return resolved;
+    }
+
+    private static volatile File cachedFolder;
+    /** Caminho canônico de {@link #cachedFolder}, guardado junto com ele. */
+    private static volatile String[] cachedCanonical;
+
+    private static File resolveImagesFolder(Context appContext) {
         try {
             File externalPictures = appContext.getExternalFilesDir(Environment.DIRECTORY_PICTURES);
             if (externalPictures != null) {
@@ -95,7 +114,14 @@ public final class PhotoPathHelper {
             if (appFolder == null) {
                 return false;
             }
-            String appCanonical = appFolder.getCanonicalPath();
+            String[] known = cachedCanonical;
+            String appCanonical;
+            if (known != null && known[0].equals(appFolder.getPath())) {
+                appCanonical = known[1];
+            } else {
+                appCanonical = appFolder.getCanonicalPath();
+                cachedCanonical = new String[]{appFolder.getPath(), appCanonical};
+            }
             return normalized.startsWith(appCanonical + File.separator)
                     || normalized.equals(appCanonical);
         } catch (Exception e) {

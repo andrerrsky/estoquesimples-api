@@ -16,10 +16,12 @@ import type {
   ImportRow,
   ListBatchesQuery,
   ListMovementsQuery,
+  MovementsCsvQuery,
   ListProductsQuery,
   UpdateProductBody,
 } from './inventory.schemas.js';
-import { chartRange, inRange, rangeView, resolveRange, type RangeQuery } from './period.js';
+import { csvCell } from '../export/export.service.js';
+import { TIME_ZONE, chartRange, inRange, rangeView, resolveRange, type RangeQuery } from './period.js';
 import { fractionMessage, hasFraction, isValidUnit, isWholeUnit } from './units.js';
 
 /**
@@ -140,6 +142,91 @@ function batchView(row: Row) {
 }
 
 export type BatchView = ReturnType<typeof batchView>;
+
+
+/** Teto da planilha do histórico; acima disso, pede-se um período menor. */
+const MAX_CSV_MOVEMENTS = 50_000;
+
+const CSV_DATE = new Intl.DateTimeFormat('pt-BR', {
+  timeZone: TIME_ZONE,
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+/** Como a web e o app mostram (`MovementDisplay`). */
+const MOVEMENT_TYPE_LABEL: Record<string, string> = {
+  entrada: 'Entrada',
+  compra: 'Entrada',
+  saida: 'Saída',
+  venda: 'Saída',
+  ajuste: 'Ajuste',
+  edicao: 'Ajuste',
+  cadastro: 'Cadastro',
+  importacao: 'Importação',
+  cancelamento: 'Estorno',
+};
+
+/** Número com vírgula decimal, sem separador de milhar (o Excel em pt-BR lê como número). */
+function decimal(value: number, digits?: number): string {
+  const text = digits === undefined ? String(Number(value.toFixed(3))) : value.toFixed(digits);
+  return text.replace('.', ',');
+}
+
+/**
+ * Filtros do histórico, iguais na tela e na planilha (`movementsCsv`).
+ * Aplicados por fora da CTE para o "estoque depois" ver todas as linhas.
+ */
+function movementFilters(query: MovementsCsvQuery): SQL {
+  const filters: SQL[] = [sql`true`];
+  if (query.productId) filters.push(sql`m.product_id = ${query.productId}`);
+  if (query.customerId) filters.push(sql`m.customer_id = ${query.customerId}`);
+  if (query.direction === 'in') filters.push(sql`m.quantity > 0`);
+  if (query.direction === 'out') filters.push(sql`m.quantity < 0`);
+  if (query.direction === 'adjust') filters.push(sql`m.type IN ('ajuste', 'edicao', 'cancelamento')`);
+  if (query.hideReversed === 'true') filters.push(sql`m.type <> 'cancelamento' AND m.reversed_by IS NULL`);
+  if (query.from) filters.push(sql`m.occurred_at >= ${query.from}`);
+  if (query.to) filters.push(sql`m.occurred_at <= ${query.to}`);
+  if (query.q) {
+    const term = `%${foldText(query.q)}%`;
+    filters.push(sql`${fold(sql`coalesce(m.current_name, m.product_name)`)} LIKE ${term}`);
+  }
+  return sql.join(filters, sql` AND `);
+}
+
+/**
+ * Movimentações com o que a tela mostra ao lado de cada uma. "Estoque depois"
+ * é reconstruído de trás para frente a partir do saldo atual, como no app:
+ * saldo − soma do que veio depois. A janela precisa ver todas as
+ * movimentações do produto, por isso o filtro vem depois.
+ */
+function movementsCte(workspaceId: string, productId?: string): SQL {
+  const scope = productId
+    ? sql`sm.workspace_id = ${workspaceId} AND sm.product_id = ${productId}`
+    : sql`sm.workspace_id = ${workspaceId}`;
+  return sql`
+      WITH m AS (
+        SELECT sm.id, sm.product_id, sm.product_name, sm.type, sm.quantity, sm.note, sm.occurred_at, sm.recorded_at,
+               sm.reverses_movement_id, sm.change_seq,
+               sm.batch_code, sm.manufactured_on, sm.expires_on,
+               sm.customer_id, sm.customer_name, sm.unit_value AS movement_unit_value,
+               p.name AS current_name, p.unit, p.deleted_at AS product_deleted_at, p.unit_value AS product_unit_value,
+               CASE WHEN sm.product_id IS NULL OR p.id IS NULL THEN NULL ELSE
+                 p.quantity_cache - coalesce(sum(sm.quantity) OVER (
+                   PARTITION BY sm.product_id ORDER BY sm.occurred_at DESC, sm.change_seq DESC
+                   ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0)
+               END AS balance_after,
+               (SELECT r.id FROM stock_movements r
+                 WHERE r.workspace_id = sm.workspace_id AND r.reverses_movement_id = sm.id LIMIT 1) AS reversed_by,
+               u.name AS created_by_name
+        FROM stock_movements sm
+        LEFT JOIN products p ON p.workspace_id = sm.workspace_id AND p.id = sm.product_id
+        LEFT JOIN users u ON u.id = sm.created_by
+        WHERE ${scope}
+      )`;
+}
 
 function movementView(row: Row) {
   const quantity = num(row['quantity']);
@@ -271,45 +358,8 @@ export class InventoryService {
   }
 
   async listMovements(tx: Transaction, workspaceId: string, query: ListMovementsQuery) {
-    const filters: SQL[] = [sql`true`];
-    if (query.productId) filters.push(sql`m.product_id = ${query.productId}`);
-    if (query.customerId) filters.push(sql`m.customer_id = ${query.customerId}`);
-    if (query.direction === 'in') filters.push(sql`m.quantity > 0`);
-    if (query.direction === 'out') filters.push(sql`m.quantity < 0`);
-    if (query.direction === 'adjust') filters.push(sql`m.type IN ('ajuste', 'edicao', 'cancelamento')`);
-    if (query.from) filters.push(sql`m.occurred_at >= ${query.from}`);
-    if (query.to) filters.push(sql`m.occurred_at <= ${query.to}`);
-    if (query.q) {
-      const term = `%${foldText(query.q)}%`;
-      filters.push(sql`${fold(sql`coalesce(m.current_name, m.product_name)`)} LIKE ${term}`);
-    }
-    const where = sql.join(filters, sql` AND `);
-    // "Estoque depois" é reconstruído de trás para frente a partir do saldo
-    // atual, como no app: saldo − soma do que veio depois. A janela precisa
-    // ver todas as movimentações do produto, por isso o filtro vem depois.
-    const scope = query.productId
-      ? sql`sm.workspace_id = ${workspaceId} AND sm.product_id = ${query.productId}`
-      : sql`sm.workspace_id = ${workspaceId}`;
-    const cte = sql`
-      WITH m AS (
-        SELECT sm.id, sm.product_id, sm.product_name, sm.type, sm.quantity, sm.note, sm.occurred_at, sm.recorded_at,
-               sm.reverses_movement_id, sm.change_seq,
-               sm.batch_code, sm.manufactured_on, sm.expires_on,
-               sm.customer_id, sm.customer_name, sm.unit_value AS movement_unit_value,
-               p.name AS current_name, p.unit, p.deleted_at AS product_deleted_at,
-               CASE WHEN sm.product_id IS NULL OR p.id IS NULL THEN NULL ELSE
-                 p.quantity_cache - coalesce(sum(sm.quantity) OVER (
-                   PARTITION BY sm.product_id ORDER BY sm.occurred_at DESC, sm.change_seq DESC
-                   ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0)
-               END AS balance_after,
-               (SELECT r.id FROM stock_movements r
-                 WHERE r.workspace_id = sm.workspace_id AND r.reverses_movement_id = sm.id LIMIT 1) AS reversed_by,
-               u.name AS created_by_name
-        FROM stock_movements sm
-        LEFT JOIN products p ON p.workspace_id = sm.workspace_id AND p.id = sm.product_id
-        LEFT JOIN users u ON u.id = sm.created_by
-        WHERE ${scope}
-      )`;
+    const where = movementFilters(query);
+    const cte = movementsCte(workspaceId, query.productId);
     const [rows, total] = await Promise.all([
       tx.execute<Row>(sql`
         ${cte} SELECT * FROM m WHERE ${where}
@@ -324,6 +374,57 @@ export class InventoryService {
       pageSize: query.pageSize,
       total: total.rows[0]?.total ?? 0,
     };
+  }
+
+  /**
+   * O histórico filtrado como a pessoa vê na tela, para abrir no Excel em
+   * português: `;` entre colunas, vírgula decimal, data no fuso da loja e
+   * tipo por extenso. A extração completa (Importar e exportar) continua no
+   * formato de troca de dados; esta é a planilha de quem quer conferir.
+   */
+  async movementsCsv(tx: Transaction, workspaceId: string, query: MovementsCsvQuery): Promise<{ csv: string; rows: number }> {
+    const rows = await tx.execute<Row>(sql`
+      ${movementsCte(workspaceId, query.productId)} SELECT * FROM m WHERE ${movementFilters(query)}
+      ORDER BY m.occurred_at DESC, m.change_seq DESC
+      LIMIT ${MAX_CSV_MOVEMENTS + 1}
+    `);
+    if (rows.rows.length > MAX_CSV_MOVEMENTS) {
+      throw new AppError(
+        413,
+        ErrorCode.PAYLOAD_TOO_LARGE,
+        'São movimentações demais para uma planilha. Escolha um período menor.',
+      );
+    }
+
+    const header = ['Data', 'Produto', 'Tipo', 'Quantidade', 'Unidade', 'Cliente', 'Valor unitário', 'Valor total', 'Situação', 'Lote', 'Observação', 'Registrado por'];
+    const lines = [header.map(csvCell).join(';')];
+    for (const row of rows.rows) {
+      const view = movementView(row);
+      // Valor só faz sentido na venda: entrada e ajuste não têm preço de venda.
+      const sale = view.type === 'saida' || view.type === 'venda';
+      const unitValue = sale ? (view.unitValue ?? numOrNull(row['product_unit_value'])) : null;
+      const situation = view.reversedBy ? 'Estornada' : view.type === 'cancelamento' ? 'Estorno' : '';
+      lines.push(
+        [
+          CSV_DATE.format(new Date(view.occurredAt)).replace(',', ''),
+          view.productName,
+          MOVEMENT_TYPE_LABEL[view.type] ?? view.type,
+          decimal(view.quantity),
+          view.unit ?? '',
+          view.customerName ?? '',
+          unitValue === null ? '' : decimal(unitValue, 2),
+          unitValue === null ? '' : decimal(Math.abs(view.quantity) * unitValue, 2),
+          situation,
+          view.batchCode ?? '',
+          view.note ?? '',
+          view.createdByName ?? '',
+        ]
+          .map(csvCell)
+          .join(';'),
+      );
+    }
+    // BOM: sem ele o Excel abre "Saída" como "SaÃ­da".
+    return { csv: `\uFEFF${lines.join('\r\n')}\r\n`, rows: rows.rows.length };
   }
 
   /**

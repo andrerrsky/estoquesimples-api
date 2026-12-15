@@ -119,7 +119,7 @@ public class SubscriptionActivity extends BaseActivity {
         if (isFinishing() || (playBilling != null && playBilling.isReady())) {
             return;
         }
-        showMessage("Não foi possível conectar à Play Store.");
+        showMessage("Não conseguimos falar com a Play Store. Confira a internet e toque em Tentar novamente.");
         retryButton.setVisibility(View.VISIBLE);
         setBusy(false);
     };
@@ -438,7 +438,7 @@ public class SubscriptionActivity extends BaseActivity {
         }));
     }
 
-    /** O que já vem de graça, com o teto real do plano gratuito. */
+    /** Os limites do plano gratuito (o que o Equipe tira), com o teto real da empresa. */
     private void renderFreeSummary() {
         TextView resumo = findViewById(R.id.freePlanSummary);
         if (resumo == null) {
@@ -457,11 +457,21 @@ public class SubscriptionActivity extends BaseActivity {
             resumo.setText(R.string.subscription_free_summary);
             return;
         }
+        // Os limites que o plano Equipe tira, curtos. O de clientes também vem
+        // do retrato; sem ele, o padrão do gratuito.
+        int clientes = entitlements.customerLimit();
+        if (clientes == EntitlementManager.SEM_LIMITE) {
+            clientes = EntitlementManager.CLIENTES_GRATUITO;
+        }
+        String texto = getString(R.string.subscription_free_summary_limits,
+                Texto.plural(limite, "produto", "produtos"),
+                Texto.plural(clientes, "cliente", "clientes"));
         int usados = entitlements.productsUsed();
-        resumo.setText("No plano gratuito você tem seus dados na nuvem, em todos os seus "
-                + "aparelhos, com até " + limite + " produtos"
-                + (usados > 0 ? " (você já usa " + Math.min(usados, limite) + ")" : "")
-                + ". O plano Equipe tira o teto.");
+        if (usados > 0) {
+            texto += " " + getString(R.string.subscription_free_summary_used,
+                    String.valueOf(Math.min(usados, limite)), String.valueOf(limite));
+        }
+        resumo.setText(texto);
     }
 
     private void updateLegacyFooter() {
@@ -499,8 +509,14 @@ public class SubscriptionActivity extends BaseActivity {
                     && !offer.formattedPrice.isEmpty()) {
                 priceView.setVisibility(View.VISIBLE);
                 priceAmountView.setText(buildPriceDisplay(offer.formattedPrice));
-                subscribeButton.setText(getString(R.string.subscription_cta_with_price,
-                        PromoRules.normalizePrice(offer.formattedPrice)));
+                // Na oferta de entrada o preço muda depois dos primeiros meses:
+                // o botão não repete um valor que não é o de sempre (o preço e o
+                // "Depois, R$ X/mês" estão logo acima).
+                boolean promo = offer.promoTag != null && offer.promoSummary != null;
+                subscribeButton.setText(promo
+                        ? getString(R.string.subscription_cta_promo)
+                        : getString(R.string.subscription_cta_with_price,
+                                PromoRules.normalizePrice(offer.formattedPrice)));
             }
             renderPromo(offer);
         }));

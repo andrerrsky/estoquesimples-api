@@ -41,91 +41,13 @@
                 android:lineSpacingExtra="3dp" />
         </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/section_gap"
-            android:background="@drawable/bg_surface"
-            android:orientation="vertical"
-            android:padding="@dimen/group_padding">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/subscription_benefits_title"
-                android:textAppearance="@style/TextAppearance.Estoque.Section"
-                android:layout_marginBottom="12dp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/subscription_benefit_sync"
-                android:textAppearance="@style/TextAppearance.Estoque.Body"
-                android:drawableStart="@drawable/ic_check"
-                android:drawablePadding="@dimen/row_gap"
-                android:layout_marginBottom="14dp"
-                tools:ignore="UseCompatTextViewDrawableXml" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/subscription_benefit_devices"
-                android:textAppearance="@style/TextAppearance.Estoque.Body"
-                android:drawableStart="@drawable/ic_check"
-                android:drawablePadding="@dimen/row_gap"
-                android:layout_marginBottom="14dp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/subscription_benefit_backup"
-                android:textAppearance="@style/TextAppearance.Estoque.Body"
-                android:drawableStart="@drawable/ic_check"
-                android:drawablePadding="@dimen/row_gap"
-                android:layout_marginBottom="14dp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/subscription_benefit_customers"
-                android:textAppearance="@style/TextAppearance.Estoque.Body"
-                android:drawableStart="@drawable/ic_check"
-                android:drawablePadding="@dimen/row_gap"
-                android:layout_marginBottom="14dp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/subscription_benefit_premium"
-                android:textAppearance="@style/TextAppearance.Estoque.Body"
-                android:drawableStart="@drawable/ic_check"
-                android:drawablePadding="@dimen/row_gap"
-                android:layout_marginBottom="14dp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/subscription_benefit_brand"
-                android:textAppearance="@style/TextAppearance.Estoque.Body"
-                android:drawableStart="@drawable/ic_check"
-                android:drawablePadding="@dimen/row_gap" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/freePlanSummary"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/section_gap"
-            android:background="@drawable/bg_surface_muted"
-            android:padding="@dimen/group_padding_compact"
-            android:textAppearance="@style/TextAppearance.Estoque.Supporting"
-            android:text="@string/subscription_free_summary" />
-
+        <!-- Preço logo abaixo do título: no celular, quem não vê o valor sem
+             rolar desconfia. -->
         <LinearLayout
             android:id="@+id/subscriptionPrice"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="@dimen/section_gap"
             android:background="@drawable/bg_surface"
             android:orientation="vertical"
             android:padding="@dimen/group_padding"
@@ -138,7 +60,7 @@
                 android:textAppearance="@style/TextAppearance.Estoque.Caption"
                 android:textColor="@color/color_text_muted" />
 
-            <!-- Selo e detalhe da oferta promocional (Black Friday); textos das
+            <!-- Selo e detalhe da oferta promocional; textos das
                  fases de preço da Play, montados em PromoRules. -->
             <TextView
                 android:id="@+id/subscriptionPromoBadge"
@@ -176,6 +98,110 @@
                 android:visibility="gone" />
 
         </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/section_gap"
+            android:background="@drawable/bg_surface"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/subscription_benefits_title"
+                android:textAppearance="@style/TextAppearance.Estoque.Section"
+                android:layout_marginBottom="8dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/subscription_benefit_products"
+                android:textAppearance="@style/TextAppearance.Estoque.Body"
+                android:drawableStart="@drawable/ic_check"
+                android:drawablePadding="12dp"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="8dp"
+                tools:ignore="UseCompatTextViewDrawableXml" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/subscription_benefit_analysis"
+                android:textAppearance="@style/TextAppearance.Estoque.Body"
+                android:drawableStart="@drawable/ic_check"
+                android:drawablePadding="12dp"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="8dp"
+                tools:ignore="UseCompatTextViewDrawableXml" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/subscription_benefit_counts"
+                android:textAppearance="@style/TextAppearance.Estoque.Body"
+                android:drawableStart="@drawable/ic_check"
+                android:drawablePadding="12dp"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="8dp"
+                tools:ignore="UseCompatTextViewDrawableXml" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/subscription_benefit_customers"
+                android:textAppearance="@style/TextAppearance.Estoque.Body"
+                android:drawableStart="@drawable/ic_check"
+                android:drawablePadding="12dp"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="8dp"
+                tools:ignore="UseCompatTextViewDrawableXml" />
+
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/subscription_benefit_photos"
+                android:textAppearance="@style/TextAppearance.Estoque.Body"
+                android:drawableStart="@drawable/ic_check"
+                android:drawablePadding="12dp"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="8dp"
+                tools:ignore="UseCompatTextViewDrawableXml" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/subscription_benefit_brand"
+                android:textAppearance="@style/TextAppearance.Estoque.Body"
+                android:drawableStart="@drawable/ic_check"
+                android:drawablePadding="12dp"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="8dp"
+                tools:ignore="UseCompatTextViewDrawableXml" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/subscription_benefit_team"
+                android:textAppearance="@style/TextAppearance.Estoque.Body"
+                android:drawableStart="@drawable/ic_check"
+                android:drawablePadding="12dp"
+                android:gravity="center_vertical"
+                tools:ignore="UseCompatTextViewDrawableXml" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/freePlanSummary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_surface_muted"
+            android:padding="@dimen/group_padding_compact"
+            android:textAppearance="@style/TextAppearance.Estoque.Supporting"
+            android:text="@string/subscription_free_summary" />
+
 
         <TextView
             android:id="@+id/subscriptionState"
@@ -247,6 +273,14 @@
             android:text="@string/open_web_version"
             android:visibility="gone" />
 
+        <TextView
+            android:id="@+id/messageView"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:textAppearance="@style/TextAppearance.Estoque.Error"
+            android:visibility="gone" />
+
         <Button
             android:id="@+id/retryButton"
             style="@style/Widget.Estoque.Button.Secondary"
@@ -264,13 +298,6 @@
             android:layout_marginTop="@dimen/section_gap"
             android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/messageView"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:textAppearance="@style/TextAppearance.Estoque.Error"
-            android:visibility="gone" />
 
         <TextView
             android:layout_width="match_parent"

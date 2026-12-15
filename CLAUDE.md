@@ -126,6 +126,7 @@ sem campanha.
 | Clientes: cadastro, cliente na saída, ficha, relatório, período por datas (web; app 54/55) | [docs/clientes.md](docs/clientes.md) |
 | Novidades do app, aviso de versão nova, versões no painel | [docs/novidades-do-app.md](docs/novidades-do-app.md) |
 | Suporte pelo app e chat, resposta automática por IA, escalonamento | [docs/support.md](docs/support.md) |
+| **Regras de resposta ao cliente** (ler antes de responder qualquer cliente) | [docs/regras-de-resposta.md](docs/regras-de-resposta.md) |
 | Notificações e push (FCM) | [docs/notifications.md](docs/notifications.md) · [docs/push.md](docs/push.md) |
 | E-mails automáticos de ativação e recuperação | [docs/emails-ciclo-de-vida.md](docs/emails-ciclo-de-vida.md) |
 | Central de ajuda (FAQ), fonte única | [docs/help.md](docs/help.md) |
@@ -160,6 +161,12 @@ sem campanha.
 | Conta Google Ads | 271-634-1302 |
 
 ## 4. Atendimento ao cliente
+
+**Antes de escrever a qualquer cliente, leia
+[docs/regras-de-resposta.md](docs/regras-de-resposta.md)** — não dizer que é
+mensagem automática, texto curto e não técnico, nome no máximo uma vez,
+revisar se tudo é verdade antes de enviar. O painel mostra as mesmas regras
+ao lado do campo de resposta.
 
 O padrão, já acordado com o dono:
 

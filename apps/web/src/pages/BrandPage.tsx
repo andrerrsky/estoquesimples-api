@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 
 import { api, ApiError, errorMessage, uploadBinary } from '../api/client';
 import type { BrandConfig, BrandTheme, BrandingView } from '../api/types';
+import { Icon } from '../components/Icon';
 import { Badge, Card, ConfirmDialog, Field, Notice, PageHeader, QueryState, useToast } from '../components/ui';
 import { track } from '../lib/analytics';
 import { previewBrand } from '../lib/brand';
@@ -228,8 +229,9 @@ export function BrandPage() {
                     </div>
                   )}
                   {loginUrl && (
-                    <div className="row" style={{ gap: 8 }}>
-                      <button type="button" className="btn btn--sm" onClick={() => void navigator.clipboard?.writeText(loginUrl).then(() => toast.push('Endereço copiado.', { tone: 'success' }))}>Copiar endereço</button>
+                    <div className="stack stack--tight">
+                      <span className="caption">Endereço para a equipe entrar</span>
+                      <LinkBox url={loginUrl} />
                     </div>
                   )}
                 </div>
@@ -319,6 +321,74 @@ export function BrandPage() {
           </>
       )}
       <ConfirmDialog open={confirmReset} onClose={() => setConfirmReset(false)} title="Voltar ao visual padrão" description="Cores, fonte e logotipo da empresa serão apagados. O identificador da página de entrada é mantido." confirmLabel="Voltar ao padrão" onConfirm={() => reset.mutateAsync().then(() => undefined)} />
+    </div>
+  );
+}
+
+/**
+ * O endereço de entrada pronto para usar: abrir para conferir e copiar para
+ * mandar à equipe, num toque cada. Mostra o endereço salvo (não o que está
+ * sendo digitado), que é o que funciona de verdade.
+ */
+function LinkBox({ url }: { url: string }) {
+  const toast = useToast();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1_800);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  // Cópia pelo jeito antigo: serve quando a API da área de transferência não
+  // existe ou é recusada (página sem HTTPS, permissão negada, janela embutida).
+  const legacyCopy = (): boolean => {
+    const area = document.createElement('textarea');
+    area.value = url;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    area.remove();
+    return ok;
+  };
+
+  const copy = async () => {
+    let ok = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok) ok = legacyCopy();
+    if (ok) {
+      setCopied(true);
+      toast.push('Endereço copiado. É só colar para a equipe.', { tone: 'success' });
+    } else {
+      toast.push('Não deu para copiar. Selecione o endereço e copie à mão.', { tone: 'error' });
+    }
+  };
+
+  return (
+    <div className="link-box">
+      <a className="link-box__url" href={url} target="_blank" rel="noopener noreferrer" title={url}>
+        {url.replace(/^https?:\/\//, '')}
+      </a>
+      <a className="icon-btn link-box__btn" href={url} target="_blank" rel="noopener noreferrer" aria-label="Abrir em nova aba" title="Abrir em nova aba">
+        <Icon name="external" size={18} />
+      </a>
+      <button type="button" className={`icon-btn link-box__btn ${copied ? 'is-done' : ''}`} onClick={() => void copy()} aria-label={copied ? 'Copiado' : 'Copiar endereço'} title={copied ? 'Copiado' : 'Copiar endereço'}>
+        <Icon name={copied ? 'check' : 'copy'} size={18} />
+      </button>
     </div>
   );
 }

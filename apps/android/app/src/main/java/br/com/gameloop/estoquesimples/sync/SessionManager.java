@@ -46,7 +46,7 @@ public final class SessionManager {
      */
     private static final long FOLGA_RENOVACAO_MS = 60_000L;
 
-    private static SessionManager instance;
+    private static volatile SessionManager instance;
 
     private final SharedPreferences prefs;
     private final ApiClient api;
@@ -82,6 +82,16 @@ public final class SessionManager {
         if (instance == null) {
             instance = new SessionManager(context.getApplicationContext(), new ApiClient());
         }
+        return instance;
+    }
+
+    /**
+     * A instância, se já foi criada; nunca espera. Criar abre o Keystore, que
+     * em alguns aparelhos leva segundos; quem está na thread principal e só
+     * quer mostrar algo usa isto para não ficar bloqueado em {@link #get}
+     * enquanto outra thread cria (ANR "SessionManager.openEncrypted" na Play).
+     */
+    public static SessionManager peek() {
         return instance;
     }
 

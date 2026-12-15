@@ -9,20 +9,30 @@
 }
 .site .public-nav {
   display: flex;
-  gap: 18px;
-  margin-left: 18px;
+  gap: 28px;
+  /* À direita, ao lado do botão — o mesmo arranjo do menu da página inicial. */
+  margin-left: auto;
+  margin-right: 12px;
 }
 .site .public-nav a {
-  color: var(--text-muted);
-  font-weight: 600;
-  font-size: var(--fs-supporting);
+  color: var(--text);
+  font-weight: 500;
+  font-size: 15px;
 }
+.site .public-nav__back {
+  white-space: nowrap;
+}
+
 .site .public-nav a:hover {
   color: var(--brand-ink);
 }
 @media (max-width: 640px) {
   .site .public-nav {
     display: none;
+  }
+  /* Sem os links, o botão continua encostado à direita. */
+  .site .landing__nav > .btn {
+    margin-left: auto;
   }
 }
 

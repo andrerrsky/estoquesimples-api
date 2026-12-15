@@ -327,8 +327,7 @@ TAREFA DESTA ETAPA: escrever o texto de UMA seção do post. Responda só com o 
       problems.push('Inclua um exemplo resolvido com números (quantidades, prazos, R$), em tabela Markdown ou passo a passo.');
     }
     // Palavra-chave: todas as palavras relevantes dela, no título, no resumo, no primeiro parágrafo e em um "##".
-    const keywordWords = fold(topic.keyword).split(/\s+/).filter((word) => word.length > 2);
-    const hasKeyword = (text: string) => keywordWords.every((word) => fold(text).includes(word));
+    const hasKeyword = (text: string) => BlogAiWriter.hasKeyword(text, topic.keyword);
     const firstParagraph = md.split(/\n\s*\n/).map((block) => block.trim()).find((block) => block && !block.startsWith('#')) ?? '';
     if (!hasKeyword(draft.title ?? '')) problems.push(`A palavra-chave "${topic.keyword}" precisa aparecer no título.`);
     if (!hasKeyword(draft.excerpt ?? '')) problems.push(`A palavra-chave "${topic.keyword}" precisa aparecer no resumo (excerpt).`);
@@ -355,6 +354,59 @@ TAREFA DESTA ETAPA: escrever o texto de UMA seção do post. Responda só com o 
     if ((draft.excerpt ?? '').length < 110 || (draft.excerpt ?? '').length > 165) problems.push(`O resumo (excerpt) tem ${(draft.excerpt ?? '').length} caracteres; precisa ter entre 110 e 165 (ideal 120 a 160).`);
     if (!Array.isArray(draft.faq) || draft.faq.length < 3) problems.push('Inclua 3 perguntas e respostas em "faq".');
     return problems;
+  }
+
+  /** Todas as palavras relevantes da palavra-chave estão no texto (sem acento, sem caixa, em qualquer ordem). */
+  static hasKeyword(text: string, keyword: string): boolean {
+    const words = fold(keyword).split(/\s+/).filter((word) => word.length > 2);
+    return words.every((word) => fold(text).includes(word));
+  }
+
+  /**
+   * Links para fora do site viram só o texto. O modelo às vezes cita a
+   * página de ajuda da Apple ou do Google; o post não pode linkar para fora
+   * (regra da validação), e refazer o post inteiro por isso custava a pauta
+   * (tarefa de 15/12/2026, "estoque-no-computador").
+   */
+  static stripExternalLinks(md: string): { md: string; removed: number } {
+    let removed = 0;
+    const out = md.replace(/\[([^\]]+)\]\((?:https?:)?\/\/[^)\s]+\)/g, (_match, text: string) => {
+      removed += 1;
+      return text;
+    });
+    return { md: out, removed };
+  }
+
+  /**
+   * Garante a palavra-chave em um "##" já no plano, antes de escrever as
+   * seções: palavra-chave longa ("controle de estoque no computador e
+   * celular") quase nunca cabe sozinha num subtítulo, e era só isso que
+   * reprovava as duas versões. Uma chamada pequena reescreve os subtítulos;
+   * se ainda assim faltar, o primeiro subtítulo ganha a palavra-chave na frente.
+   */
+  private async ensureKeywordHeading(client: OpenAiClient, topic: AiTopic, headings: string[]): Promise<{ headings: string[]; how: 'ok' | 'model' | 'prefix' }> {
+    if (headings.some((heading) => BlogAiWriter.hasKeyword(heading, topic.keyword))) return { headings, how: 'ok' };
+    try {
+      const raw = (await client.completeJson(
+        'Você ajusta subtítulos de posts de blog em português do Brasil. Responda só com JSON {"headings": [...]}, na mesma ordem e na mesma quantidade.',
+        [
+          `Palavra-chave: "${topic.keyword}".`,
+          'Reescreva o mínimo para que UM dos subtítulos contenha todas as palavras da palavra-chave, de forma natural (até 90 caracteres). Mantenha o assunto de cada subtítulo.',
+          ...headings.map((heading, index) => `${index + 1}. ${heading}`),
+        ].join('\n'),
+        300,
+        0.2,
+      )) as { headings?: unknown };
+      const next = Array.isArray(raw.headings) ? raw.headings.map((item) => String(item).replace(/^#+\s*/, '').trim()) : [];
+      if (next.length === headings.length && next.every((item) => item.length > 0 && item.length <= 120) && next.some((item) => BlogAiWriter.hasKeyword(item, topic.keyword))) {
+        return { headings: next, how: 'model' };
+      }
+    } catch {
+      // Cai no prefixo abaixo.
+    }
+    const keyword = topic.keyword.charAt(0).toUpperCase() + topic.keyword.slice(1);
+    const first = headings[0] ?? '';
+    return { headings: [`${keyword}: ${first.charAt(0).toLowerCase()}${first.slice(1)}`, ...headings.slice(1)], how: 'prefix' };
   }
 
   /** Problemas que se resolvem reescrevendo só título, seoTitle e resumo. */
@@ -446,6 +498,11 @@ TAREFA DESTA ETAPA: escrever o texto de UMA seção do post. Responda só com o 
         continue;
       }
       await log(`Versão ${version}, plano: "${plan.title}" com ${plan.sections.length} seções (${plan.sections.map((item) => item.heading).join(' | ')}).`);
+      const keyed = await this.ensureKeywordHeading(client, topic, plan.sections.map((item) => item.heading));
+      if (keyed.how !== 'ok') {
+        plan.sections = plan.sections.map((item, index) => ({ ...item, heading: keyed.headings[index] ?? item.heading }));
+        await log(`Ajuste automático: palavra-chave posta num subtítulo (${keyed.how === 'model' ? 'subtítulos reescritos' : 'no começo do primeiro'}): ${plan.sections.map((item) => item.heading).join(' | ')}.`);
+      }
 
       // 2) Uma seção por chamada, com a meta dela; curta demais ganha uma expansão.
       const texts: string[] = [];
@@ -479,6 +536,11 @@ TAREFA DESTA ETAPA: escrever o texto de UMA seção do post. Responda só com o 
 
       // 3) Montagem e ajustes que não precisam do modelo.
       let contentMd = [plan.intro, ...plan.sections.map((section, index) => `## ${section.heading}\n\n${texts[index]}`), `## Resumo\n\n${(plan.summary.length > 0 ? plan.summary : [plan.excerpt]).map((item) => `- ${item}`).join('\n')}`].join('\n\n');
+      const external = BlogAiWriter.stripExternalLinks(contentMd);
+      if (external.removed > 0) {
+        contentMd = external.md;
+        await log(`Ajuste automático: ${external.removed} link(s) externo(s) removido(s); fica só o texto.`);
+      }
       const hasInternalLink = /\]\(\/(criar-conta|plataformas|ajuda|blog)/.test(contentMd);
       const hasPostLink = /\]\(\/blog\/[a-z0-9-]+\)/.test(contentMd);
       const extras: string[] = [];

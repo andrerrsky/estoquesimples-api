@@ -191,7 +191,12 @@ Nenhum número escrito à mão no prompt:
 
 ### Tom e regras
 
-São as da seção 4 do `CLAUDE.md`, iguais para a IA e para quem atende:
+As regras de escrita estão em [regras-de-resposta.md](regras-de-resposta.md)
+(fonte no código: `modules/support/reply-rules.ts`; o painel mostra a lista ao
+lado do campo de resposta). A resposta automática passa por uma **revisão**
+(segunda chamada ao modelo: aprova, corrige ou chama uma pessoa) e por travas
+fixas: texto que diga ser automático não sai, e o nome já usado não se repete
+no começo. Além disso, valem as da seção 4 do `CLAUDE.md`:
 resposta curta e objetiva, resolver do nosso lado, **reembolso só se o cliente
 pedir**, **sem cupom**, só o primeiro nome (nunca o e-mail), nada de prometer
 o que o produto não faz. Diante de insatisfação ou cancelamento: apaziguar,

@@ -7,6 +7,7 @@ import { relatedHelpArticles } from '../blog/help-content.js';
 import { PRODUCT_FACT_LINES } from '../blog/product-facts.js';
 import { Feature } from '../billing/plan-limits.js';
 import { OpenAiClient } from '../reviews/openai-client.js';
+import { dropRepeatedName, nameAlreadyUsed, replyRulesPrompt, revealsAutomation } from './reply-rules.js';
 
 /**
  * A IA que responde sozinha no atendimento.
@@ -149,11 +150,8 @@ export function supportAiSystemPrompt(planFacts: string): string {
     '- O plano pago chama-se Equipe. Não existe plano "Pro"; quem diz "plano pró" quer dizer Equipe.',
     '',
     'COMO ATENDER:',
-    '- Resposta curta e objetiva: uma ou duas frases quando isso resolve. Nada de textão, saudação longa, passo a passo extenso nem assinatura.',
-    '- Resolva do nosso lado sempre que possível. Não peça print, número de pedido nem tarefa ao cliente só para confirmar o que já se sabe.',
-    '- Nunca ofereça reembolso, desconto ou cupom. Se o cliente pedir reembolso, é caso de pessoa.',
-    '- Trate a pessoa só pelo primeiro nome, quando ele for informado. Nunca escreva o e-mail dela.',
-    '- Não prometa prazo, funcionalidade futura nem nada que o produto não faz hoje.',
+    replyRulesPrompt(),
+    '- Se o cliente pedir reembolso, é caso de pessoa.',
     '- Cliente insatisfeito ou falando de cancelamento: acalme, pergunte o motivo e tente resolver o problema de verdade — sem prometer nada.',
     '- Sem emoji, sem aspas, sem título, sem markdown.',
     `- No máximo ${AI_REPLY_MAX_LENGTH} caracteres.`,
@@ -177,6 +175,9 @@ function userMessage(input: SupportAiInput, help: string): string {
     `Assunto: ${input.subject}`,
     `Categoria: ${input.category}`,
     input.firstName ? `Primeiro nome do cliente: ${input.firstName}.` : 'O cliente não informou o nome.',
+    usedName(input)
+      ? 'Já chamamos o cliente pelo nome numa resposta anterior: não use o nome de novo, vá direto ao assunto.'
+      : null,
     // Não estar conectado no aparelho de onde escreveu não quer dizer que não
     // tenha conta: no chamado #1021 (11/12/2026) um assinante sem senha no
     // celular novo ouviu "você precisa criar uma conta".
@@ -237,7 +238,66 @@ export class SupportAiAgent {
     if (action !== 'responder' || text.length < 2) {
       return { action: 'human', reason: 'A IA devolveu uma resposta que não dá para enviar.' };
     }
-    // Garantia final do tamanho, mesmo que o modelo passe do ponto.
-    return { action: 'reply', text: text.length > AI_REPLY_MAX_LENGTH ? `${text.slice(0, AI_REPLY_MAX_LENGTH - 1).trimEnd()}…` : text };
+
+    // Revisão antes de enviar: uma segunda leitura confere se o que vai sair
+    // é verdadeiro e segue as regras. Na dúvida, chama uma pessoa.
+    let reviewed: SupportAiOutcome;
+    try {
+      reviewed = await this.review(client, system, input, text);
+    } catch (error) {
+      this.services.logger?.warn({ err: error }, 'Revisão da resposta da IA falhou; solicitação encaminhada a uma pessoa');
+      return { action: 'human', reason: 'A revisão da resposta automática falhou.' };
+    }
+    if (reviewed.action === 'human') return reviewed;
+    return finalizeReply(reviewed.text, input);
   }
+
+  /**
+   * Segunda leitura da resposta, com os mesmos fatos: aprova, corrige ou
+   * manda para uma pessoa. Corrigir não abre porta para texto novo sem
+   * controle — o resultado passa pelas mesmas travas de `finalizeReply`.
+   */
+  private async review(client: OpenAiClient, system: string, input: SupportAiInput, draft: string): Promise<SupportAiOutcome> {
+    const instructions = [
+      system,
+      '',
+      'AGORA VOCÊ É O REVISOR. Abaixo está a resposta que outra pessoa do time escreveu. Confira, uma a uma:',
+      '1. Cada afirmação é verdadeira segundo os fatos e os trechos da ajuda acima? Nada inventado, nenhum número errado?',
+      '2. Responde ao que o cliente perguntou por último?',
+      '3. Segue todas as regras de atendimento (curta, clara, não técnica, sem dizer que é automática, nome no máximo uma vez)?',
+      'Formato — um objeto JSON, sem mais nada:',
+      '{"veredito": "ok"} quando está tudo certo;',
+      '{"veredito": "corrigir", "resposta": "o texto corrigido"} quando dá para consertar só com os fatos acima;',
+      '{"veredito": "humano", "motivo": "o que está errado ou incerto"} quando não dá para garantir que está certo.',
+    ].join('\n');
+    const raw = await client.completeJson(instructions, `${userMessage(input, helpFor(input))}\n\nResposta a revisar:\n${draft}`, 600, 0);
+    const body = (raw ?? {}) as { veredito?: unknown; resposta?: unknown; motivo?: unknown };
+    const verdict = typeof body.veredito === 'string' ? body.veredito.trim().toLowerCase() : '';
+    if (verdict === 'ok') return { action: 'reply', text: draft };
+    if (verdict === 'corrigir' && typeof body.resposta === 'string' && body.resposta.trim().length >= 2) {
+      return { action: 'reply', text: body.resposta.trim() };
+    }
+    const reason = typeof body.motivo === 'string' && body.motivo.trim() ? body.motivo.trim() : 'A revisão não aprovou a resposta.';
+    return { action: 'human', reason: `Revisão: ${reason}`.slice(0, 300) };
+  }
+}
+
+function usedName(input: SupportAiInput): boolean {
+  return nameAlreadyUsed(
+    input.firstName,
+    input.transcript.filter((entry) => entry.author === 'support').map((entry) => entry.body),
+  );
+}
+
+/**
+ * Travas finais, que não dependem do modelo obedecer: nada que denuncie
+ * resposta automática sai para o cliente, o nome não se repete no começo e o
+ * tamanho respeita o teto.
+ */
+export function finalizeReply(text: string, input: SupportAiInput): SupportAiOutcome {
+  if (revealsAutomation(text)) {
+    return { action: 'human', reason: 'A resposta da IA dizia ser automática; não foi enviada.' };
+  }
+  const clean = usedName(input) ? dropRepeatedName(text, input.firstName) : text;
+  return { action: 'reply', text: clean.length > AI_REPLY_MAX_LENGTH ? `${clean.slice(0, AI_REPLY_MAX_LENGTH - 1).trimEnd()}…` : clean };
 }

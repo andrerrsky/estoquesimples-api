@@ -4,15 +4,15 @@ import { Link, useSearchParams } from 'react-router-dom';
 
 import { api, ApiError, errorMessage } from '../api/client';
 import { checkout, getCoupon, getPix } from '../api/promo';
-import type { BillingCycle, BillingOverview, CheckoutResult, PaymentView, PromoPrices, SubscriptionState, WorkspacePromo } from '../api/types';
+import type { BillingCycle, BillingOverview, CheckoutResult, Entitlement, PaymentView, PromoPrices, SubscriptionState, WorkspacePromo } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { Icon } from '../components/Icon';
+import { Icon, type IconName } from '../components/Icon';
 import { Badge, Card, ConfirmDialog, Field, KeyValue, Meter, Modal, Notice, PageHeader, QueryState, useToast } from '../components/ui';
 import { track } from '../lib/analytics';
 import { fmtCents, fmtDate, fmtInteger } from '../lib/format';
 import { chargeLine, cycleOptions, defaultCycle, maxSavingPct } from '../lib/pricing';
 import { BILLING_TYPE, PAYMENT_STATUS, SUBSCRIPTION_STATE, type Tone } from '../lib/labels';
-import { clearCoupon, couponErrorMessage, endDayLabel, hasPrices, monthlyEquivalentCents, normalizeCoupon, promoPhase, promoTexts, readCoupon, saveCoupon } from '../lib/promo';
+import { clearCoupon, couponErrorMessage, endDayLabel, hasPrices, normalizeCoupon, promoPhase, promoTexts, readCoupon, saveCoupon } from '../lib/promo';
 import { useCurrentWorkspace } from '../workspace/WorkspaceProvider';
 
 import '../styles/pages-company.css';
@@ -363,7 +363,7 @@ export function PlanPage() {
         subtitle={entitlement?.active
           ? `Assinatura de ${workspace.name}. O plano é da empresa: vale para todas as pessoas da equipe.`
           : offer
-            ? 'Escolha como pagar o plano Equipe.'
+            ? 'O plano é da empresa e vale no app e no computador.'
             : `Plano de ${workspace.name}. ${headlineFor(originOf()).subtitle}`}
       />
 
@@ -389,7 +389,7 @@ export function PlanPage() {
         </Notice>
       )}
 
-      {offer && <PromoCard offer={offer} onPick={pickOffer} />}
+      {offer && <PromoCard offer={offer} onPick={pickOffer} freeLimits={onFreePlan ? entitlement?.limits ?? null : null} />}
 
       {showPix && (
         <PixPanel
@@ -721,14 +721,72 @@ function PaymentPanel({
  * anual em destaque (é assim que o lojista compara preço), o total à vista
  * pequeno logo abaixo e um só botão. O mensal fica num link discreto.
  */
-function PromoCard({ offer, onPick }: { offer: Offer; onPick: (cycle: Cycle) => void }) {
+/**
+ * O que muda ao assinar, em frases curtas: o ganho em negrito e, para quem
+ * está no gratuito, o limite de hoje ("No grátis: até 30 produtos"), em cinza
+ * e sem risco — o risco já é do preço antigo. A ordem começa pelo que serve a
+ * quem trabalha sozinho (94% das empresas); equipe fica por último. Os números
+ * vêm dos direitos da empresa (Painel › Planos), não do código. Celular e
+ * computador não entra: o grátis também tem.
+ */
+function EquipeBenefits({ freeLimits }: { freeLimits: Entitlement['limits'] | null }) {
+  const today = (limit: number | null | undefined, unit: string) =>
+    freeLimits && typeof limit === 'number' ? `No grátis: até ${fmtInteger(limit)} ${unit}` : null;
+  const items: Array<{ icon: IconName; title: string; text: string; now?: string | null }> = [
+    { icon: 'box', title: 'Produtos sem limite', text: 'Cadastre tudo o que vende, sem teto.', now: today(freeLimits?.products, 'produtos') },
+    { icon: 'trend', title: 'Análise Avançada', text: 'O que mais vende, o que está parado e quando cada produto vai acabar.' },
+    { icon: 'check', title: 'Conferências sem limite', text: 'Conte o estoque quando quiser, com histórico.', now: freeLimits ? 'No grátis: 3 por mês' : null },
+    { icon: 'user', title: 'Clientes sem limite', text: 'Quem comprou o quê, quando e quanto.', now: today(freeLimits?.customers, 'clientes') },
+    { icon: 'camera', title: 'Mais espaço para fotos', text: '5.000 MB para as fotos dos produtos.', now: freeLimits && typeof freeLimits.images === 'number' ? `No grátis: ${fmtInteger(freeLimits.images)} MB` : null },
+    { icon: 'palette', title: 'Sua marca no app e na web', text: 'Seu logo e suas cores.' },
+    { icon: 'users', title: 'Ajuda na loja, se precisar', text: 'Pessoas sem limite, e não se cobra por pessoa.', now: freeLimits ? 'No grátis: só você' : null },
+  ];
+  return (
+    <section className="equipe-benefits" aria-labelledby="equipe-benefits-title">
+      <h2 id="equipe-benefits-title" className="equipe-benefits__title">O que muda quando você assina</h2>
+      <ul className="equipe-benefits__list">
+        {items.map((item) => (
+          <li key={item.title} className="equipe-benefits__item">
+            <span className="equipe-benefits__icon" aria-hidden="true">
+              <Icon name={item.icon} size={18} />
+            </span>
+            <span>
+              <strong>{item.title}</strong>
+              <span className="equipe-benefits__text">{item.text}</span>
+              {item.now && <span className="equipe-benefits__now">{item.now}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * Respostas curtas, perto do botão, ao que costuma travar a compra: quem
+ * cobra, se dá para sair, como pagar e o que acontece com os dados.
+ */
+function TrustRow() {
+  return (
+    <ul className="trust-row" aria-label="Antes de assinar">
+      <li><Icon name="lock" size={15} /> Pagamento pelo Asaas</li>
+      <li><Icon name="refresh" size={15} /> Sem fidelidade: cancele quando quiser</li>
+      <li><Icon name="card" size={15} /> Anual: Pix, cartão ou boleto · Mensal: cartão</li>
+      <li><Icon name="shield" size={15} /> Se cancelar, nada é apagado</li>
+    </ul>
+  );
+}
+
+function PromoCard({ offer, onPick, freeLimits }: { offer: Offer; onPick: (cycle: Cycle) => void; freeLimits: Entitlement['limits'] | null }) {
   const until = endDayLabel(offer.endsAt);
   const t = promoTexts(offer);
-  // O selo compara com o mensal sem desconto (mesmo número da faixa do topo).
-  const perMonth = offer.yearly.monthlyEquivalentCents || monthlyEquivalentCents(offer.yearly.promoCents);
-  const off = Math.max(0, Math.floor((1 - perMonth / offer.monthly.fullCents) * 100));
+  // O selo mede o mesmo desconto do preço riscado logo abaixo (cheio − oferta
+  // do anual). Comparar com o mensal dava um percentual maior que a conta que
+  // o cliente faz na tela, e parecia truque.
+  const savedCents = Math.max(0, offer.yearly.fullCents - offer.yearly.promoCents);
   return (
     <section className="promo-hero" aria-labelledby="promo-card-title">
+      <div className="promo-hero__top">
       <div className="promo-hero__eyebrow">
         <span className="promo-bar__tag">{offer.label ?? 'Oferta'}</span>
         {until && <span>até {until}</span>}
@@ -737,18 +795,28 @@ function PromoCard({ offer, onPick }: { offer: Offer; onPick: (cycle: Cycle) => 
       <div className="promo-hero__price">
         <span>{t.yearlyPerMonth}</span>
         <small>/mês</small>
-        {off > 0 && <span className="promo-bar__tag">-{off}%</span>}
+        {savedCents > 0 && <span className="promo-bar__tag">{fmtCents(savedCents).replace(/,00$/, '')} de desconto</span>}
       </div>
       <p className="promo-hero__total">
-        Plano anual: {t.yearlyPromo} uma vez, no lugar de <s>{t.yearlyFull}</s>. {t.yearlyRenewal}
+        Você paga <s>{t.yearlyFull}</s> <strong>{t.yearlyPromo}</strong> agora e fica 12 meses sem outra cobrança. Depois de um ano, renova por {t.yearlyFull}, e a gente avisa antes.
       </p>
-      <p className="promo-hero__lead">Produtos ilimitados, equipe e Análise Avançada.</p>
+      <p className="promo-hero__who">Para quem trabalha sozinho ou com equipe.</p>
       <button type="button" className="btn btn--promo btn--lg btn--block" onClick={() => onPick('YEARLY')}>
-        Assinar o plano anual
+        Assinar o anual por {t.yearlyPromo}
       </button>
       <button type="button" className="promo-hero__alt" onClick={() => onPick('MONTHLY')}>
-        Prefere pagar por mês? {t.monthlyFirst} no {t.monthlyFirstLabel}, depois {t.monthlyFull}
+        Prefere pagar por mês? {t.monthlyFirst} {t.monthlyFirstLabel === '1º mês' ? 'no' : 'nos'} {t.monthlyFirstLabel}, depois {t.monthlyFull}
       </button>
+      </div>
+      <div className="promo-hero__body">
+        <EquipeBenefits freeLimits={freeLimits} />
+        <div className="promo-hero__close">
+          <button type="button" className="btn btn--promo btn--lg" onClick={() => onPick('YEARLY')}>
+            Assinar o anual por {t.yearlyPromo}
+          </button>
+          <TrustRow />
+        </div>
+      </div>
     </section>
   );
 }
@@ -1359,7 +1427,7 @@ function CheckoutDialog({
                   ) : promo !== null && couponTexts ? (
                     <>
                       <span className="option__was">De {fmtCents(option.totalCents)}</span>
-                      <span className="option__price">{fmtCents(promo)}<small> no {couponTexts.monthlyFirstLabel}</small></span>
+                      <span className="option__price">{fmtCents(promo)}<small> {couponTexts.monthlyFirstLabel === '1º mês' ? 'no' : 'nos'} {couponTexts.monthlyFirstLabel}</small></span>
                       <span className="option__sub">Depois {couponTexts.monthlyFull}/mês, com aviso antes.</span>
                     </>
                   ) : (

@@ -15,3 +15,19 @@ describe('BlogAiWriter.isMetadataProblem', () => {
     expect(BlogAiWriter.isMetadataProblem('Remova os links externos.')).toBe(false);
   });
 });
+
+describe('ajustes automáticos do post (tarefa de 15/12/2026)', () => {
+  it('reconhece a palavra-chave longa em qualquer ordem e sem acento', () => {
+    const keyword = 'controle de estoque no computador e celular';
+    expect(BlogAiWriter.hasKeyword('Controle de estoque no celular e no computador', keyword)).toBe(true);
+    expect(BlogAiWriter.hasKeyword('Sincronização entre celular e computador', keyword)).toBe(false);
+  });
+
+  it('tira os links externos e deixa o texto; links internos ficam', () => {
+    const { md, removed } = BlogAiWriter.stripExternalLinks(
+      'Veja a [ajuda da Apple](https://support.apple.com/pt-br/HT1) e [crie sua conta](/criar-conta). Também [aqui](//exemplo.com).',
+    );
+    expect(removed).toBe(2);
+    expect(md).toBe('Veja a ajuda da Apple e [crie sua conta](/criar-conta). Também aqui.');
+  });
+});

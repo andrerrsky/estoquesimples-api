@@ -14,6 +14,7 @@ import {
 import { SupportService } from '../support/support.service.js';
 import { adminActor, requireAdmin } from './admin-auth.plugin.js';
 import { commonAdminErrors, paginationQuerySchema } from './admin.schemas.js';
+import { REPLY_RULES } from '../support/reply-rules.js';
 
 /**
  * Atendimento de suporte no painel: fila, conversa, resposta (com push ao
@@ -115,6 +116,15 @@ export async function registerAdminSupportRoutes(app: FastifyInstance): Promise<
       schema: { tags: ['admin'], summary: 'Configurações do atendimento (resposta automática)', hide: true, response: { 200: supportSettingsSchema, ...commonAdminErrors } },
     },
     async () => service.settings(),
+  );
+
+  routes.get(
+    '/support/reply-rules',
+    {
+      preHandler: requireAdmin('viewer'),
+      schema: { tags: ['admin'], summary: 'Regras de resposta ao cliente (as mesmas que a IA segue)', hide: true, response: { 200: z.object({ rules: z.array(z.string()) }), ...commonAdminErrors } },
+    },
+    async () => ({ rules: [...REPLY_RULES] }),
   );
 
   routes.put(

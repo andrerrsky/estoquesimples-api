@@ -65,6 +65,8 @@ export function HistoryPage() {
   const type: TypeFilter = typeParam in DIRECTION ? (typeParam as keyof typeof DIRECTION) : 'todas';
   const fromDay = params.get('de') ?? '';
   const toDay = params.get('ate') ?? '';
+  // Pedido de suporte #1024: ver só o que valeu, sem estornos nem estornadas.
+  const hideReversed = params.get('estornos') === 'ocultar';
   const page = Math.max(1, Number(params.get('pagina')) || 1);
 
   const [search, setSearch] = useState(urlQuery);
@@ -95,20 +97,21 @@ export function HistoryPage() {
     setSearch((current) => (current.trim() === urlQuery ? current : urlQuery));
   }, [urlQuery]);
 
+  // Os mesmos filtros vão para a lista e para a planilha: o que se vê é o que se baixa.
+  const filters = {
+    productId: productId || undefined,
+    customerId: customerId || undefined,
+    q: urlQuery || undefined,
+    direction: type === 'todas' ? undefined : DIRECTION[type],
+    hideReversed: hideReversed ? 'true' : undefined,
+    from: dayBoundary(fromDay, false),
+    to: dayBoundary(toDay, true),
+  };
+
   const list = useQuery({
     // Na chave vão os valores da URL (texto); as datas são derivadas deles.
-    queryKey: [...inventoryKeys.movements(workspaceId), 'list', { productId, customerId, q: urlQuery, type, fromDay, toDay, page }],
-    queryFn: () =>
-      api.get<Page<Movement>>(`${base}/movements`, {
-        productId: productId || undefined,
-        customerId: customerId || undefined,
-        q: urlQuery || undefined,
-        direction: type === 'todas' ? undefined : DIRECTION[type],
-        from: dayBoundary(fromDay, false),
-        to: dayBoundary(toDay, true),
-        page,
-        pageSize: PAGE_SIZE,
-      }),
+    queryKey: [...inventoryKeys.movements(workspaceId), 'list', { productId, customerId, q: urlQuery, type, hideReversed, fromDay, toDay, page }],
+    queryFn: () => api.get<Page<Movement>>(`${base}/movements`, { ...filters, page, pageSize: PAGE_SIZE }),
     placeholderData: keepPreviousData,
     enabled: allowed,
   });
@@ -152,9 +155,10 @@ export function HistoryPage() {
   const exportCsv = async () => {
     setExporting(true);
     try {
-      // A exportação da API não aceita filtros: sai o histórico inteiro.
-      await download(`${base}/export/movimentacoes.csv`, 'movimentacoes.csv');
-      track('export.completed', { format: 'csv' });
+      // Planilha para o Excel em português, com os filtros da tela. A cópia
+      // completa para importar de volta fica em Importar e exportar.
+      await download(`${base}/movements.csv`, `historico-${today}.csv`, filters);
+      track('export.completed', { format: 'csv-historico', filtered });
     } catch (error) {
       toast.error(error);
     } finally {
@@ -183,14 +187,14 @@ export function HistoryPage() {
   const customerItems = customers.data?.items ?? [];
   const customerName = customerItems.find((item) => item.id === customerId)?.name ?? items.find((item) => item.customerId === customerId)?.customerName ?? null;
 
-  const filtered = customerId !== '' || productId !== '' || urlQuery !== '' || type !== 'todas' || fromDay !== '' || toDay !== '';
+  const filtered = customerId !== '' || productId !== '' || urlQuery !== '' || type !== 'todas' || hideReversed || fromDay !== '' || toDay !== '';
   const productName = product.data?.name ?? items[0]?.productName ?? null;
   const canCancel = can('movimentacoes.cancelar');
   const today = new Date().toLocaleDateString('en-CA');
 
   const clearFilters = () => {
     setSearch('');
-    update({ produto: null, cliente: null, q: null, tipo: null, de: null, ate: null });
+    update({ produto: null, cliente: null, q: null, tipo: null, estornos: null, de: null, ate: null });
   };
 
   const flags = (movement: Movement) => (
@@ -235,8 +239,8 @@ export function HistoryPage() {
         title="Histórico"
         subtitle={list.data ? `${plural(total, 'movimentação', 'movimentações')}${filtered ? ' com estes filtros' : ''}` : undefined}
         actions={
-          <button type="button" className="btn btn--secondary" onClick={() => void exportCsv()} disabled={exporting} title="Baixa o histórico completo, sem os filtros da tela">
-            <Icon name="download" size={17} /> {exporting ? 'Preparando…' : 'Exportar tudo (CSV)'}
+          <button type="button" className="btn btn--secondary" onClick={() => void exportCsv()} disabled={exporting || total === 0} title="Baixa uma planilha com o que está na tela, com os mesmos filtros">
+            <Icon name="download" size={17} /> {exporting ? 'Preparando…' : 'Exportar planilha'}
           </button>
         }
       />
@@ -301,6 +305,10 @@ export function HistoryPage() {
           { key: 'ajustes', label: 'Ajustes' },
         ]}
       />
+      <label className="checkbox history-hide-reversed no-print">
+        <input type="checkbox" checked={hideReversed} onChange={(event) => update({ estornos: event.target.checked ? 'ocultar' : null })} />
+        Ocultar estornos
+      </label>
 
       <Card flush>
         {list.isLoading || (list.error && !list.data) ? (

@@ -84,7 +84,7 @@ public final class LegacyProBilling implements PurchasesUpdatedListener {
             }
             billing.endConnection();
             callback.onResult(Result.STORE_NOT_READY,
-                    "Não foi possível conectar à Play Store.");
+                    "Não conseguimos falar com a Play Store. Confira a internet e toque em Tentar novamente.");
         };
         main.postDelayed(timeout, 12_000L);
 
@@ -144,7 +144,7 @@ public final class LegacyProBilling implements PurchasesUpdatedListener {
                         + billingResult.getDebugMessage());
                 if (connectionListener != null) {
                     main.post(() -> connectionListener.onError(
-                            "Não foi possível conectar à Play Store."));
+                            "Não conseguimos falar com a Play Store. Confira a internet e toque em Tentar novamente."));
                 }
             }
 
