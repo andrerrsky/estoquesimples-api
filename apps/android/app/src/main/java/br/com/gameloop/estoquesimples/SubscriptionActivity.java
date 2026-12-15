@@ -119,7 +119,7 @@ public class SubscriptionActivity extends BaseActivity {
         if (isFinishing() || (playBilling != null && playBilling.isReady())) {
             return;
         }
-        showMessage("Não foi possível conectar à Play Store.");
+        showMessage("Não conseguimos falar com a Play Store. Confira a internet e toque em Tentar novamente.");
         retryButton.setVisibility(View.VISIBLE);
         setBusy(false);
     };
@@ -509,8 +509,14 @@ public class SubscriptionActivity extends BaseActivity {
                     && !offer.formattedPrice.isEmpty()) {
                 priceView.setVisibility(View.VISIBLE);
                 priceAmountView.setText(buildPriceDisplay(offer.formattedPrice));
-                subscribeButton.setText(getString(R.string.subscription_cta_with_price,
-                        PromoRules.normalizePrice(offer.formattedPrice)));
+                // Na oferta de entrada o preço muda depois dos primeiros meses:
+                // o botão não repete um valor que não é o de sempre (o preço e o
+                // "Depois, R$ X/mês" estão logo acima).
+                boolean promo = offer.promoTag != null && offer.promoSummary != null;
+                subscribeButton.setText(promo
+                        ? getString(R.string.subscription_cta_promo)
+                        : getString(R.string.subscription_cta_with_price,
+                                PromoRules.normalizePrice(offer.formattedPrice)));
             }
             renderPromo(offer);
         }));

@@ -41,6 +41,64 @@
                 android:lineSpacingExtra="3dp" />
         </LinearLayout>
 
+        <!-- Preço logo abaixo do título: no celular, quem não vê o valor sem
+             rolar desconfia. -->
+        <LinearLayout
+            android:id="@+id/subscriptionPrice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/section_gap"
+            android:background="@drawable/bg_surface"
+            android:orientation="vertical"
+            android:padding="@dimen/group_padding"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/subscription_price_label"
+                android:textAppearance="@style/TextAppearance.Estoque.Caption"
+                android:textColor="@color/color_text_muted" />
+
+            <!-- Selo e detalhe da oferta promocional; textos das
+                 fases de preço da Play, montados em PromoRules. -->
+            <TextView
+                android:id="@+id/subscriptionPromoBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_badge_promo"
+                android:paddingLeft="8dp"
+                android:paddingRight="8dp"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp"
+                android:text="@string/promo_card_badge"
+                android:textColor="@color/color_text_on_brand"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.08"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/subscriptionPriceAmount"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="center"
+                android:includeFontPadding="false" />
+
+            <TextView
+                android:id="@+id/subscriptionPromoDetail"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center"
+                android:textAppearance="@style/TextAppearance.Estoque.Supporting"
+                android:visibility="gone" />
+
+        </LinearLayout>
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -100,16 +158,6 @@
                 android:layout_marginBottom="8dp"
                 tools:ignore="UseCompatTextViewDrawableXml" />
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/subscription_benefit_team"
-                android:textAppearance="@style/TextAppearance.Estoque.Body"
-                android:drawableStart="@drawable/ic_check"
-                android:drawablePadding="12dp"
-                android:gravity="center_vertical"
-                android:layout_marginBottom="8dp"
-                tools:ignore="UseCompatTextViewDrawableXml" />
 
             <TextView
                 android:layout_width="match_parent"
@@ -130,6 +178,17 @@
                 android:drawableStart="@drawable/ic_check"
                 android:drawablePadding="12dp"
                 android:gravity="center_vertical"
+                android:layout_marginBottom="8dp"
+                tools:ignore="UseCompatTextViewDrawableXml" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/subscription_benefit_team"
+                android:textAppearance="@style/TextAppearance.Estoque.Body"
+                android:drawableStart="@drawable/ic_check"
+                android:drawablePadding="12dp"
+                android:gravity="center_vertical"
                 tools:ignore="UseCompatTextViewDrawableXml" />
         </LinearLayout>
 
@@ -143,61 +202,6 @@
             android:textAppearance="@style/TextAppearance.Estoque.Supporting"
             android:text="@string/subscription_free_summary" />
 
-        <LinearLayout
-            android:id="@+id/subscriptionPrice"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:background="@drawable/bg_surface"
-            android:orientation="vertical"
-            android:padding="@dimen/group_padding"
-            android:visibility="gone">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/subscription_price_label"
-                android:textAppearance="@style/TextAppearance.Estoque.Caption"
-                android:textColor="@color/color_text_muted" />
-
-            <!-- Selo e detalhe da oferta promocional (Black Friday); textos das
-                 fases de preço da Play, montados em PromoRules. -->
-            <TextView
-                android:id="@+id/subscriptionPromoBadge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_horizontal"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/bg_badge_promo"
-                android:paddingLeft="8dp"
-                android:paddingRight="8dp"
-                android:paddingTop="2dp"
-                android:paddingBottom="2dp"
-                android:text="@string/promo_card_badge"
-                android:textColor="@color/color_text_on_brand"
-                android:textSize="11sp"
-                android:textStyle="bold"
-                android:letterSpacing="0.08"
-                android:visibility="gone" />
-
-            <TextView
-                android:id="@+id/subscriptionPriceAmount"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:gravity="center"
-                android:includeFontPadding="false" />
-
-            <TextView
-                android:id="@+id/subscriptionPromoDetail"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:gravity="center"
-                android:textAppearance="@style/TextAppearance.Estoque.Supporting"
-                android:visibility="gone" />
-
-        </LinearLayout>
 
         <TextView
             android:id="@+id/subscriptionState"
@@ -269,6 +273,14 @@
             android:text="@string/open_web_version"
             android:visibility="gone" />
 
+        <TextView
+            android:id="@+id/messageView"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:textAppearance="@style/TextAppearance.Estoque.Error"
+            android:visibility="gone" />
+
         <Button
             android:id="@+id/retryButton"
             style="@style/Widget.Estoque.Button.Secondary"
@@ -286,13 +298,6 @@
             android:layout_marginTop="@dimen/section_gap"
             android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/messageView"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:textAppearance="@style/TextAppearance.Estoque.Error"
-            android:visibility="gone" />
 
         <TextView
             android:layout_width="match_parent"

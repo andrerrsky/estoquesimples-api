@@ -420,8 +420,7 @@
   display: inline-block;
   margin-top: 4px;
   font-size: var(--fs-caption);
-  color: var(--text-faint);
-  text-decoration: line-through;
+  color: var(--text-muted);
 }
 
 .trust-row {
@@ -460,6 +459,12 @@
   letter-spacing: -0.03em;
   line-height: 1;
 }
+.promo-hero__price .promo-bar__tag {
+  align-self: center;
+  letter-spacing: 0;
+  line-height: 1.4;
+  white-space: nowrap;
+}
 .promo-hero__price small {
   font-size: var(--fs-section);
   font-weight: 600;
@@ -472,6 +477,14 @@
 }
 .promo-hero__total s {
   opacity: 0.8;
+}
+.promo-hero__total strong {
+  color: #fff;
+}
+.promo-hero__who {
+  margin: -4px 0 0;
+  color: var(--promo-on-muted);
+  font-size: var(--fs-caption);
 }
 .promo-hero__lead {
   margin: 0;
