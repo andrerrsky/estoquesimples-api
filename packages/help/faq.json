@@ -247,7 +247,8 @@
       "question": "Por que não consigo apagar uma movimentação do histórico?",
       "answer": [
         "Porque o histórico funciona como um livro-caixa: nada é apagado, e todo erro é corrigido com um lançamento contrário (o estorno).",
-        "Isso protege você. Se uma quantidade não bater, dá para ver exatamente o que foi lançado, quando e por quem — inclusive o que foi corrigido."
+        "Isso protege você. Se uma quantidade não bater, dá para ver exatamente o que foi lançado, quando e por quem — inclusive o que foi corrigido.",
+        "Para ver só o que valeu, marque **Ocultar estornos** no Histórico da web: somem os estornos e as movimentações estornadas."
       ],
       "keywords": [
         "excluir histórico",
@@ -332,7 +333,7 @@
         "Os relatórios mostram quantos produtos você tem, quanto vale o estoque, o que precisa repor, o que entrou e saiu no período e quais produtos concentram mais dinheiro parado.",
         "**No aplicativo:** a aba **Relatórios** gera os arquivos em PDF.",
         "**Na web:** em **Relatórios**, use **Imprimir / salvar PDF** e escolha \"Salvar como PDF\" na janela de impressão.",
-        "Também dá para exportar produtos e movimentações em CSV, para abrir no Excel."
+        "Também dá para exportar produtos e movimentações em CSV, para abrir no Excel. Na web, **Exportar planilha** no Histórico baixa só o que está na tela, com os filtros escolhidos (por exemplo, só as saídas de um cliente num período)."
       ],
       "keywords": [
         "pdf",

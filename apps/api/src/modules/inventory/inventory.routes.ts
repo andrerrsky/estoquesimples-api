@@ -6,6 +6,8 @@ import { requireAuth } from '../../platform/http/authenticate.js';
 import { inWorkspace, requireWorkspace, requireWorkspaceContext } from '../../platform/http/authorize.js';
 import { AppError, ErrorCode } from '../../platform/http/errors.js';
 import { errorSchema, messageSchema } from '../auth/auth.schemas.js';
+import { trackServerEvent } from '../analytics/analytics.service.js';
+import { AuditAction, recordAudit } from '../audit/audit.service.js';
 import { assertCloudAccess } from '../billing/cloud-access.js';
 import { Feature, featureEnabled, limitOf } from '../billing/plan-limits.js';
 import { CustomersService } from './customers.service.js';
@@ -27,6 +29,7 @@ import {
   listMovementsQuerySchema,
   listProductsQuerySchema,
   movementParams,
+  movementsCsvQuerySchema,
   productParams,
   reportQuerySchema,
   updateProductBodySchema,
@@ -304,6 +307,49 @@ export async function registerInventoryRoutes(app: FastifyInstance): Promise<voi
     async (request) => {
       const ctx = await context(request);
       return inWorkspace(request, (tx) => service.listMovements(tx, ctx.workspaceId, request.query));
+    },
+  );
+
+  routes.get(
+    '/workspaces/:workspaceId/movements.csv',
+    {
+      preHandler: read('movimentacoes.ver'),
+      schema: {
+        tags: ['estoque'],
+        summary: 'Histórico filtrado em planilha (CSV para o Excel em português)',
+        description: 'Os mesmos filtros de GET /movements, sem paginação. Separador `;`, vírgula decimal, datas no fuso da loja.',
+        security,
+        params: workspaceParams,
+        querystring: movementsCsvQuerySchema,
+        response: { 200: z.any(), ...errors },
+      },
+    },
+    async (request, reply) => {
+      const ctx = await context(request);
+      const { csv, rows } = await inWorkspace(request, async (tx) => {
+        const result = await service.movementsCsv(tx, ctx.workspaceId, request.query);
+        await recordAudit(tx, {
+          workspaceId: ctx.workspaceId,
+          actorUserId: ctx.userId,
+          actorDeviceId: requireAuth(request).deviceId,
+          action: AuditAction.DATA_EXPORTED,
+          entityType: 'workspace',
+          entityId: ctx.workspaceId,
+          metadata: { format: 'csv-historico', movements: result.rows },
+        });
+        return result;
+      });
+      await trackServerEvent(app.services, {
+        name: 'export.completed',
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+        deviceId: requireAuth(request).deviceId,
+        properties: { format: 'csv-historico', rows, filtered: Object.keys(request.query).length > 0 },
+      });
+      return reply
+        .header('Content-Type', 'text/csv; charset=utf-8')
+        .header('Content-Disposition', 'attachment; filename="historico.csv"')
+        .send(csv);
     },
   );
 

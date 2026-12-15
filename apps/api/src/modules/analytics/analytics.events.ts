@@ -209,7 +209,7 @@ export const ANALYTICS_EVENT_CATALOG: AnalyticsEventDefinition[] = [
   { name: 'reorder.shared', source: 'app', description: 'Pedido de reposição enviado (WhatsApp ou outro app).', properties: { kind: 'fornecedor | todos' } },
   { name: 'import.completed', source: 'app', description: 'Importação concluída (pelo menos um produto ou movimentação aplicado).', properties: { format: 'csv | json | db', count: 'produtos criados + atualizados', movements: 'movimentações importadas', failed: 'linhas com erro' } },
   { name: 'import.failed', source: 'app', description: 'Importação não aplicou nada (arquivo recusado, ilegível ou sem linha aproveitável).', properties: { format: 'csv | json | db', reason: 'sem_cabecalho | arquivo_vazio | json_estranho | arquivo_invalido | erro_de_leitura | nada_aplicado', failed: 'linhas com erro' } },
-  { name: 'export.completed', source: 'both', description: 'Exportação concluída.', properties: { format: 'csv | json | pdf' } },
+  { name: 'export.completed', source: 'both', description: 'Exportação concluída.', properties: { format: 'csv | json | pdf | csv-produtos | csv-movimentacoes | csv-historico (histórico filtrado da web)', rows: 'n (csv-historico)', filtered: 'boolean (csv-historico)' } },
   { name: 'backup.created', source: 'app', description: 'Backup local criado.' },
   { name: 'backup.restored', source: 'app', description: 'Backup local restaurado.' },
   { name: 'sync.initial_upload_completed', source: 'server', description: 'Carga inicial concluída.', properties: { products: 'n', movements: 'n' } },

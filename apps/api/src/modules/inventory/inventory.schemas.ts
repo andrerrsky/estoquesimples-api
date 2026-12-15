@@ -103,10 +103,18 @@ export const listMovementsQuerySchema = z
     customerId: z.string().uuid().optional(),
     from: z.coerce.date().optional(),
     to: z.coerce.date().optional(),
+    /**
+     * Tira os estornos e o que foi estornado: sobra só o que valeu. Pedido de
+     * suporte #1024 ("só as saídas, sem aparecer os estornos").
+     */
+    hideReversed: z.enum(['true', 'false']).optional(),
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.coerce.number().int().min(1).max(200).default(50),
   })
   .strict();
+
+/** Os mesmos filtros do histórico, sem paginação: a planilha leva tudo. */
+export const movementsCsvQuerySchema = listMovementsQuerySchema.omit({ page: true, pageSize: true }).strict();
 
 export const createMovementBodySchema = z
   .object({
@@ -218,6 +226,7 @@ export type CreateProductBody = z.infer<typeof createProductBodySchema>;
 export type UpdateProductBody = z.infer<typeof updateProductBodySchema>;
 export type ListProductsQuery = z.infer<typeof listProductsQuerySchema>;
 export type ListMovementsQuery = z.infer<typeof listMovementsQuerySchema>;
+export type MovementsCsvQuery = z.infer<typeof movementsCsvQuerySchema>;
 export type CreateMovementBody = z.infer<typeof createMovementBodySchema>;
 export type ListBatchesQuery = z.infer<typeof listBatchesQuerySchema>;
 export type BulkBody = z.infer<typeof bulkBodySchema>;

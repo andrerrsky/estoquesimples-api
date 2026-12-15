@@ -275,7 +275,7 @@ contrato completo está em `/docs` (OpenAPI).
 | Página inicial, termos e privacidade | `/`, `/termos`, `/privacidade` | públicas; os documentos vêm de `packages/legal` |
 | Entrar, criar conta, senha, convite | `/entrar`, `/criar-conta`, `/esqueci-a-senha`, `/redefinir-senha`, `/confirmar-email`, `/convite/:token` | os e-mails da API trazem links para estas telas (`WEB_APP_URL`) |
 | Estoque | `/app/estoque` | busca, filtros, cadastro/edição, entrada e saída com "Desfazer", exclusão com restauração, edição em massa, leitor de código de barras (quando o navegador tem `BarcodeDetector`) |
-| Histórico | `/app/historico` | filtros, estorno, exportação CSV |
+| Histórico | `/app/historico` | filtros (tipo, cliente, datas, "Ocultar estornos" = `estornos=ocultar`), estorno; **Exportar planilha** baixa `GET /movements.csv` com os mesmos filtros (`;`, vírgula decimal, fuso da loja — para o Excel em português; a extração completa continua em Importar e exportar) |
 | Relatórios | `/app/relatorios` | resumo por período, impressão/PDF, CSV |
 | Análise Avançada | `/app/analise` | plano Equipe |
 | Importar e exportar | `/app/importar` | CSV lido no navegador; exportações da API |
