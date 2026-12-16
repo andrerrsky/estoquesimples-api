@@ -241,3 +241,5 @@ distintos (`install_id`); **Do Google** = leituras com `origem = google`;
 referenciador, nunca o endereço) e só vale para o primeiro post de cada carregamento;
 os abertos depois, dentro do app, contam como `interno`. O app Android não informa
 origem. Leituras anteriores a 09/12/2026 não têm `origem`.
+
+> 16/12/2026: `/llms.txt` agora lista também a planilha e o vídeo; o campo `origem` de `blog.post_viewed` distingue chatgpt, perplexity, claude, gemini, copilot, google, bing, duckduckgo e social (ver docs/analytics.md).

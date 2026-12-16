@@ -35,14 +35,12 @@ if (!index.includes('landing-')) throw new Error('prerender: dist/landing.html n
 // a indexação com "o vídeo não está em uma página de exibição". O JSON-LD
 // mora onde o vídeo é o assunto — ver buildVideoPage, no fim deste arquivo.
 
-// A nota da Google Play entra no JSON-LD só aqui, onde ela também está
-// visível na página (regra do Google para rich results), a partir da mesma
-// constante que a página usa.
-const rating = `"aggregateRating": { "@type": "AggregateRating", "ratingValue": "${PLAY_RATING.ratingValue}", "ratingCount": "${PLAY_RATING.ratingCount}", "bestRating": "5" },`;
+// A nota da Google Play fica SÓ no texto visível da página. Não vai para o
+// JSON-LD (aggregateRating): a diretriz do Google de review snippets diz para
+// não agregar avaliações de outros sites, e a nota é da Play, não nossa.
 if (!index.includes('"offers":')) throw new Error('prerender: JSON-LD sem "offers" em index.html');
 
 const landing = index
-  .replace('"offers":', `${rating} "offers":`)
   .replace(marker, `<div id="root">${html}</div>`);
 
 writeFileSync(join(dist, 'landing.html'), landing);
@@ -261,7 +259,6 @@ const planilhaGrafo = JSON.stringify({
       applicationCategory: 'BusinessApplication',
       inLanguage: 'pt-BR',
       installUrl: 'https://play.google.com/store/apps/details?id=br.com.gameloop.estoquesimples',
-      aggregateRating: { '@type': 'AggregateRating', ratingValue: PLAY_RATING.ratingValue, ratingCount: PLAY_RATING.ratingCount, bestRating: '5' },
       offers: { '@type': 'Offer', name: 'Plano Gratuito', price: '0', priceCurrency: 'BRL', description: 'Plano Gratuito, para uma pessoa' },
     },
     {

@@ -494,6 +494,10 @@ export function LandingPage() {
   const fromLanding = useContext(LandingSessionContext);
   const authed = fromLanding ?? fromShell;
   const pricing = usePublicPricing();
+  // iPhone, iPad e computador não instalam da Google Play: depois do mount o
+  // botão da loja vira o caminho da web (o HTML pré-renderizado assume Android).
+  const [onAndroid, setOnAndroid] = useState(true);
+  useEffect(() => setOnAndroid(/Android/i.test(navigator.userAgent)), []);
 
   // O ano sai fixo do build e só é corrigido depois do mount: assim o HTML
   // pré-renderizado e o primeiro render do cliente são iguais na virada do ano.
@@ -679,11 +683,15 @@ export function LandingPage() {
                 ))}
               </ul>
               <div className="hm-inside__cta">
-                <PlayLink className="hm-btn hm-btn--dark">
-                  Baixar na Google Play <Icon name="external" size={16} />
-                </PlayLink>
+                {onAndroid ? (
+                  <PlayLink className="hm-btn hm-btn--dark">
+                    Baixar na Google Play <Icon name="external" size={16} />
+                  </PlayLink>
+                ) : (
+                  <SignupCta authed={authed} className="hm-btn hm-btn--dark">Usar no navegador</SignupCta>
+                )}
                 <a href="/plataformas" className="hm-textlink">
-                  Usar no iPhone ou no computador <Icon name="arrowRight" size={16} />
+                  {onAndroid ? 'Usar no iPhone ou no computador' : 'Ver onde usar (Android, iPhone, computador)'} <Icon name="arrowRight" size={16} />
                 </a>
               </div>
             </div>

@@ -77,6 +77,8 @@ const PAGES: Array<{ title: string; path: string; about: string }> = [
   { title: 'Onde usar', path: '/plataformas', about: 'app Android, navegador no computador e iPhone ou iPad como web app na tela inicial' },
   { title: 'Central de ajuda', path: '/ajuda', about: 'perguntas e respostas sobre uso, sincronização, equipe, plano e pagamento' },
   { title: 'Criar conta grátis', path: '/criar-conta', about: 'cadastro na versão web; a mesma conta vale no app Android' },
+  { title: 'Planilha de controle de estoque grátis', path: '/planilha-de-controle-de-estoque', about: 'planilha Excel (.xlsx) para baixar de graça e quando vale trocar a planilha por um aplicativo' },
+  { title: 'Vídeo de apresentação', path: '/video', about: 'o Estoque Simples em 2 minutos, com a transcrição' },
   { title: 'Blog', path: '/blog', about: 'dicas de controle de estoque, vendas e gestão para pequenos negócios' },
 ];
 

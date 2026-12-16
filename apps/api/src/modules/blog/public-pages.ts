@@ -1,4 +1,5 @@
 import { applyHead, breadcrumb, organization } from './blog-ssr.js';
+import { escapeHtml } from './markdown.js';
 import { answerText, helpContent } from './help-content.js';
 
 /**
@@ -23,6 +24,12 @@ interface PublicPage {
   description: string;
   crumb: string;
   jsonLd?: () => unknown[];
+  /**
+   * Texto da página já no HTML (dentro de #root), para quem não executa
+   * JavaScript (vários robôs de IA). É texto visível, o mesmo que a página
+   * mostra; a aplicação React o substitui ao carregar (`data-ssr`, ver main.tsx).
+   */
+  body?: () => string;
 }
 
 const PAGES: Record<string, PublicPage> = {
@@ -30,6 +37,18 @@ const PAGES: Record<string, PublicPage> = {
     title: 'Central de ajuda do Estoque Simples: perguntas e respostas',
     description: 'Respostas sobre o Estoque Simples: primeiros passos, produtos e movimentações, celular e computador, sincronização, equipe, plano e pagamento.',
     crumb: 'Central de ajuda',
+    body: () => {
+      const help = helpContent();
+      const articles = help.articles.filter((article) => !article.platforms || article.platforms.includes('web'));
+      const sections = help.categories
+        .map((category) => {
+          const inCategory = articles.filter((article) => article.category === category.id);
+          if (inCategory.length === 0) return '';
+          return `<section><h2>${escapeHtml(category.title)}</h2><p>${escapeHtml(category.summary)}</p>${inCategory.map((article) => `<h3>${escapeHtml(article.question)}</h3><p>${escapeHtml(answerText(article))}</p>`).join('')}</section>`;
+        })
+        .join('');
+      return `<h1>Central de ajuda do Estoque Simples</h1><p>Perguntas e respostas sobre o controle de estoque no celular e no computador.</p>${sections}`;
+    },
     jsonLd: () => {
       const articles = helpContent().articles.filter((article) => !article.platforms || article.platforms.includes('web'));
       if (articles.length === 0) return [];
@@ -50,6 +69,13 @@ const PAGES: Record<string, PublicPage> = {
     title: 'Onde usar o Estoque Simples: Android, computador, iPhone e iPad',
     description: 'O mesmo estoque no app Android, no navegador do computador e no iPhone ou iPad como web app na tela inicial. Veja como instalar e usar em cada um.',
     crumb: 'Onde usar',
+    body: () =>
+      '<h1>Onde usar o Estoque Simples</h1>' +
+      '<p>A mesma conta e o mesmo estoque funcionam no celular Android, no navegador do computador e no iPhone ou iPad.</p>' +
+      '<h2>Android</h2><p>App na Google Play. Funciona também sem internet: os dados ficam no aparelho e sincronizam quando a conexão volta.</p>' +
+      '<h2>Computador e tablet</h2><p>Versão web, em qualquer navegador, sem instalar nada. Entre com a mesma conta do app.</p>' +
+      '<h2>iPhone e iPad</h2><p>Não há app na App Store. Use a versão web no navegador e adicione à tela inicial para abrir como um aplicativo.</p>' +
+      '<p><a href="/criar-conta">Criar conta grátis</a> · <a href="/ajuda">Central de ajuda</a></p>',
   },
   '/termos': {
     title: 'Termos de Uso | Estoque Simples',
@@ -65,6 +91,10 @@ const PAGES: Record<string, PublicPage> = {
     title: 'Criar conta grátis | Estoque Simples',
     description: 'Crie a sua conta grátis no Estoque Simples, sem cartão. A mesma conta vale no app Android e na versão web.',
     crumb: 'Criar conta',
+    body: () =>
+      '<h1>Criar conta grátis no Estoque Simples</h1>' +
+      '<p>Crie a sua conta grátis, sem cartão. A mesma conta vale no app Android e na versão web (navegador do computador, tablet, celular e iPhone).</p>' +
+      '<p><a href="/entrar">Já tenho conta</a> · <a href="/plataformas">Onde usar</a></p>',
   },
   // Landing da campanha (docs/black-friday-2026.md). Indexável durante e
   // depois da campanha: a página diz se a oferta está vigente, terminou ou vai começar.
@@ -92,7 +122,7 @@ export function publicPageHtml(template: string, path: string): string | null {
   const page = PAGES[path];
   if (!page) return null;
   const url = `${SITE}${path}`;
-  return applyHead(template, {
+  const html = applyHead(template, {
     title: page.title,
     description: page.description,
     canonical: url,
@@ -118,6 +148,8 @@ export function publicPageHtml(template: string, path: string): string | null {
       ...(page.jsonLd?.() ?? []),
     ],
   });
+  if (!page.body || !html.includes('<div id="root"></div>')) return html;
+  return html.replace('<div id="root"></div>', `<div id="root"><main class="site" data-ssr="public">${page.body()}</main></div>`);
 }
 
 /** O index.html para as rotas que não devem ir para buscadores: sem canonical da home e com noindex. */

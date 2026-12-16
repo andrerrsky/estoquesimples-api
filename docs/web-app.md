@@ -90,8 +90,7 @@ própria ao lado da página.
 O build (`apps/web/package.json`, script `build`) ainda roda `vite build
 --ssr src/entry-prerender.tsx` e `scripts/prerender.mjs`, que reescreve
 `dist/landing.html` com a `LandingPage` já em HTML dentro de `#root`, o
-JSON-LD do vídeo (`VideoObject`, com os caminhos com hash do build) e a nota
-da Google Play (`aggregateRating`), e põe a data do build no `sitemap.xml`.
+JSON-LD do vídeo (`VideoObject`, com os caminhos com hash do build) e põe a data do build no `sitemap.xml`.
 `web-app.ts` entrega esse arquivo em `/` e o `index.html` nas demais rotas.
 Buscadores e prévias de link (WhatsApp, Telegram) leem o conteúdo sem
 JavaScript e a primeira pintura não espera o bundle; no navegador
@@ -384,3 +383,13 @@ se redesenham (`BaseActivity`, `BrandStore.notifyChanged`).
 - Faixa da campanha: "de (mensal cheio) por (anual da oferta ÷ 12)", com o
   total anual e o fim da oferta na linha de baixo.
 
+
+## Texto para quem não executa JavaScript (16/12/2026)
+
+`/ajuda`, `/plataformas` e `/criar-conta` saem do servidor com o texto visível
+dentro de `#root` (`body` em `apps/api/src/modules/blog/public-pages.ts`,
+marcado `data-ssr="public"`; a aplicação React o substitui ao carregar). A nota
+da Google Play fica só no texto da página: **não** vai para o JSON-LD
+(`aggregateRating`), porque o Google pede para não agregar avaliações de outros
+sites. Na home, quem não está no Android vê "Usar no navegador" no lugar do
+botão da Google Play.

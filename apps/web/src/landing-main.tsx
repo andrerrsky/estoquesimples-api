@@ -6,7 +6,7 @@ import './styles/app.css';
 
 import { CookieConsent } from './components/CookieConsent';
 import { reloadForNewVersion } from './lib/chunks';
-import { captureFirstTouch, sendLandingViewed } from './lib/attribution';
+import { captureFirstTouch, installPlayClickTracking, sendLandingViewed } from './lib/attribution';
 import { bootGa, installGaClickTracking } from './lib/ga';
 import { captureCouponFromUrl } from './lib/promo';
 import { LandingPage, LandingSessionContext } from './pages/LandingPage';
@@ -66,7 +66,12 @@ function Landing() {
     captureCouponFromUrl(window.location.search);
     sendLandingViewed();
     bootGa();
-    return installGaClickTracking();
+    const stopGa = installGaClickTracking();
+    const stopPlay = installPlayClickTracking();
+    return () => {
+      stopGa();
+      stopPlay();
+    };
   }, []);
 
   return (
