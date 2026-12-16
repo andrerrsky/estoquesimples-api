@@ -120,3 +120,41 @@ describe('primeiro contato', () => {
     expect(again.attribution.segmentContent()).toBe('salao');
   });
 });
+
+describe('origem pelo referenciador', () => {
+  it('classifica assistentes de IA, buscadores e visita interna só pelo domínio', async () => {
+    const { attribution } = await fresh();
+    const own = 'estoquesimples.com.br';
+    expect(attribution.referrerClass('https://chatgpt.com/', own)).toBe('chatgpt');
+    expect(attribution.referrerClass('https://www.perplexity.ai/search?q=x', own)).toBe('perplexity');
+    expect(attribution.referrerClass('https://claude.ai/chat/abc', own)).toBe('claude');
+    expect(attribution.referrerClass('https://gemini.google.com/app', own)).toBe('gemini');
+    expect(attribution.referrerClass('https://copilot.microsoft.com/', own)).toBe('copilot');
+    expect(attribution.referrerClass('https://www.google.com.br/', own)).toBe('google');
+    expect(attribution.referrerClass('https://www.bing.com/', own)).toBe('bing');
+    expect(attribution.referrerClass('https://estoquesimples.com.br/blog', own)).toBeNull();
+    expect(attribution.referrerClass('', own)).toBeNull();
+    expect(attribution.referrerClass('https://blog.exemplo.com/lista', own)).toBe('outro');
+  });
+
+  it('guarda a família mesmo sem UTM e a leva ao cadastro e ao referrer da Play', async () => {
+    const browser = installBrowser('https://estoquesimples.com.br/planilha-de-controle-de-estoque', 'https://claude.ai/');
+    const { attribution } = await fresh();
+    attribution.captureFirstTouch();
+    expect(attribution.readFirstTouch()).toMatchObject({ ref: 'claude', landing: '/planilha-de-controle-de-estoque' });
+    expect(attribution.signupAttribution()).toMatchObject({ ref: 'claude' });
+    const referrer = attribution.playReferrerFor('planilha', attribution.readFirstTouch());
+    expect(new URLSearchParams(referrer ?? '').get('utm_source')).toBe('claude');
+    expect(new URLSearchParams(referrer ?? '').get('utm_medium')).toBe('ia');
+    expect(new URLSearchParams(referrer ?? '').get('utm_content')).toBe('planilha');
+    expect(browser.session.getItem('es_origem')).not.toContain('claude.ai');
+  });
+
+  it('visita direta sem campanha não grava nada e o link da Play fica como está', async () => {
+    installBrowser('https://estoquesimples.com.br/');
+    const { attribution } = await fresh();
+    attribution.captureFirstTouch();
+    expect(attribution.readFirstTouch()).toBeNull();
+    expect(attribution.playReferrerFor('landing', null)).toBeNull();
+  });
+});

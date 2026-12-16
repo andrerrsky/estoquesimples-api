@@ -20,9 +20,55 @@ const FIRST_TOUCH_KEY = 'es_origem';
 const CLICK_ID = /^[A-Za-z0-9_\-.]{1,300}$/;
 const CLICK_KEYS = new Set(['gclid', 'gbraid', 'wbraid']);
 
+/**
+ * Quem enviou a visita, pelo DOMÍNIO do referenciador (nunca o endereço). Os
+ * assistentes de IA quase nunca põem UTM no link; sem isto, quem chega do
+ * Claude, Gemini, Perplexity ou Copilot some em "sem origem". Só o rótulo da
+ * família é guardado.
+ */
+export const REF_CLASSES = ['chatgpt', 'perplexity', 'claude', 'gemini', 'copilot', 'google', 'bing', 'duckduckgo', 'social', 'outro'] as const;
+export type RefClass = (typeof REF_CLASSES)[number];
+const AI_CLASSES: readonly RefClass[] = ['chatgpt', 'perplexity', 'claude', 'gemini', 'copilot'];
+
+export function isAiClass(ref: string | null | undefined): boolean {
+  return AI_CLASSES.includes(ref as RefClass);
+}
+
+/** Família do referenciador, ou `null` para visita direta e navegação dentro do próprio site. */
+export function referrerClass(referrer: string, ownHost: string): RefClass | null {
+  if (!referrer) return null;
+  let host: string;
+  try {
+    host = new URL(referrer).hostname.replace(/^www\./, '').toLowerCase();
+  } catch {
+    return null;
+  }
+  if (!host || host === ownHost.replace(/^www\./, '').toLowerCase()) return null;
+  const is = (domain: string) => host === domain || host.endsWith(`.${domain}`);
+  if (is('chatgpt.com') || is('chat.openai.com') || host === 'com.openai.chatgpt') return 'chatgpt';
+  if (is('perplexity.ai')) return 'perplexity';
+  if (is('claude.ai')) return 'claude';
+  if (host === 'gemini.google.com' || host === 'bard.google.com') return 'gemini';
+  if (is('copilot.microsoft.com') || is('copilot.cloud.microsoft')) return 'copilot';
+  if (/(^|\.)google\./.test(host)) return 'google';
+  if (is('bing.com')) return 'bing';
+  if (is('duckduckgo.com')) return 'duckduckgo';
+  if (['facebook.com', 'instagram.com', 'l.instagram.com', 'x.com', 'twitter.com', 't.co', 'linkedin.com', 'lnkd.in', 'youtube.com', 'wa.me', 'whatsapp.com', 'tiktok.com', 'pinterest.com', 'reddit.com', 'telegram.org', 't.me'].some(is)) return 'social';
+  return 'outro';
+}
+
+/** `utm_source=chatgpt.com` (que o ChatGPT acrescenta aos links) também conta como a família. */
+function classOfUtmSource(source: string | undefined): RefClass | null {
+  if (!source) return null;
+  const value = source.toLowerCase();
+  return AI_CLASSES.find((name) => value.startsWith(name)) ?? null;
+}
+
 export interface FirstTouch {
   params: Record<string, string>;
   landing: string;
+  /** Família de quem enviou a visita (referenciador ou `utm_source` conhecido). */
+  ref?: RefClass;
 }
 
 function session(): Storage | null {
@@ -56,9 +102,10 @@ export function captureFirstTouch(): void {
   const storage = session();
   if (!storage || readFirstTouch()) return;
   const params = firstTouchParams(window.location.search);
-  if (Object.keys(params).length === 0) return;
+  const ref = referrerClass(document.referrer, window.location.hostname) ?? classOfUtmSource(params.utm_source) ?? undefined;
+  if (Object.keys(params).length === 0 && !ref) return;
   try {
-    storage.setItem(FIRST_TOUCH_KEY, JSON.stringify({ params, landing: safeLanding(window.location.pathname) } satisfies FirstTouch));
+    storage.setItem(FIRST_TOUCH_KEY, JSON.stringify({ params, landing: safeLanding(window.location.pathname), ref } satisfies FirstTouch));
   } catch {
     // sem armazenamento: o cadastro sai sem origem
   }
@@ -71,7 +118,9 @@ export function readFirstTouch(): FirstTouch | null {
     const parsed = JSON.parse(raw) as Partial<FirstTouch>;
     if (!parsed.params || typeof parsed.params !== 'object') return null;
     const params = firstTouchParams(new URLSearchParams(parsed.params as Record<string, string>).toString());
-    return Object.keys(params).length > 0 ? { params, landing: safeLanding(String(parsed.landing ?? '/')) } : null;
+    const ref = REF_CLASSES.find((name) => name === parsed.ref);
+    if (Object.keys(params).length === 0 && !ref) return null;
+    return { params, landing: safeLanding(String(parsed.landing ?? '/')), ref };
   } catch {
     return null;
   }
@@ -81,7 +130,7 @@ export function readFirstTouch(): FirstTouch | null {
 export function signupAttribution(): Record<string, string> | undefined {
   const touch = readFirstTouch();
   if (!touch) return undefined;
-  return { ...touch.params, landing: touch.landing, consent: attributionConsent() };
+  return { ...touch.params, landing: touch.landing, ...(touch.ref ? { ref: touch.ref } : {}), consent: attributionConsent() };
 }
 
 /** `utm_content` da origem: decide a dica por segmento (salão, roupas...). */
@@ -95,17 +144,56 @@ export function originContent(): string | null {
  * as UTMs e se houve clique, nunca o identificador.
  */
 export function sendLandingViewed(): void {
-  if (typeof window === 'undefined') return;
+  markEntrySent();
+  postWebEvent('landing.viewed', campaignProperties());
+}
+
+const ENTRY_SENT_KEY = 'es_entrada';
+
+function markEntrySent(): boolean {
+  const storage = session();
+  if (!storage) return true;
+  if (storage.getItem(ENTRY_SENT_KEY)) return false;
+  try {
+    storage.setItem(ENTRY_SENT_KEY, '1');
+  } catch {
+    // sem armazenamento: pode repetir, é só contagem
+  }
+  return true;
+}
+
+/** UTMs, se houve clique em anúncio e a família de quem enviou a visita; nunca o identificador do clique. */
+function campaignProperties(): Record<string, string | boolean> {
   const params = firstTouchParams(window.location.search);
   const properties: Record<string, string | boolean> = {};
   for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'] as const) {
     if (params[key]) properties[key] = params[key];
   }
   properties.has_click_id = Boolean(params.gclid || params.gbraid || params.wbraid);
+  const ref = referrerClass(document.referrer, window.location.hostname) ?? classOfUtmSource(params.utm_source);
+  if (ref) properties.ref = ref;
+  return properties;
+}
+
+const PRIVATE_PATH = /^\/(app|convite|redefinir-senha|confirmar-email)(\/|$)/;
+
+/**
+ * `entry.viewed`: a primeira página pública aberta na aba, qualquer que seja
+ * (blog, ajuda, planilha, plataformas...). A home já manda `landing.viewed`
+ * e marca a entrada; as demais não tinham primeiro degrau no funil.
+ */
+export function sendEntryViewed(): void {
+  if (typeof window === 'undefined' || PRIVATE_PATH.test(window.location.pathname)) return;
+  if (!markEntrySent()) return;
+  postWebEvent('entry.viewed', { ...campaignProperties(), page: safeLanding(window.location.pathname) });
+}
+
+function postWebEvent(name: string, properties: Record<string, string | boolean>): void {
+  if (typeof window === 'undefined') return;
   const versionCode = Number(APP_VERSION.split('.').map((part) => part.padStart(2, '0')).join('')) || 0;
   const body = JSON.stringify({
     device: { installId: installId(), platform: 'web', appVersionCode: versionCode },
-    events: [{ id: newId(), name: 'landing.viewed', occurredAt: Date.now(), properties }],
+    events: [{ id: newId(), name, occurredAt: Date.now(), properties }],
   });
   void fetch('/v1/analytics/events', {
     method: 'POST',
@@ -114,6 +202,58 @@ export function sendLandingViewed(): void {
     keepalive: true,
     credentials: 'same-origin',
   }).catch(() => undefined);
+}
+
+/**
+ * Link da Play com a origem REAL da visita. Os links do site saem do servidor
+ * com `utm_source=site&utm_medium=<página>`; ao clicar, se a visita veio de um
+ * anúncio, UTM ou assistente/buscador, o `referrer` passa a levar essa origem
+ * (a página fica em `utm_content`). Visita sem origem conhecida segue igual.
+ */
+export function playReferrerFor(page: string, touch: FirstTouch | null): string | null {
+  const source = touch?.params.utm_source ?? touch?.ref;
+  if (!touch || !source) return null;
+  const fallbackMedium = isAiClass(touch.ref) ? 'ia' : touch.ref === 'google' || touch.ref === 'bing' || touch.ref === 'duckduckgo' ? 'organic' : 'referencia';
+  const out = new URLSearchParams();
+  out.set('utm_source', source.slice(0, 100));
+  out.set('utm_medium', (touch.params.utm_medium ?? fallbackMedium).slice(0, 100));
+  if (touch.params.utm_campaign) out.set('utm_campaign', touch.params.utm_campaign.slice(0, 100));
+  out.set('utm_content', (touch.params.utm_content ?? page).slice(0, 100));
+  if (touch.params.utm_term) out.set('utm_term', touch.params.utm_term.slice(0, 100));
+  return out.toString();
+}
+
+/** Mede o clique na Play em qualquer página pública e leva a origem real no `referrer`. */
+export function installPlayClickTracking(): () => void {
+  if (typeof document === 'undefined') return () => undefined;
+  const onClick = (event: MouseEvent) => {
+    const link = (event.target as Element | null)?.closest?.('a[href^="https://play.google.com/"]');
+    if (!(link instanceof HTMLAnchorElement)) return;
+    let url: URL;
+    try {
+      url = new URL(link.href);
+    } catch {
+      return;
+    }
+    const page = link.dataset.playPage ?? new URLSearchParams(url.searchParams.get('referrer') ?? '').get('utm_medium') ?? 'site';
+    link.dataset.playPage = page;
+    const touch = readFirstTouch();
+    const referrer = playReferrerFor(page, touch);
+    if (referrer) {
+      url.searchParams.set('referrer', referrer);
+      link.href = url.toString();
+    }
+    const properties: Record<string, string | boolean> = { page };
+    if (touch?.ref) properties.ref = touch.ref;
+    if (touch?.params.utm_source) properties.utm_source = touch.params.utm_source;
+    postWebEvent('play.clicked', properties);
+  };
+  document.addEventListener('click', onClick, true);
+  document.addEventListener('auxclick', onClick, true);
+  return () => {
+    document.removeEventListener('click', onClick, true);
+    document.removeEventListener('auxclick', onClick, true);
+  };
 }
 
 /**

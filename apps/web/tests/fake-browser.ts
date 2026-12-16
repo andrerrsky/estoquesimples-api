@@ -24,7 +24,7 @@ export class MemoryStorage {
 }
 
 export interface FakeBrowser {
-  window: Record<string, unknown> & { dataLayer?: unknown[]; location: { origin: string; pathname: string; search: string; href: string } };
+  window: Record<string, unknown> & { dataLayer?: unknown[]; location: { origin: string; hostname: string; pathname: string; search: string; href: string } };
   local: MemoryStorage;
   session: MemoryStorage;
   /** Scripts injetados no <head> (o gtag.js é baixado por aqui). */
@@ -51,7 +51,7 @@ export function installBrowser(url: string, referrer = ''): FakeBrowser {
   const makeWindow = (address: string) => {
     const parsed = new URL(address);
     return {
-      location: { origin: parsed.origin, pathname: parsed.pathname, search: parsed.search, href: parsed.href },
+      location: { origin: parsed.origin, hostname: parsed.hostname, pathname: parsed.pathname, search: parsed.search, href: parsed.href },
       localStorage: local,
       sessionStorage: session,
       matchMedia: () => ({ matches: false }),

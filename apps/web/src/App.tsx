@@ -11,7 +11,7 @@ import { useAuth } from './auth/AuthProvider';
 import { LandingPage } from './pages/LandingPage';
 import { CookieConsent } from './components/CookieConsent';
 import './styles/pages-blog.css';
-import { captureFirstTouch, reportLifecycleClick } from './lib/attribution';
+import { captureFirstTouch, installPlayClickTracking, reportLifecycleClick, sendEntryViewed } from './lib/attribution';
 import { bootGa, installGaClickTracking } from './lib/ga';
 import { captureCouponFromUrl } from './lib/promo';
 
@@ -131,9 +131,15 @@ function Root() {
   // Google Analytics: carrega para quem já aceitou os cookies e mede os cliques das páginas públicas.
   useEffect(() => {
     captureFirstTouch();
+    sendEntryViewed();
     reportLifecycleClick();
     bootGa();
-    return installGaClickTracking();
+    const stopGa = installGaClickTracking();
+    const stopPlay = installPlayClickTracking();
+    return () => {
+      stopGa();
+      stopPlay();
+    };
   }, []);
   useEffect(
     () =>

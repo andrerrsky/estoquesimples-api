@@ -59,7 +59,9 @@ caracteres no formato `dominio.acao` (`^[a-z0-9_]+(\.[a-z0-9_]+)*$`).
 | `screen.viewed` | app | Activity/tela exibida | `screen: "MainActivity"` |
 | `app.install_attributed` | app | origem da instalação pela Play (Install Referrer), uma vez por aparelho | `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `has_click_id` (nunca o gclid) |
 | `review.prompted` | app | app pediu avaliação na Play (uma vez, após 3 dias e 10 movimentações) | — |
-| `landing.viewed` | web | abriu a página inicial (sem cookie; primeiro degrau do funil de anúncios) | `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `has_click_id` — nunca o gclid |
+| `landing.viewed` | web | abriu a página inicial (sem cookie; primeiro degrau do funil de anúncios) | `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `has_click_id`, `ref` — nunca o gclid |
+| `entry.viewed` | web | primeira página pública aberta na aba (blog, ajuda, planilha, plataformas…; a home manda `landing.viewed`) | `page` (sem query), `ref`, UTMs, `has_click_id` |
+| `play.clicked` | web | clicou num link da Google Play em qualquer página pública | `page`, `ref`, `utm_source` |
 | `signup.started` | app | primeira digitação no formulário de cadastro (`/criar-conta` ou `/comece`; antes de 7/11/2026: abriu o formulário) | `page` |
 | `product.created` / `product.updated` / `product.deleted` | app | CRUD de produto no aparelho | `withPhoto`, `withBarcode` (created) |
 | `movement.created` | app | entrada, saída ou ajuste registrado | `type: entrada \| saida \| ajuste` |
@@ -214,3 +216,18 @@ As visualizações de página do GA4 levam a URL real (o Google ignora
 substituições de `page_location` nessas visualizações automáticas), e e-mail
 na URL violaria os termos do GA. Links antigos com `?q=` continuam
 funcionando: o termo é aproveitado e sai da barra de endereço.
+
+### Origem por assistente de IA e buscador (16/12/2026)
+
+`ref` é a **família** de quem enviou a visita, deduzida do domínio do
+referenciador (nunca o endereço): `chatgpt`, `perplexity`, `claude`, `gemini`,
+`copilot`, `google`, `bing`, `duckduckgo`, `social`, `outro`; ausente = direto
+ou navegação interna. Vale em `landing.viewed`, `entry.viewed`, `play.clicked`,
+`blog.post_viewed` (campo `origem`) e em `users.signup_attribution.ref` (gravado
+mesmo sem UTM; no painel aparece como origem `<família> / referência`). O
+código está em `apps/web/src/lib/attribution.ts`. Limite: apps nativos de IA
+e links com `noreferrer` chegam como direto; não há como medir.
+
+No clique na Play, o `referrer` do link passa a levar a origem real
+(`utm_source=<utm ou família>`, `utm_medium=ia|organic|referencia|<utm>`,
+`utm_content=<página>`); visita sem origem segue `site/<página>`.

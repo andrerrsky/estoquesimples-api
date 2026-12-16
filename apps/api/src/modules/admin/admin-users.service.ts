@@ -85,8 +85,9 @@ export interface SignupOrigin {
 export function signupOriginOf(raw: Record<string, string> | null | undefined): SignupOrigin | null {
   if (!raw) return null;
   return {
-    source: raw.utm_source ?? null,
-    medium: raw.utm_medium ?? null,
+    // Sem UTM, a família do referenciador (chatgpt, google...) faz o papel de origem.
+    source: raw.utm_source ?? raw.ref ?? null,
+    medium: raw.utm_medium ?? (raw.ref ? 'referência' : null),
     campaign: raw.utm_campaign ?? null,
     content: raw.utm_content ?? null,
     hasClickId: Boolean(raw.gclid || raw.gbraid || raw.wbraid),

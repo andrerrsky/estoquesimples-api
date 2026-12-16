@@ -18,6 +18,9 @@ import { z } from 'zod';
  * nome ou URL completa entra por aqui.
  */
 export const ATTRIBUTION_CONSENT = ['v2_accepted', 'v1_accepted', 'refused', 'none'] as const;
+/** Família de quem enviou a visita (domínio do referenciador); ver apps/web/src/lib/attribution.ts. */
+export const REF_CLASSES = ['chatgpt', 'perplexity', 'claude', 'gemini', 'copilot', 'google', 'bing', 'duckduckgo', 'social', 'outro'] as const;
+
 export type AttributionConsent = (typeof ATTRIBUTION_CONSENT)[number];
 
 const utm = z
@@ -42,6 +45,7 @@ export const signupAttributionSchema = z
     wbraid: clickId.optional(),
     /** Caminho da primeira página (sem query string), ex.: `/` ou `/blog/x`. */
     landing: z.string().trim().regex(/^\/[A-Za-z0-9_\-./]{0,199}$/).optional(),
+    ref: z.enum(REF_CLASSES).optional(),
     consent: z.enum(ATTRIBUTION_CONSENT).optional(),
   })
   .strict();
@@ -57,7 +61,8 @@ const CAMPAIGN_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content'
  */
 export function attributionToStore(input: SignupAttribution | undefined, now: Date): Record<string, string> | null {
   if (!input) return null;
-  if (!CAMPAIGN_KEYS.some((key) => input[key])) return null;
+  // Campanha (UTM, clique) ou um referenciador conhecido: visita direta não grava nada.
+  if (!CAMPAIGN_KEYS.some((key) => input[key]) && !input.ref) return null;
   const stored: Record<string, string> = {};
   for (const [key, value] of Object.entries(input)) {
     if (typeof value === 'string' && value !== '') stored[key] = value;
@@ -77,6 +82,7 @@ export function attributionEventProperties(stored: Record<string, string> | null
   for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'] as const) {
     if (stored[key]) props[key] = stored[key];
   }
+  if (stored.ref) props.ref = stored.ref;
   props.has_click_id = Boolean(stored.gclid || stored.gbraid || stored.wbraid);
   return props;
 }

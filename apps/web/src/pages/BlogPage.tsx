@@ -8,6 +8,7 @@ import { useAuthOptional } from '../auth/context';
 import { PublicShell } from '../components/PublicShell';
 import { Empty, Spinner, useToast } from '../components/ui';
 import { track } from '../lib/analytics';
+import { referrerClass } from '../lib/attribution';
 import { ssrBlogContent } from '../lib/ssr-blog';
 import { useDebounced } from '../lib/inventory';
 import '../styles/pages-blog.css';
@@ -62,11 +63,8 @@ function visitSource(): string {
   firstPostOfLoad = false;
   try {
     if (!document.referrer) return 'direto';
-    const host = new URL(document.referrer).hostname.replace(/^www\./, '');
-    if (host === window.location.hostname.replace(/^www\./, '')) return 'interno';
-    if (/(^|\.)google\./.test(host)) return 'google';
-    if (/(^|\.)bing\.com$/.test(host)) return 'bing';
-    return 'outro';
+    const ref = referrerClass(document.referrer, window.location.hostname);
+    return ref === null ? 'interno' : ref;
   } catch {
     return 'direto';
   }

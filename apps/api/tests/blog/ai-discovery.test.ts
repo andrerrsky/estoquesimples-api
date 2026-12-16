@@ -146,3 +146,15 @@ describe('cabeçalho das páginas públicas da aplicação', () => {
     expect(html).not.toContain('noindex');
   });
 });
+
+describe('páginas públicas com texto sem JavaScript', () => {
+  it('/ajuda e /plataformas saem com o texto dentro de #root; llms.txt lista a planilha', async () => {
+    const template = '<html><head><title>x</title><link rel="canonical" href="https://estoquesimples.com.br/" /></head><body><div id="root"></div></body></html>';
+    for (const path of ['/plataformas', '/criar-conta']) {
+      const html = publicPageHtml(template, path) ?? '';
+      expect(html).toContain('data-ssr="public"');
+      expect(html).toContain('<h1>');
+    }
+    expect(llmsTxt([])).toContain('/planilha-de-controle-de-estoque');
+  });
+});

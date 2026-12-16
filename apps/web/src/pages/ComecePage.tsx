@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 
 import { Icon, Logo } from '../components/Icon';
 import { segmentContent } from '../lib/attribution';
-import { track } from '../lib/analytics';
 import { landingTitleFor, PLAY_RATING } from './LandingPage';
 import { SignupChoices, useRedirectIfAuthed } from './AuthPages';
 import '../styles/comece.css';
@@ -109,7 +108,7 @@ export function ComecePage() {
           {playUrl && (
             <p className="comece__play">
               Prefere o app?{' '}
-              <a href={playUrl} rel="noopener" onClick={() => track('play.clicked', { page: 'comece' })}>
+              <a href={playUrl} rel="noopener">
                 Baixe na Google Play
               </a>
             </p>
