@@ -189,6 +189,24 @@ main{background:#fff;border:1px solid #E3E8EE;border-radius:14px;padding:32px;ma
 );
 
 /** Arquivos de tela gerados pelo build: `/assets/<Nome>-<hash>.js`. */
+/**
+ * Rotas que a aplicação React conhece (apps/web/src/App.tsx). Qualquer outro
+ * caminho recebe 404 de verdade (com a tela de "não encontrado" da SPA): uma
+ * resposta 200 para endereço inventado vira "soft 404" no Google. O teste
+ * `tests/web/spa-routes.test.ts` confere esta lista contra o roteador.
+ */
+const SPA_EXACT = new Set([
+  '/entrar', '/entrar/app', '/criar-conta', '/comece', '/black-friday', '/boas-vindas', '/esqueci-a-senha',
+  '/redefinir-senha', '/confirmar-email', '/termos', '/privacidade', '/ajuda', '/plataformas', '/blog',
+]);
+export function isSpaRoute(path: string): boolean {
+  if (SPA_EXACT.has(path)) return true;
+  if (path === '/app' || path.startsWith('/app/')) return true;
+  if (/^\/convite\/[^/]+$/.test(path) || /^\/blog\/[a-z0-9-]+$/.test(path)) return true;
+  // Entrada personalizada da empresa: `/<identificador>/entrar`.
+  return /^\/[a-z0-9][a-z0-9-]{0,62}\/entrar$/.test(path);
+}
+
 const STALE_SCRIPT = /^\/assets\/[A-Za-z0-9_.-]+\.js$/;
 
 /**
@@ -411,7 +429,14 @@ export async function registerWebApp(app: FastifyInstance): Promise<void> {
     if (videoPage && path === '/video/') return reply.redirect('/video', 301);
     if (planilhaPage && path === '/planilha-de-controle-de-estoque') return send(request, reply, planilhaPage);
     if (planilhaPage && path === '/planilha-de-controle-de-estoque/') return reply.redirect('/planilha-de-controle-de-estoque', 301);
+    // `/Plataformas` ou `/criar-conta/` são a mesma página: 301 para a forma canônica.
+    const tidy = path.toLowerCase().replace(/\/+$/, '');
+    if (tidy !== path && tidy !== '' && isSpaRoute(tidy) && !tidy.startsWith('/app')) {
+      const query = (request.raw.url ?? '').split('?')[1];
+      return reply.redirect(`${tidy}${query ? `?${query}` : ''}`, 301);
+    }
     if (isPublicAppPage(path)) return send(request, reply, publicPages.get(path) ?? { ...index, cacheControl: 'no-store' });
+    if (!isSpaRoute(path)) return send(request, reply, blogNotFound, 404);
     return send(request, reply, privateIndex);
   });
 }

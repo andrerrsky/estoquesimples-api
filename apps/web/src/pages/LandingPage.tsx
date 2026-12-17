@@ -276,7 +276,7 @@ const FAQ = [
   {
     id: 'limites-gratuito',
     question: 'Quantos produtos cabem no plano gratuito?',
-    answer: 'No celular, sem usar a nuvem, não há limite. Na nuvem há um teto de produtos, e o número aparece em Plano, na web, ou em Conta e nuvem, no aplicativo, junto com quantos você já usa.',
+    answer: 'No celular, sem usar a nuvem, não há limite. Na nuvem o plano gratuito comporta até 30 produtos (contas criadas antes de 02/12/2026 mantêm 50), e o número em uso aparece em Plano, na web, ou em Conta e nuvem, no aplicativo.',
   },
 ];
 
@@ -723,7 +723,7 @@ export function LandingPage() {
                   <li><Icon name="check" /> Aviso de estoque baixo e relatórios</li>
                   <li><Icon name="check" /> Android e web com a mesma conta</li>
                   <li><Icon name="check" /> Clientes na saída: até 5, com histórico</li>
-                  <li className="hm-check__limit"><Icon name="info" /> Limite de produtos e fotos na nuvem</li>
+                  <li className="hm-check__limit"><Icon name="info" /> Até 30 produtos e 100 MB de fotos na nuvem</li>
                 </ul>
                 {authed ? (
                   <a href="/app" className="hm-btn hm-btn--outline hm-btn--block">Abrir meu estoque</a>
@@ -751,7 +751,7 @@ export function LandingPage() {
                       </span>
                     </>
                   ) : (
-                    <small>Pix, boleto ou cartão</small>
+                    <small>Cartão; Pix e boleto no semestral e anual</small>
                   )}
                 </div>
                 <ul className="hm-check">

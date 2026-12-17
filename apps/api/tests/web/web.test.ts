@@ -57,11 +57,18 @@ describe('hosts: aplicação web e API na mesma instância', () => {
     expect(home.headers['content-type']).toContain('text/html');
     expect(home.headers['content-security-policy']).toContain("default-src 'self'");
 
-    for (const url of ['/app/estoque', '/admin', '/docs', '/admin/api/overview']) {
+    const app = await context.app.inject({ method: 'GET', url: '/app/estoque', headers: { host: 'web.test' } });
+    expect(app.statusCode).toBe(200);
+    expect(app.headers['content-type']).toContain('text/html');
+    // Painel e docs não existem neste host: 404 de verdade (com a tela de "não encontrado").
+    for (const url of ['/admin', '/docs', '/admin/api/overview']) {
       const page = await context.app.inject({ method: 'GET', url, headers: { host: 'web.test' } });
-      expect(page.statusCode).toBe(200);
+      expect(page.statusCode).toBe(404);
       expect(page.headers['content-type']).toContain('text/html');
     }
+    const redirected = await context.app.inject({ method: 'GET', url: '/Plataformas', headers: { host: 'web.test' } });
+    expect(redirected.statusCode).toBe(301);
+    expect(redirected.headers.location).toBe('/plataformas');
 
     const api = await context.app.inject({ method: 'GET', url: '/v1/config', headers: { host: 'web.test' } });
     expect(api.statusCode).toBe(200);

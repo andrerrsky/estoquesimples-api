@@ -393,3 +393,13 @@ da Google Play fica só no texto da página: **não** vai para o JSON-LD
 (`aggregateRating`), porque o Google pede para não agregar avaliações de outros
 sites. Na home, quem não está no Android vê "Usar no navegador" no lugar do
 botão da Google Play.
+
+## 404 de verdade e endereços canônicos (16/12/2026)
+
+O servidor só entrega a casca da SPA para as rotas que o roteador conhece
+(`isSpaRoute` em `apps/api/src/platform/http/web-app.ts`; o teste
+`tests/web/spa-routes.test.ts` confere a lista contra `apps/web/src/App.tsx`:
+**rota nova no roteador exige entrar na lista**). Qualquer outro caminho
+responde 404 com a tela "não encontrado" (antes era 200 + noindex, que o Google
+trata como soft 404). `/Plataformas` e `/criar-conta/` dão 301 para a forma
+canônica, como o blog já fazia.

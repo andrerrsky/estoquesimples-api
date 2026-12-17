@@ -700,9 +700,9 @@
       "question": "O que é grátis e o que é pago?",
       "answer": [
         "**Sempre grátis:** o aplicativo no celular, com produtos, movimentações, histórico, relatórios, importação e exportação.",
-        "**Grátis com conta:** o estoque na nuvem e na versão web, para **uma pessoa** (quem criou a empresa) e até um limite de produtos. O número aparece em **Plano**, na web, e em **Conta e nuvem**, no aplicativo.",
+        "**Grátis com conta:** o estoque na nuvem e na versão web, para **uma pessoa** (quem criou a empresa) e até **30 produtos** na nuvem (contas criadas antes de 02/12/2026 mantêm 50). O número em uso aparece em **Plano**, na web, e em **Conta e nuvem**, no aplicativo.",
         "**Plano Equipe (pago):** produtos sem limite na nuvem, equipe com papéis e permissões, mais espaço para fotos (5 GB), a **identidade visual da sua empresa** (cores, logotipo e página de entrada própria) e a Análise Avançada (ritmo de consumo, previsão de quando cada produto acaba e o que repor primeiro).",
-        "O preço aparece antes de qualquer confirmação: na tela **Plano** da web ou em **Plano Equipe**, no menu do aplicativo."
+        "Na web, o plano Equipe custa **R$ 24,99 por mês**, **R$ 129,90 por semestre** ou **R$ 199,90 por ano** (valores de dezembro de 2026). O preço sempre aparece antes de qualquer confirmação: na tela **Plano** da web ou em **Plano Equipe**, no menu do aplicativo."
       ],
       "keywords": [
         "preço",
@@ -720,7 +720,7 @@
       "answer": [
         "Só o **proprietário** da empresa pode assinar. Há dois caminhos, e basta um:",
         "• **Pelo aplicativo Android:** no menu, abra **Plano Equipe**. A cobrança é feita pela Google Play, com a forma de pagamento da sua conta Google.",
-        "• **Pela versão web:** em **Plano**, escolha mensal ou anual e pague por **Pix, boleto ou cartão**.",
+        "• **Pela versão web:** em **Plano**, escolha mensal, semestral ou anual. O mensal é só no **cartão**; semestral e anual também por **Pix** ou **boleto**.",
         "A assinatura é da empresa. Uma pessoa paga e toda a equipe usa, no celular e no computador, não importa por onde foi contratada."
       ],
       "keywords": [
@@ -1003,7 +1003,7 @@
       "question": "Quais são os limites do plano gratuito?",
       "answer": [
         "• **Uma pessoa na nuvem:** só quem criou a empresa usa a web e a sincronização.",
-        "• **Limite de produtos na nuvem:** o número aparece em **Plano** (web) ou em **Conta e nuvem** (aplicativo), junto com quantos você já usa.",
+        "• **Até 30 produtos na nuvem** (contas criadas antes de 02/12/2026 mantêm 50): o número em uso aparece em **Plano** (web) ou em **Conta e nuvem** (aplicativo).",
         "• **Espaço de fotos:** 100 MB por empresa (no plano Equipe, 5 GB).",
         "• **Sem identidade visual personalizada** (cores, fonte, logotipo e página de entrada da empresa).",
         "• **Sem Análise Avançada.**",
