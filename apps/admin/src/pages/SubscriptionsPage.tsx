@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, type Paginated } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { FinancePanel } from '../components/FinancePanel';
-import { Badge, Card, DataTable, Empty, Notice, PageHeader, Pagination, ProviderBadge, StatTile, Tabs, Time, useToast, errorMessage, type Column } from '../components/ui';
+import { Badge, Card, DataTable, Empty, InfoTip, Notice, PageHeader, Pagination, ProviderBadge, StatTile, Tabs, Time, useToast, errorMessage, type Column } from '../components/ui';
 import { useListParams, useSort } from '../lib/hooks';
 import { fmtCents, fmtNumber } from '../lib/format';
 import { ASAAS_EVENT, PLAN_LABEL, SUBSCRIPTION_PROVIDER, SUBSCRIPTION_STATE } from '../lib/labels';
@@ -152,17 +152,22 @@ export function SubscriptionsPage() {
       )}
 
       <div className="grid grid--tiles">
-        <StatTile label="Com acesso" value={fmtNumber(entitled)} foot={`${fmtNumber(count('ativa'))} ativas · ${fmtNumber(count('carencia'))} carência · ${fmtNumber(count('cancelada_mas_ativa'))} canceladas`} />
+        <StatTile
+          label="Com acesso"
+          value={fmtNumber(entitled)}
+          foot={`${fmtNumber(count('ativa'))} ativas · ${fmtNumber(count('carencia'))} carência · ${fmtNumber(count('cancelada_mas_ativa'))} canceladas`}
+          hint={<><p>Empresas que <strong>hoje têm o plano Equipe liberado</strong>: ativas, em carência (pagamento atrasado, ainda com acesso) ou canceladas que ainda estão dentro do período já pago.</p><p>Canceladas = desligaram a renovação e perdem o acesso no fim do período.</p></>}
+        />
         <StatTile
           label="Por origem"
           value={<>{fmtNumber(play?.entitled)} <span className="muted" style={UNIT_STYLE}>app</span> · {fmtNumber(web?.entitled)} <span className="muted" style={UNIT_STYLE}>web</span></>}
-          foot={web?.mrrCents != null ? `web: ${fmtCents(web.mrrCents)}/mês recorrente · preço do app fica na Play` : 'com acesso, por provedor'}
-          hint="Google Play (app Android) × Asaas (web). A receita recorrente soma só as assinaturas da web ativas ou em carência; o plano anual entra como 1/12."
+          foot={web?.mrrCents != null ? `web: ${fmtCents(web.mrrCents)}/mês bruto · o app é visto em Financeiro` : 'com acesso, por origem'}
+          hint={<><p>Google Play (app Android) × Asaas (web).</p><p>O valor da web é o <strong>bruto</strong> mensal das assinaturas ativas ou em carência (semestral ÷ 6, anual ÷ 12), antes das taxas. O Google não informa preço por assinatura aqui; o app entra no painel Financeiro, que já desconta as taxas.</p></>}
         />
-        <StatTile label="Vencendo em 7 dias" value={fmtNumber(stats.data?.expiring7d)} foot="renovam ou expiram" />
-        <StatTile label="Suspensas / pendentes" value={fmtNumber(count('suspensa') + count('pendente'))} foot="pagamento com problema" tone={count('suspensa') > 0 ? 'alert' : undefined} />
-        <StatTile label="Sem verificação (48h)" value={fmtNumber(stats.data?.unverified48h)} foot="podem estar desatualizadas" tone={(stats.data?.unverified48h ?? 0) > 0 ? 'alert' : undefined} />
-        <StatTile label="Notificações pendentes" value={fmtNumber(stats.data?.eventsPending)} foot={`${fmtNumber(play?.eventsPending ?? 0)} do Google · ${fmtNumber(web?.eventsPending ?? 0)} do Asaas, ainda não processadas`} tone={(stats.data?.eventsPending ?? 0) > 0 ? 'alert' : undefined} />
+        <StatTile label="Vencendo em 7 dias" value={fmtNumber(stats.data?.expiring7d)} foot="renovam ou expiram" hint={<p>Assinaturas cujo período termina nos próximos 7 dias. Se a renovação estiver ligada, devem renovar; se não, o acesso acaba.</p>} />
+        <StatTile label="Suspensas / pendentes" value={fmtNumber(count('suspensa') + count('pendente'))} foot="pagamento com problema" hint={<p><strong>Suspensa</strong>: o Google ou o Asaas não conseguiu cobrar e o acesso foi pausado. <strong>Pendente</strong>: a compra foi iniciada e o pagamento ainda não foi confirmado.</p>} tone={count('suspensa') > 0 ? 'alert' : undefined} />
+        <StatTile label="Sem verificação (48h)" value={fmtNumber(stats.data?.unverified48h)} foot="podem estar desatualizadas" hint={<p>Assinaturas que o sistema não reconsultou no Google ou no Asaas nas últimas 48 horas. O estado delas pode estar atrasado; a reconciliação automática costuma corrigir.</p>} tone={(stats.data?.unverified48h ?? 0) > 0 ? 'alert' : undefined} />
+        <StatTile label="Notificações pendentes" value={fmtNumber(stats.data?.eventsPending)} foot={`${fmtNumber(play?.eventsPending ?? 0)} do Google · ${fmtNumber(web?.eventsPending ?? 0)} do Asaas, ainda não processadas`} hint={<p>Avisos que o Google e o Asaas mandaram e o sistema ainda não tratou. Cada aviso só dispara uma consulta ao provedor. Veja na aba &quot;Notificações dos provedores&quot; e use Reprocessar se algum ficar preso.</p>} tone={(stats.data?.eventsPending ?? 0) > 0 ? 'alert' : undefined} />
       </div>
 
       <FinancePanel />

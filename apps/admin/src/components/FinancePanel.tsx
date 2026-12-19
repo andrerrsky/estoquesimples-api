@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { api } from '../api/client';
 import { LineChart, SERIES_COLORS } from '../charts/charts';
 import { fmtCents, fmtNumber } from '../lib/format';
-import { Card, Chips, Notice, Skeleton, StatTile } from './ui';
+import { Card, Chips, InfoTip, Notice, Skeleton, StatTile } from './ui';
 
 interface FinanceMonth {
   month: string;
@@ -40,6 +40,8 @@ interface FinanceReport {
 }
 
 type Period = '6' | '12' | '24';
+
+const PERIOD_LABEL: Record<Period, string> = { '6': 'últimos 6 meses', '12': 'últimos 12 meses', '24': 'últimos 24 meses' };
 
 const MONTH_NAMES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 
@@ -111,31 +113,36 @@ export function FinancePanel() {
           label="Receita recorrente (MRR)"
           value={fmtCents(report.now.mrrNetCents)}
           foot={`líquido/mês · bruto ${fmtCents(report.now.mrrGrossCents)} · app ${fmtCents(report.now.mrrNetAppCents)} · web ${fmtCents(report.now.mrrNetWebCents)}`}
-          hint="Quanto as assinaturas que renovam rendem por mês, já sem as taxas. Semestral e anual entram divididos por 6 e 12. Não inclui quem já desligou a renovação."
+          hint={<><p><strong>Quanto entra por mês, hoje</strong>, se ninguém sair: a soma, já sem as taxas, de todas as assinaturas ativas ou em carência.</p><p>Plano semestral entra dividido por 6 e o anual por 12. Quem já desligou a renovação não entra. No app, assinante em oferta de entrada conta pelo preço da oferta.</p></>}
           tone="accent"
         />
         <StatTile
           label="Recebido no mês"
           value={fmtCents(current.netCents)}
-          delta={previous ? change(current.netCents, previous.netCents) : undefined}
-          foot={`líquido · bruto ${fmtCents(current.grossCents)} · taxas ${fmtCents(current.feesCents)}`}
-          hint="Cobranças do mês corrente: no app, uma por mês desde o início de cada assinatura; na web, as cobranças pagas no Asaas."
+          foot={`até hoje · líquido · bruto ${fmtCents(current.grossCents)} · taxas ${fmtCents(current.feesCents)}`}
+          hint={<><p><strong>O que já foi cobrado neste mês</strong>, até hoje, líquido de taxas.</p><p>No app, o Google não manda as cobranças: contamos uma por mês, na data de início de cada assinatura. Na web valem as cobranças pagas no Asaas.</p><p>Como o mês ainda não acabou, o valor só se compara com o mês anterior no fim do mês (por isso não há selo de variação aqui).</p></>}
         />
         <StatTile
           label="Assinantes pagantes"
           value={fmtNumber(report.now.paying)}
           foot={`${fmtNumber(report.now.payingApp)} app · ${fmtNumber(report.now.payingWeb)} web${report.now.inOffer > 0 ? ` · ${fmtNumber(report.now.inOffer)} em oferta de entrada` : ''}`}
-          hint="Assinaturas ativas ou em carência, que renovam."
+          hint={<><p>Empresas com plano Equipe <strong>ativo ou em carência</strong>, que renovam sozinhas.</p><p>Não conta quem cancelou e só espera o fim do período, nem suspensas.</p></>}
         />
         <StatTile
           label="Novas no mês"
           value={fmtNumber(current.newSubscriptions)}
           delta={previous ? change(current.newSubscriptions, previous.newSubscriptions) : undefined}
-          foot={`${fmtNumber(current.churned)} saídas · ${fmtNumber(report.now.cancelingAtPeriodEnd)} vão sair no fim do período`}
+          foot={`${fmtNumber(current.churned)} ${current.churned === 1 ? 'saída' : 'saídas'} · ${fmtNumber(report.now.cancelingAtPeriodEnd)} ${report.now.cancelingAtPeriodEnd === 1 ? 'vai sair' : 'vão sair'} no fim do período`}
+          hint={<><p><strong>Novas</strong>: assinaturas que começaram neste mês. <strong>Saídas</strong>: acesso encerrado de vez (expirou ou foi reembolsado).</p><p>&quot;Vão sair no fim do período&quot; são as que desligaram a renovação e ainda têm acesso. O cartão fica em alerta quando saem mais do que entram. O selo compara o mês em andamento com o mês anterior inteiro.</p></>}
           tone={current.churned > current.newSubscriptions ? 'alert' : undefined}
         />
-        <StatTile label="Ticket médio" value={fmtCents(report.now.arpuNetCents)} foot="líquido por assinante por mês" />
-        <StatTile label="Projeção anual (ARR)" value={fmtCents(report.now.arrNetCents)} foot={`MRR × 12 · no período: ${fmtCents(periodNet)} líquidos`} />
+        <StatTile label="Ticket médio" value={fmtCents(report.now.arpuNetCents)} foot="líquido por assinante por mês" hint={<p>MRR líquido dividido pelo número de assinantes pagantes: quanto cada assinatura rende por mês, em média, já sem taxas.</p>} />
+        <StatTile
+          label="Projeção anual (ARR)"
+          value={fmtCents(report.now.arrNetCents)}
+          foot={`MRR × 12 · já recebido nos ${PERIOD_LABEL[period]}: ${fmtCents(periodNet)} líquidos`}
+          hint={<><p><strong>É uma projeção, não dinheiro recebido.</strong> É o MRR de hoje multiplicado por 12: quanto as assinaturas atuais renderiam em um ano se todas continuassem pagando.</p><p>O valor <strong>já recebido</strong> (abaixo, no rodapé) é bem menor porque o negócio é recente: cada assinante só pagou desde o mês em que entrou. Por isso as duas contas não batem, e não precisam bater.</p><p>Se houver assinantes em oferta de entrada, a projeção usa o preço da oferta.</p></>}
+        />
       </div>
 
       <div className="grid grid--2" style={{ marginTop: 16 }}>
@@ -171,19 +178,19 @@ export function FinancePanel() {
         </div>
       </div>
 
-      <div className="caption" style={{ margin: '18px 0 6px' }}>Relatório mensal</div>
+      <div className="caption" style={{ margin: '18px 0 6px' }}>Relatório mensal <span className="muted">· a linha &quot;Período&quot; soma os {PERIOD_LABEL[period]}</span></div>
       <div className="table-wrap">
         <table className="table table--compact">
           <thead>
             <tr>
               <th>Mês</th>
-              <th className="num">Novas</th>
-              <th className="num">Saídas</th>
-              <th className="num">Ativas</th>
-              <th className="num">Bruto</th>
-              <th className="num">Taxas</th>
-              <th className="num">Líquido</th>
-              <th className="num">MRR líquido</th>
+              <th className="num">Novas<InfoTip label="O que é Novas"><p>Assinaturas que começaram no mês.</p></InfoTip></th>
+              <th className="num">Saídas<InfoTip label="O que é Saídas"><p>Assinaturas cujo acesso terminou de vez no mês (expiraram ou foram reembolsadas).</p></InfoTip></th>
+              <th className="num">Ativas<InfoTip label="O que é Ativas"><p>Assinaturas com acesso no fim do mês (no mês atual, hoje).</p></InfoTip></th>
+              <th className="num">Bruto<InfoTip label="O que é Bruto"><p>Total cobrado dos clientes no mês, antes das taxas.</p></InfoTip></th>
+              <th className="num">Taxas<InfoTip label="O que é Taxas"><p>Taxa de 15% do Google Play (app) e tarifas do Asaas (web: cartão 2,99% + R$ 0,49; Pix e boleto R$ 1,99 quando o Asaas ainda não informou o valor exato).</p></InfoTip></th>
+              <th className="num">Líquido<InfoTip label="O que é Líquido"><p>O que fica depois das taxas e antes de impostos: bruto menos taxas.</p></InfoTip></th>
+              <th className="num">MRR líquido<InfoTip label="O que é MRR líquido"><p>Receita recorrente mensal no fim do mês, já sem taxas (a mesma conta do cartão MRR, mês a mês).</p></InfoTip></th>
             </tr>
           </thead>
           <tbody>

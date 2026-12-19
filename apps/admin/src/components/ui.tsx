@@ -206,18 +206,75 @@ export function StatTile({
   delta?: number | null;
   tone?: 'accent' | 'alert';
   spark?: ReactNode;
-  hint?: string;
+  hint?: ReactNode;
 }) {
   return (
-    <div className={`tile ${tone ? `tile--${tone}` : ''}`} title={hint}>
+    <div className={`tile ${tone ? `tile--${tone}` : ''}`}>
       <div className="tile__label">
-        <span>{label}</span>
+        <span className="tile__title">{label}{hint && <InfoTip label={`O que é: ${label}`}>{hint}</InfoTip>}</span>
         {delta !== undefined && <Delta value={delta} />}
       </div>
       <div className="tile__value">{value}</div>
       {spark && <div className="tile__spark">{spark}</div>}
       {foot && <div className="tile__foot">{foot}</div>}
     </div>
+  );
+}
+
+/**
+ * Ícone de informação com a explicação de um número. Abre ao passar o mouse,
+ * ao focar pelo teclado ou ao tocar (celular); o texto fica num portal fixo,
+ * então não é cortado pelo cartão nem pela tabela.
+ */
+export function InfoTip({ children, label = 'Saiba mais' }: { children: ReactNode; label?: string }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const show = () => {
+    const rect = button.current?.getBoundingClientRect();
+    if (!rect) return;
+    const width = Math.min(300, window.innerWidth - 24);
+    const left = Math.min(Math.max(12, rect.left + rect.width / 2 - width / 2), window.innerWidth - width - 12);
+    setPos({ top: rect.bottom + 8, left });
+  };
+  const hide = () => setPos(null);
+  useEffect(() => {
+    if (!pos) return;
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && hide();
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', hide, true);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', hide, true);
+    };
+  }, [pos]);
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className="infotip"
+        aria-label={label}
+        aria-expanded={pos !== null}
+        onMouseEnter={show}
+        onMouseLeave={hide}
+        onFocus={show}
+        onBlur={hide}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (pos) hide();
+          else show();
+        }}
+      >
+        <Icon name="info" size={14} />
+      </button>
+      {pos &&
+        createPortal(
+          <div className="infotip__pop" role="tooltip" style={{ top: pos.top, left: pos.left }}>
+            {children}
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
 
