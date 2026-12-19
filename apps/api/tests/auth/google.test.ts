@@ -191,7 +191,7 @@ describe('Continuar com o Google (web)', () => {
     const h = { cookie: String(Array.isArray(raw) ? raw[0] : raw).split(';')[0] ?? '', 'x-requested-with': 'estoquesimples-admin' };
 
     const stats = (await context.app.inject({ method: 'GET', url: '/admin/api/users/signup-methods?days=30', headers: h })).json();
-    expect(stats).toMatchObject({ days: 30, email: 1, google: 1, googleClicks: 1, googleOneTap: 0, activatedEmail: 0, activatedGoogle: 0 });
+    expect(stats).toMatchObject({ days: 30, email: 1, google: 1, googleClicks: 1, googleOneTap: 0, activatedEmail: 0, activatedGoogle: 0, today: 2, todayEmail: 1, todayGoogle: 1, yesterday: 0 });
     const onlyGoogle = (await context.app.inject({ method: 'GET', url: '/admin/api/users?signupMethod=google', headers: h })).json();
     expect(onlyGoogle.items).toHaveLength(1);
     expect(onlyGoogle.items[0].signupMethod).toBe('google');

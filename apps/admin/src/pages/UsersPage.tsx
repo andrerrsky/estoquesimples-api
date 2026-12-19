@@ -131,6 +131,10 @@ interface SignupMethods {
   linked: number;
   activatedEmail: number;
   activatedGoogle: number;
+  today: number;
+  todayEmail: number;
+  todayGoogle: number;
+  yesterday: number;
 }
 
 /**
@@ -139,7 +143,7 @@ interface SignupMethods {
  * usa ou só cadastros.
  */
 function SignupMethodTiles() {
-  const query = useQuery({ queryKey: ['users', 'signup-methods'], queryFn: () => api.get<SignupMethods>('/users/signup-methods', { days: 30 }) });
+  const query = useQuery({ queryKey: ['users', 'signup-methods'], queryFn: () => api.get<SignupMethods>('/users/signup-methods', { days: 30 }), refetchInterval: 60_000 });
   const data = query.data;
   const total = data ? data.email + data.google : 0;
   const share = (part: number) => (total > 0 ? `${Math.round((part / total) * 100)}% dos cadastros` : 'nenhum cadastro ainda');
@@ -147,6 +151,13 @@ function SignupMethodTiles() {
   const rate = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)}% (${part}/${whole})` : '—');
   return (
     <div className="grid grid--tiles">
+      <StatTile
+        label="Entraram hoje"
+        value={data ? fmtNumber(data.today) : '—'}
+        foot={data ? `ontem ${fmtNumber(data.yesterday)} · e-mail ${fmtNumber(data.todayEmail)} · Google ${fmtNumber(data.todayGoogle)}` : undefined}
+        hint="Contas criadas desde as 00:00 de hoje (horário de Brasília), por qualquer meio, inclusive por convite. Ontem = o dia anterior inteiro. Contas excluídas não contam."
+        tone="accent"
+      />
       <StatTile
         label="Cadastro normal (30 dias)"
         value={data ? fmtNumber(data.email) : '—'}
@@ -158,7 +169,6 @@ function SignupMethodTiles() {
         value={data ? fmtNumber(data.google) : '—'}
         foot={data ? `${share(data.google)} · ativação ${rate(data.activatedGoogle, data.google)}` : undefined}
         hint="Contas criadas pelo botão ou pelo One Tap do Google. Ativação = cadastrou o 1º produto."
-        tone="accent"
       />
       <StatTile
         label="Toques no Google (30 dias)"
