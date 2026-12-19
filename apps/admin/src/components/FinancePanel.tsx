@@ -141,7 +141,7 @@ export function FinancePanel() {
           label="Projeção anual (ARR)"
           value={fmtCents(report.now.arrNetCents)}
           foot={`MRR × 12 · já recebido nos ${PERIOD_LABEL[period]}: ${fmtCents(periodNet)} líquidos`}
-          hint={<><p><strong>É uma projeção, não dinheiro recebido.</strong> É o MRR de hoje multiplicado por 12: quanto as assinaturas atuais renderiam em um ano se todas continuassem pagando.</p><p>O valor <strong>já recebido</strong> (abaixo, no rodapé) é bem menor porque o negócio é recente: cada assinante só pagou desde o mês em que entrou. Por isso as duas contas não batem, e não precisam bater.</p><p>Se houver assinantes em oferta de entrada, a projeção usa o preço da oferta.</p></>}
+          hint={<><p><strong>É uma projeção, não dinheiro recebido.</strong> É o MRR de hoje multiplicado por 12: quanto as assinaturas atuais renderiam em 12 meses se todas continuassem pagando.</p><p>O valor <strong>já recebido</strong> (rodapé do cartão) soma só as cobranças que de fato aconteceram no período escolhido (6, 12 ou 24 meses). A projeção assume 12 meses de cobrança de todos os assinantes de hoje; o recebido conta apenas o que já foi cobrado. Por isso os dois números são diferentes.</p><p>Assinantes em oferta de entrada entram pelo preço da oferta.</p></>}
         />
       </div>
 

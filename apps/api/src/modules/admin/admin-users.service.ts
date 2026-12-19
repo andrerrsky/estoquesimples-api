@@ -1,5 +1,6 @@
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 
+import { REPORT_TIMEZONE } from './admin-series.js';
 import { AccountClosureService } from '../users/account-closure.service.js';
 import { PrivacyService } from '../privacy/privacy.service.js';
 import {
@@ -890,8 +891,17 @@ export class AdminUsersService {
       linked: number;
       activated_email: number;
       activated_google: number;
+      today: number;
+      today_email: number;
+      today_google: number;
+      yesterday: number;
     }>(sql`
       SELECT
+        (SELECT count(*)::int FROM users WHERE deleted_at IS NULL AND created_at >= (date_trunc('day', now() AT TIME ZONE ${REPORT_TIMEZONE}) AT TIME ZONE ${REPORT_TIMEZONE})) AS today,
+        (SELECT count(*)::int FROM users WHERE deleted_at IS NULL AND signup_method = 'email' AND created_at >= (date_trunc('day', now() AT TIME ZONE ${REPORT_TIMEZONE}) AT TIME ZONE ${REPORT_TIMEZONE})) AS today_email,
+        (SELECT count(*)::int FROM users WHERE deleted_at IS NULL AND signup_method = 'google' AND created_at >= (date_trunc('day', now() AT TIME ZONE ${REPORT_TIMEZONE}) AT TIME ZONE ${REPORT_TIMEZONE})) AS today_google,
+        (SELECT count(*)::int FROM users WHERE deleted_at IS NULL AND created_at >= (date_trunc('day', now() AT TIME ZONE ${REPORT_TIMEZONE}) - interval '1 day') AT TIME ZONE ${REPORT_TIMEZONE}
+           AND created_at < (date_trunc('day', now() AT TIME ZONE ${REPORT_TIMEZONE}) AT TIME ZONE ${REPORT_TIMEZONE})) AS yesterday,
         (SELECT count(*)::int FROM users u WHERE u.deleted_at IS NULL AND u.signup_method = 'email' AND u.created_at > now() - make_interval(days => ${days})
            AND EXISTS (SELECT 1 FROM products p JOIN workspaces w ON w.id = p.workspace_id WHERE w.owner_user_id = u.id)) AS activated_email,
         (SELECT count(*)::int FROM users u WHERE u.deleted_at IS NULL AND u.signup_method = 'google' AND u.created_at > now() - make_interval(days => ${days})
@@ -905,7 +915,7 @@ export class AdminUsersService {
           WHERE name = 'user.logged_in' AND properties->>'method' = 'google' AND occurred_at > now() - make_interval(days => ${days})) AS google_logins,
         (SELECT count(*)::int FROM audit_log a WHERE a.action = 'user.google_linked' AND a.created_at > now() - make_interval(days => ${days}) AND EXISTS (SELECT 1 FROM users u WHERE u.id::text = a.entity_id::text)) AS linked
     `);
-    const row = rows.rows[0] ?? { email: 0, google: 0, google_clicks: 0, google_onetap: 0, google_logins: 0, linked: 0, activated_email: 0, activated_google: 0 };
+    const row = rows.rows[0] ?? { email: 0, google: 0, google_clicks: 0, google_onetap: 0, google_logins: 0, linked: 0, activated_email: 0, activated_google: 0, today: 0, today_email: 0, today_google: 0, yesterday: 0 };
     return {
       days,
       email: row.email,
@@ -916,6 +926,11 @@ export class AdminUsersService {
       linked: row.linked,
       activatedEmail: row.activated_email,
       activatedGoogle: row.activated_google,
+      // Dia de hoje e de ontem no fuso de Brasília (00:00 a 23:59), todas as contas novas.
+      today: row.today,
+      todayEmail: row.today_email,
+      todayGoogle: row.today_google,
+      yesterday: row.yesterday,
     };
   }
 
