@@ -7,6 +7,7 @@ import type { CustomerReport, ReportRange, ReportSummary } from '../api/types';
 import { Icon } from '../components/Icon';
 import { PeriodPicker } from '../components/PeriodPicker';
 import { Card, Empty, PageHeader, QueryState, Tile, useToast } from '../components/ui';
+import { UpgradeSlot } from '../components/UpgradeSlot';
 import { track } from '../lib/analytics';
 import { fmtDate, fmtDateTime, fmtDayMonth, fmtInteger, fmtMoney, fmtQuantity, fmtStock, plural } from '../lib/format';
 import { inventoryKeys } from '../lib/inventory';
@@ -477,6 +478,8 @@ export function ReportsPage() {
           </div>
         )}
       </Card>
+
+      <UpgradeSlot screen="relatorios" />
     </div>
   );
 }

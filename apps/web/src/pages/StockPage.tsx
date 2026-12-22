@@ -10,6 +10,7 @@ import { MovementDialog } from '../components/stock/MovementDialog';
 import { ProductDrawer } from '../components/stock/ProductDrawer';
 import { ProductForm } from '../components/stock/ProductForm';
 import { Card, Chips, ConfirmDialog, Empty, Field, Menu, Modal, Notice, PageHeader, Pagination, QueryState, SearchInput, useToast, type MenuItem } from '../components/ui';
+import { UpgradeSlot } from '../components/UpgradeSlot';
 import { track } from '../lib/analytics';
 import { fmtMoney, fmtQuantity, parseNumber, plural } from '../lib/format';
 import { segmentContent } from '../lib/attribution';
@@ -549,6 +550,8 @@ export function StockPage() {
           </>
         )}
       </Card>
+
+      {(counts?.all ?? 0) > 0 && <UpgradeSlot screen="estoque" />}
 
       <ProductForm open={formOpen} product={editing} onClose={() => setFormOpen(false)} />
       <ProductDrawer productId={detailId} onClose={() => setDetailId(null)} onEdit={openEdit} onMove={openMove} />

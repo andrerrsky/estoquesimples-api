@@ -114,6 +114,7 @@ sem campanha.
 | A pergunta é sobre | Abra |
 | --- | --- |
 | Planos, limites, o que cada um libera, por que a nuvem é grátis | [docs/plans.md](docs/plans.md) |
+| Convite do plano Equipe no fim das telas; por que não há anúncios de terceiros | [docs/espaco-do-plano-equipe.md](docs/espaco-do-plano-equipe.md) |
 | Cobrança pela web, Pix/boleto/cartão, recorrência | [docs/billing-asaas.md](docs/billing-asaas.md) |
 | Reembolso, arrependimento de 7 dias, cancelamento (o que a lei exige) | [docs/reembolso-e-cancelamento.md](docs/reembolso-e-cancelamento.md) |
 | Aplicação web: rotas, telas, SEO, pré-renderização | [docs/web-app.md](docs/web-app.md) |

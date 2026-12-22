@@ -111,6 +111,9 @@ export const AnalyticsEventName = {
   PROMO_BANNER_CLICKED: 'promo.banner_clicked',
   PROMO_BANNER_DISMISSED: 'promo.banner_dismissed',
   PROMO_LANDING_VIEWED: 'promo.landing_viewed',
+  // Convite do plano Equipe no fim das telas (docs/espaco-do-plano-equipe.md)
+  UPGRADE_SLOT_VIEWED: 'upgrade_slot.viewed',
+  UPGRADE_SLOT_CLICKED: 'upgrade_slot.clicked',
   COUPON_APPLIED: 'coupon.applied',
   COUPON_REDEEMED: 'coupon.redeemed',
 
@@ -256,6 +259,8 @@ export const ANALYTICS_EVENT_CATALOG: AnalyticsEventDefinition[] = [
   { name: 'promo.banner_clicked', source: 'app', description: 'Tocou na faixa ou no cartão de promoção.', properties: { surface: 'web_topo | web_plano | web_limite | android_cartao', campaign: 'código da campanha' } },
   { name: 'promo.banner_dismissed', source: 'app', description: 'Fechou a faixa ou o cartão de promoção.', properties: { surface: 'web_topo | web_plano | web_limite | android_cartao', campaign: 'código da campanha' } },
   { name: 'promo.landing_viewed', source: 'app', description: 'Abriu a página pública da campanha (/black-friday).', properties: { campaign: 'código da campanha', coupon: 'cupom do link, se houver' } },
+  { name: 'upgrade_slot.viewed', source: 'app', description: 'Convite do plano Equipe no fim da tela entrou na área visível (plano gratuito).', properties: { screen: 'estoque | historico | relatorios' } },
+  { name: 'upgrade_slot.clicked', source: 'app', description: 'Tocou no convite do plano Equipe no fim da tela.', properties: { screen: 'estoque | historico | relatorios' } },
   { name: 'coupon.applied', source: 'app', description: 'Aplicou um cupom na contratação pela web (antes de pagar).', properties: { code: 'código do cupom', cycle: 'MONTHLY | YEARLY' } },
   { name: 'coupon.redeemed', source: 'server', description: 'Cupom resgatado: a 1ª cobrança da assinatura com cupom foi paga.', properties: { code: 'código do cupom', cycle: 'MONTHLY | YEARLY', valueCents: 'valor promocional pago, em centavos' } },
 ];
