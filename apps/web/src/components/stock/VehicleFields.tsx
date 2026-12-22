@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 
 import type { Product, Vehicle } from '../../api/types';
-import { fmtStock, parseNumber } from '../../lib/format';
+import { fmtStock, parseKg } from '../../lib/format';
 import { fmtKg, overBy, unitWeightKg } from '../../lib/vehicles';
 import { Field, Meter, Notice } from '../ui';
 
@@ -17,7 +17,7 @@ export const EMPTY_VEHICLE: VehicleInput = { vehicleId: '', weight: '' };
 export function exitWeight(product: Product, amount: number | null, typed: string): number | null {
   const perUnit = unitWeightKg(product);
   if (perUnit !== null) return amount !== null && !Number.isNaN(amount) && amount > 0 ? perUnit * amount : null;
-  const weight = parseNumber(typed);
+  const weight = parseKg(typed);
   return weight !== null && !Number.isNaN(weight) && weight > 0 ? weight : null;
 }
 

@@ -94,6 +94,16 @@ export function parseNumber(input: string): number | null {
   return Number(normalized);
 }
 
+/**
+ * Peso em kg. "8.000" aqui é oito mil: quem informa quanto um caminhão aguenta
+ * usa ponto de milhar, e a regra geral (ponto sozinho é decimal) transformaria
+ * 8 toneladas em 8 kg. Mesma regra do app (`VehicleLoad.parseKg`).
+ */
+export function parseKg(input: string): number | null {
+  const text = input.trim();
+  return parseNumber(/^[1-9]\d{0,2}(\.\d{3})+$/.test(text) ? text.replace(/\./g, '') : text);
+}
+
 /** Valor de um número para pôr de volta num campo ("49,9"). */
 export function numberInput(value: number | null | undefined): string {
   if (value === null || value === undefined || value === 0) return '';

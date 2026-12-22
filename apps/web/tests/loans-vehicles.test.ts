@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Product } from '../src/api/types';
 import { exitWeight } from '../src/components/stock/VehicleFields';
+import { parseKg } from '../src/lib/format';
 import { movementTitle } from '../src/lib/labels';
 import { dueLabel } from '../src/lib/loans';
 import { fmtKg, overBy, soldByWeight, unitWeightKg } from '../src/lib/vehicles';
@@ -41,6 +42,16 @@ describe('peso da carga', () => {
     expect(exitWeight(product('un', 10), null, '')).toBeNull();
     expect(exitWeight(product('saco'), 4, '')).toBeNull();
     expect(exitWeight(product('saco'), 4, '100,5')).toBe(100.5);
+  });
+
+  it('lê o ponto como milhar no peso', () => {
+    expect(parseKg('8.000')).toBe(8000);
+    expect(parseKg('1.250.000')).toBe(1_250_000);
+    expect(parseKg('8000')).toBe(8000);
+    expect(parseKg('1.250,5')).toBe(1250.5);
+    expect(parseKg('2.5')).toBe(2.5);
+    expect(parseKg('0.250')).toBe(0.25);
+    expect(parseKg('')).toBeNull();
   });
 
   it('acusa só o que passa do limite', () => {
