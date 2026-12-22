@@ -9,7 +9,7 @@ import { Icon } from '../components/Icon';
 import { Badge, Card, ConfirmDialog, Drawer, Empty, Field, Meter, Modal, Notice, PageHeader, QueryState, useToast } from '../components/ui';
 import { track } from '../lib/analytics';
 import { newId } from '../lib/device';
-import { fmtDateTime, fmtStock, numberInput, parseNumber, plural } from '../lib/format';
+import { fmtDateTime, fmtStock, numberInput, parseKg, plural } from '../lib/format';
 import { inventoryKeys, useInvalidateInventory } from '../lib/inventory';
 import { fmtKg, overBy, useVehicles } from '../lib/vehicles';
 import { useCurrentWorkspace } from '../workspace/WorkspaceProvider';
@@ -198,7 +198,7 @@ function VehicleForm({ state, base, onClose, onSaved }: { state: { vehicle: Vehi
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!name.trim()) return setError('Informe o nome do caminhão.');
-    const weight = parseNumber(max);
+    const weight = parseKg(max);
     if (weight !== null && (Number.isNaN(weight) || weight <= 0)) return setError('O peso máximo deve ser maior que zero.');
     setError(null);
     save.mutate(weight);
