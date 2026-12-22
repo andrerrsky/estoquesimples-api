@@ -222,8 +222,9 @@ describe('painel: cupons (ações)', () => {
     const base = {
       code: 'natal26',
       label: 'Natal',
-      startsAt: '2026-12-20T00:00:00-03:00',
-      endsAt: '2026-12-26T23:59:59-03:00',
+      // Longe de hoje: com datas de 2026 o caso quebrou sozinho quando 20/12 chegou.
+      startsAt: '2030-12-20T00:00:00-03:00',
+      endsAt: '2030-12-26T23:59:59-03:00',
       yearlyPriceCents: 14990,
       monthlyFirstCents: 1490,
       monthlyPromoCycles: 2,
@@ -239,7 +240,7 @@ describe('painel: cupons (ações)', () => {
       [{ ...base, code: 'NATAL-26' }, /4 a 32/],
       [{ ...base, yearlyPriceCents: 19990 }, /menor que o preço cheio/],
       [{ ...base, monthlyFirstCents: 400 }, /./],
-      [{ ...base, endsAt: '2026-12-19T23:59:59-03:00' }, /depois do início/],
+      [{ ...base, endsAt: '2030-12-19T23:59:59-03:00' }, /depois do início/],
       [{ ...base, yearlyPriceCents: null, monthlyFirstCents: null }, /anual, o do 1º mês/],
     ] as const) {
       const response = await create(owner, payload);
@@ -249,7 +250,7 @@ describe('painel: cupons (ações)', () => {
 
     const created = await create(owner, base);
     expect(created.statusCode).toBe(201);
-    expect(created.json()).toMatchObject({ code: 'NATAL26', status: 'agendado', startsAt: '2026-12-20T03:00:00.000Z', monthlyPromoCycles: 2, reserved: 0 });
+    expect(created.json()).toMatchObject({ code: 'NATAL26', status: 'agendado', startsAt: '2030-12-20T03:00:00.000Z', monthlyPromoCycles: 2, reserved: 0 });
     expect(await auditRows('coupon.created')).toHaveLength(1);
 
     const duplicate = await create(owner, base);
