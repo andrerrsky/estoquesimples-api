@@ -758,7 +758,8 @@ public class ReportsActivity extends BaseActivity {
             historyCursor = MainActivity.stock.rawQuery(
                 "SELECT h.change_type, h.quantity, e.value, e.cost " +
                 "FROM EstoqueHistorico h " + LocalDb.JOIN_MOVEMENT_PRODUCT + " " +
-                "WHERE h.deleted_at IS NULL",
+                // Emprestar e receber de volta não é vender nem comprar.
+                "WHERE h.deleted_at IS NULL AND h.loan_to IS NULL",
                 null);
 
             if (historyCursor.moveToFirst()) {
@@ -1341,7 +1342,7 @@ public class ReportsActivity extends BaseActivity {
             c = MainActivity.stock.rawQuery(
                     "SELECT h.change_type, h.quantity, e.value, e.cost " +
                             "FROM EstoqueHistorico h " + LocalDb.JOIN_MOVEMENT_PRODUCT + " " +
-                            "WHERE h.timestamp >= ? AND h.deleted_at IS NULL",
+                            "WHERE h.timestamp >= ? AND h.deleted_at IS NULL AND h.loan_to IS NULL",
                     new String[]{String.valueOf(period.cutoffMillis())});
             if (c != null && c.moveToFirst()) {
                 do {
@@ -1511,7 +1512,7 @@ public class ReportsActivity extends BaseActivity {
 
         SimpleDateFormat sdf = new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault());
         Cursor c = null;
-        int count = 0;
+        int count = 0, emprestimos = 0;
         double qtyEntrada = 0, qtySaida = 0, valEntrada = 0, valSaida = 0, qtyOutros = 0, valOutros = 0;
         // Quem lê só o PDF contava a saída original e o estorno como duas
         // saídas: a original vem marcada como estornada, igual à tela.
@@ -1528,7 +1529,8 @@ public class ReportsActivity extends BaseActivity {
         }
         try {
             c = MainActivity.stock.rawQuery(
-                    "SELECT h.product_name, h.change_type, h.quantity, h.timestamp, h.note, e.value, e.unit, h.uuid " +
+                    "SELECT h.product_name, h.change_type, h.quantity, h.timestamp, h.note, e.value, e.unit, h.uuid, " +
+                            "h.loan_to, h.loan_movement_id " +
                             "FROM EstoqueHistorico h " + LocalDb.JOIN_MOVEMENT_PRODUCT + " " +
                             "WHERE h.timestamp >= ? AND h.deleted_at IS NULL ORDER BY h.timestamp DESC",
                     new String[]{String.valueOf(period.cutoffMillis())});
@@ -1541,7 +1543,7 @@ public class ReportsActivity extends BaseActivity {
 
                     if (entradaFilter != null) {
                         // "Entradas detalhado"/"Saídas detalhado" são compras e vendas.
-                        if (!isCompraOuVenda(changeType)) continue;
+                        if (!isCompraOuVenda(changeType) || !c.isNull(8)) continue;
                         if (entradaFilter && !entrada) continue;
                         if (!entradaFilter && !saida) continue;
                     }
@@ -1557,10 +1559,15 @@ public class ReportsActivity extends BaseActivity {
                     count++;
                     boolean estornada = estornadas.contains(c.getString(7));
                     b.movementItem(count, sdf.format(new Date(ts)), product,
-                            MovementDisplay.label(changeType) + (estornada ? "  (ESTORNADA)" : ""),
+                            (c.isNull(8) || MovementRepository.CANCELAMENTO.equalsIgnoreCase(changeType)
+                                    ? MovementDisplay.label(changeType)
+                                    : c.isNull(9) ? "EMPRÉSTIMO" : "DEVOLUÇÃO") + (estornada ? "  (ESTORNADA)" : ""),
                             fq(absQty) + unit, fc(lineVal), note, entrada);
 
-                    if (!isCompraOuVenda(changeType)) {
+                    if (!c.isNull(8)) {
+                        // Aparece no extrato, mas fora dos totais: não é compra nem venda.
+                        emprestimos++;
+                    } else if (!isCompraOuVenda(changeType)) {
                         qtyOutros += MovementRepository.signedQuantity(changeType, qty);
                         valOutros += MovementRepository.signedQuantity(changeType, qty) * val;
                     } else if (entrada) {
@@ -1593,6 +1600,9 @@ public class ReportsActivity extends BaseActivity {
         if (entradaFilter == null && (qtyOutros != 0 || valOutros != 0)) {
             b.text("Cadastros, ajustes e estornos: " + (qtyOutros < 0 ? "- " : "") + fq(Math.abs(qtyOutros))
                     + " itens (" + (valOutros < 0 ? "- " : "") + fc(Math.abs(valOutros)) + ")", 10);
+        }
+        if (emprestimos > 0) {
+            b.small("Empréstimos e devoluções aparecem na lista, mas não entram nos totais.", 10);
         }
         b.small("* Valores estimados com o preço unitário atual dos produtos.", 10);
         b.spacer(8);

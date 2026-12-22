@@ -240,6 +240,27 @@
                     android:digits="0123456789.,$" />
             </com.google.android.material.textfield.TextInputLayout>
 
+            <!-- Peso para a carga do caminhão (v57). Só aparece com o controle
+                 de caminhões ligado em Opções (WeightField). -->
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/addWeightLayout"
+                style="@style/Widget.Estoque.TextInputLayout"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/field_gap"
+                android:hint="Peso por unidade em kg (opcional)"
+                android:visibility="gone"
+                app:helperText="Usado para somar a carga do caminhão."
+                app:helperTextEnabled="true">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/addWeight"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="numberDecimal"
+                    android:digits="0123456789.," />
+            </com.google.android.material.textfield.TextInputLayout>
+
             <com.google.android.material.textfield.TextInputLayout
                 style="@style/Widget.Estoque.TextInputLayout"
                 android:layout_width="match_parent"

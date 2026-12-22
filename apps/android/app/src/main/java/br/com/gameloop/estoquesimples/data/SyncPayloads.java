@@ -39,6 +39,7 @@ public final class SyncPayloads {
             {"description", "description"},
             {"value", "unitValue"},
             {"cost", "unitCost"},
+            {"unit_weight_kg", "unitWeightKg"},
             {"min_stock", "minStock"},
             {"unit", "unit"},
             {"category", "category"},
@@ -56,7 +57,7 @@ public final class SyncPayloads {
      * passaria por numérica sem ninguém perceber.
      */
     private static final Set<String> COLUNAS_NUMERICAS =
-            new HashSet<>(Arrays.asList("value", "cost", "min_stock"));
+            new HashSet<>(Arrays.asList("value", "cost", "unit_weight_kg", "min_stock"));
 
     /**
      * Valores que os campos prestes a mudar têm agora.
@@ -131,6 +132,14 @@ public final class SyncPayloads {
             // mantém o que tinha.)
             Double custo = product.costAsNumber();
             json.put("unitCost", custo == null ? JSONObject.NULL : custo);
+            // O peso só entra em jogo com caminhões. Mandar "nulo" em toda
+            // edição faria um aparelho que ainda não releu a nuvem apagar o
+            // peso informado na web; por isso só quando há peso ou quando esta
+            // edição mexeu nele.
+            Double peso = product.unitWeightAsNumber();
+            if (peso != null || (previous != null && previous.has("unitWeightKg"))) {
+                json.put("unitWeightKg", peso == null ? JSONObject.NULL : peso);
+            }
             json.put("category", product.category);
             json.put("sku", product.sku);
             json.put("barcode", product.barcode);
@@ -182,7 +191,8 @@ public final class SyncPayloads {
             cursor = db.rawQuery(
                     "SELECT uuid, product_uuid, change_type, quantity, timestamp, note, "
                             + "reverses_uuid, batch_code, manufactured_on, expires_on, "
-                            + "customer_uuid, customer_name, unit_value "
+                            + "customer_uuid, customer_name, unit_value, "
+                            + MovementColumns.EXTRAS + " "
                             + "FROM " + LocalDb.TABLE_MOVEMENTS + " WHERE uuid=?",
                     new String[]{uuid});
             if (!cursor.moveToFirst()) {
@@ -231,6 +241,7 @@ public final class SyncPayloads {
             if (!cursor.isNull(12)) {
                 json.put("unitValue", cursor.getDouble(12));
             }
+            MovementColumns.read(cursor, 13).putInto(json);
             return json;
 
         } catch (JSONException e) {

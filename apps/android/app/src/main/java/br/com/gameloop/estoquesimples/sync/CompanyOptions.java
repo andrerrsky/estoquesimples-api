@@ -4,10 +4,12 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Log;
 
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Opções da empresa que o app respeita (hoje: lote e validade).
+ * Opções da empresa que o app respeita: lote e validade, empréstimos e
+ * caminhões.
  *
  * Fica guardada no aparelho para a tela funcionar offline, mas a verdade é a
  * empresa na nuvem: quem liga na web vê os campos no app, e vice-versa. Sem
@@ -18,7 +20,28 @@ public final class CompanyOptions {
 
     private static final String TAG = "CompanyOptions";
     private static final String ARQUIVO = "estoque_opcoes";
-    private static final String CHAVE_LOTES = "lotes";
+    /** Marca a escolha feita aqui que a nuvem ainda não recebeu. */
+    private static final String PENDENTE = "pendente_";
+
+    /** Ler e gravar ao mesmo tempo (tela e rodada de sincronização) perderia uma das escolhas. */
+    private static final Object TRAVA = new Object();
+
+    /** Cada controle opcional: chave no aparelho e em {@code settings} da empresa. */
+    public enum Option {
+        BATCHES("lotes", "trackBatches", "options.batches"),
+        LOANS("emprestimos", "trackLoans", "options.loans"),
+        VEHICLES("caminhoes", "trackVehicles", "options.vehicles");
+
+        final String local;
+        final String cloud;
+        public final String event;
+
+        Option(String local, String cloud, String event) {
+            this.local = local;
+            this.cloud = cloud;
+            this.event = event;
+        }
+    }
 
     private final Context appContext;
     private final SharedPreferences prefs;
@@ -33,16 +56,35 @@ public final class CompanyOptions {
 
     /** Atalho para as telas, que só querem saber se mostram os campos. */
     public static boolean batchesEnabled(Context context) {
-        return new CompanyOptions(context).batchesEnabled();
+        return new CompanyOptions(context).enabled(Option.BATCHES);
     }
 
-    public boolean batchesEnabled() {
-        return prefs.getBoolean(CHAVE_LOTES, false);
+    /** Opção ligada: menu e tela aparecem, mesmo que a assinatura tenha acabado. */
+    public static boolean loansEnabled(Context context) {
+        return new CompanyOptions(context).enabled(Option.LOANS);
     }
 
-    /** Guarda a escolha no aparelho; a nuvem é avisada por {@link #push(boolean)}. */
-    public void setBatchesEnabled(boolean enabled) {
-        prefs.edit().putBoolean(CHAVE_LOTES, enabled).apply();
+    public static boolean vehiclesEnabled(Context context) {
+        return new CompanyOptions(context).enabled(Option.VEHICLES);
+    }
+
+    /** Opção ligada e no plano: dá para registrar empréstimos novos. */
+    public static boolean canLend(Context context) {
+        return loansEnabled(context) && new EntitlementManager(context).loansEnabled();
+    }
+
+    /** Opção ligada e no plano: caminhão na saída e peso no produto. */
+    public static boolean canUseVehicles(Context context) {
+        return vehiclesEnabled(context) && new EntitlementManager(context).vehiclesEnabled();
+    }
+
+    public boolean enabled(Option option) {
+        return prefs.getBoolean(option.local, false);
+    }
+
+    /** Guarda a escolha no aparelho; a nuvem é avisada por {@link #push()}. */
+    public void choose(Option option, boolean enabled) {
+        prefs.edit().putBoolean(option.local, enabled).putBoolean(PENDENTE + option.local, true).apply();
     }
 
     /**
@@ -53,52 +95,122 @@ public final class CompanyOptions {
      * esconder campos que a pessoa acabou de ligar.
      */
     public void refresh() {
-        String workspaceId = session.workspaceId();
-        if (workspaceId == null || !session.isSignedIn()) {
-            return;
-        }
-        try {
-            ApiClient.Response response = api.get("/v1/workspaces/" + workspaceId,
-                    session.accessToken());
-            JSONObject settings = response.body == null ? null : response.body.optJSONObject("settings");
-            if (settings != null && settings.has("trackBatches")) {
-                setBatchesEnabled(settings.optBoolean("trackBatches", false));
+        synchronized (TRAVA) {
+            if (hasPending()) {
+                // Escolha feita sem internet: vai para a nuvem antes, senão a
+                // leitura a desfaria.
+                push();
+                return;
             }
-        } catch (ApiException e) {
-            Log.i(TAG, "opções da empresa não lidas agora: " + e.getMessage());
+            String workspaceId = session.workspaceId();
+            if (workspaceId == null || !session.isSignedIn()) {
+                return;
+            }
+            try {
+                adopt(read(workspaceId), false);
+            } catch (ApiException e) {
+                Log.i(TAG, "opções da empresa não lidas agora: " + e.getMessage());
+            }
         }
     }
 
     /**
-     * Manda a escolha para a nuvem, preservando o resto de `settings` (o
-     * servidor substitui o objeto inteiro: mandar só a nossa chave apagaria,
-     * por exemplo, o símbolo de moeda escolhido na web).
+     * Manda para a nuvem o que foi escolhido aqui, preservando o resto de
+     * `settings` (o servidor substitui o objeto inteiro: mandar só a nossa
+     * chave apagaria, por exemplo, o símbolo de moeda escolhido na web).
      *
-     * @return true se a nuvem aceitou. Falso também quando não há conta — aí
-     *         a escolha vale só neste aparelho, que é o esperado.
+     * Sem rede, a escolha continua valendo e vai na próxima rodada. Recusada
+     * (a pessoa não pode mexer nas opções da empresa), volta ao que a nuvem
+     * tem: um interruptor ligado só neste aparelho enganaria.
+     *
+     * @return falso apenas quando a nuvem recusou a mudança.
      */
-    public boolean push(boolean enabled) {
-        String workspaceId = session.workspaceId();
-        if (workspaceId == null || !session.isSignedIn()) {
-            return false;
-        }
-        try {
-            ApiClient.Response atual = api.get("/v1/workspaces/" + workspaceId,
-                    session.accessToken());
-            JSONObject settings = atual.body == null ? null : atual.body.optJSONObject("settings");
-            if (settings == null) {
-                settings = new JSONObject();
+    public boolean push() {
+        synchronized (TRAVA) {
+            String workspaceId = session.workspaceId();
+            if (workspaceId == null || !session.isSignedIn()) {
+                return true;
             }
-            settings.put("trackBatches", enabled);
-            JSONObject corpo = new JSONObject();
-            corpo.put("settings", settings);
-            // PUT, e não PATCH: HttpURLConnection não implementa PATCH, e a
-            // rota aceita os dois.
-            api.put("/v1/workspaces/" + workspaceId, corpo, session.accessToken());
-            return true;
-        } catch (Exception e) {
-            Log.w(TAG, "não foi possível salvar a opção na nuvem", e);
-            return false;
+            JSONObject settings = null;
+            try {
+                settings = read(workspaceId);
+                JSONObject novo = new JSONObject(settings.toString());
+                Boolean[] enviado = new Boolean[Option.values().length];
+                for (Option option : Option.values()) {
+                    if (prefs.getBoolean(PENDENTE + option.local, false)) {
+                        enviado[option.ordinal()] = enabled(option);
+                        novo.put(option.cloud, enabled(option));
+                    }
+                }
+                JSONObject corpo = new JSONObject();
+                corpo.put("settings", novo);
+                // PUT, e não PATCH: HttpURLConnection não implementa PATCH, e a
+                // rota aceita os dois.
+                api.put("/v1/workspaces/" + workspaceId, corpo, session.accessToken());
+                SharedPreferences.Editor editor = prefs.edit();
+                for (Option option : Option.values()) {
+                    // Mudou de novo enquanto a gravação ia: continua pendente.
+                    Boolean foi = enviado[option.ordinal()];
+                    if (foi != null && enabled(option) == foi) {
+                        editor.remove(PENDENTE + option.local);
+                    }
+                }
+                editor.apply();
+                adopt(novo, false);
+                return true;
+            } catch (ApiException e) {
+                Log.w(TAG, "não foi possível salvar a opção na nuvem", e);
+                if (settings != null && !e.isTransient() && e.getStatusCode() != 401) {
+                    adopt(settings, true);
+                    return false;
+                }
+                return true;
+            } catch (JSONException e) {
+                Log.w(TAG, "opções da empresa em formato inesperado", e);
+                return true;
+            }
         }
+    }
+
+    private JSONObject read(String workspaceId) throws ApiException {
+        ApiClient.Response response = api.get("/v1/workspaces/" + workspaceId, session.accessToken());
+        JSONObject settings = response.body == null ? null : response.body.optJSONObject("settings");
+        return settings == null ? new JSONObject() : settings;
+    }
+
+    /** @param mesmoPendente a nuvem recusou a escolha daqui: vale o que ela tem. */
+    private void adopt(JSONObject settings, boolean mesmoPendente) {
+        SharedPreferences.Editor editor = prefs.edit();
+        for (Option option : Option.values()) {
+            if (prefs.getBoolean(PENDENTE + option.local, false)) {
+                if (!mesmoPendente) continue;
+                editor.remove(PENDENTE + option.local);
+            }
+            // Lote pode ter sido ligado antes de existir conta: sem a chave na
+            // nuvem, vale o aparelho. Os outros dois são do plano e só existem
+            // com conta, então ausente é desligado.
+            if (settings.has(option.cloud) || option != Option.BATCHES || mesmoPendente) {
+                editor.putBoolean(option.local, settings.optBoolean(option.cloud, false));
+            }
+        }
+        editor.apply();
+    }
+
+    private boolean hasPending() {
+        for (Option option : Option.values()) {
+            if (prefs.getBoolean(PENDENTE + option.local, false)) return true;
+        }
+        return false;
+    }
+
+    /** Ao trocar de empresa: as escolhas da anterior não podem vazar para a nova. */
+    static void forgetCompany(Context context) {
+        SharedPreferences.Editor editor = context.getApplicationContext()
+                .getSharedPreferences(ARQUIVO, Context.MODE_PRIVATE).edit();
+        for (Option option : Option.values()) {
+            editor.remove(PENDENTE + option.local);
+            if (option != Option.BATCHES) editor.remove(option.local);
+        }
+        editor.apply();
     }
 }

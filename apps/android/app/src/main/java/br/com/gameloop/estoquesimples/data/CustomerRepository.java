@@ -175,6 +175,8 @@ public final class CustomerRepository {
                 + LocalDb.JOIN_MOVEMENT_PRODUCT + " "
                 + "WHERE LOWER(h.change_type) IN ('" + MovementRepository.SAIDA + "', 'venda') "
                 + "AND h.deleted_at IS NULL AND h.cancelled_at IS NULL "
+                // Emprestar não é vender: não entra na compra de ninguém.
+                + "AND h.loan_to IS NULL "
                 + "AND NOT EXISTS (SELECT 1 FROM " + LocalDb.TABLE_MOVEMENTS
                 + " r WHERE r.reverses_uuid = h.uuid AND r.deleted_at IS NULL) "
                 + "AND h.timestamp >= ?");

@@ -29,6 +29,16 @@
         android:visible="false"
         app:showAsAction="never" />
     <item
+        android:id="@+id/menu_loans"
+        android:title="Empréstimos"
+        android:visible="false"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/menu_vehicles"
+        android:title="Caminhões"
+        android:visible="false"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/menu_analytics"
         android:title="Análise de Estoque"
         app:showAsAction="never" />

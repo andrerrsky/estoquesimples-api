@@ -106,6 +106,7 @@ public final class SyncEngine {
         // Clientes cadastrados sem sincronização (antes da conta, por exemplo)
         // entram na fila aqui; a carga inicial só conhece produtos e movimentações.
         new br.com.gameloop.estoquesimples.data.CustomerRepository(db).enqueuePending();
+        new br.com.gameloop.estoquesimples.data.VehicleRepository(db).enqueuePending();
 
         boolean recarregou = false;
         Envio envio;
@@ -142,8 +143,50 @@ public final class SyncEngine {
             atualizarPendentes(workspaceId);
         }
 
+        relerParaVersaoNova(workspaceId);
+
         return new Resultado(envio.enviadas, envio.recusadas, envio.conflitos, recebidas,
                 recarregou);
+    }
+
+    /**
+     * Uma vez depois de atualizar o app, passa de novo pelo que já tinha sido
+     * lido para guardar o que a versão anterior não conhecia (caminhões, com
+     * quem está cada empréstimo, peso). Ver {@link SyncMeta#RELEITURA_CURSOR}.
+     *
+     * Vem por último e nunca derruba a rodada: o estoque já está certo, e o
+     * progresso fica gravado por página para continuar de onde parou.
+     */
+    private void relerParaVersaoNova(String workspaceId) throws ApiException {
+        long cursor = meta.getLong(SyncMeta.RELEITURA_CURSOR, -1L);
+        if (cursor < 0) {
+            return;
+        }
+        long fim = meta.getLong(SyncMeta.CURSOR, 0L);
+        try {
+            while (cursor < fim) {
+                conferirParada();
+                JSONObject resposta = api.get(
+                        "/v1/workspaces/" + workspaceId + "/sync/pull"
+                                + "?cursor=" + cursor + "&limit=" + tamanhoLote,
+                        session.accessToken()).body;
+                long proximo = parseLong(resposta.optString("nextCursor", ""), cursor);
+                if (!remoteChanges().complete(resposta.optJSONArray("changes"), String.valueOf(proximo))) {
+                    return;
+                }
+                if (proximo <= cursor || !resposta.optBoolean("hasMore", false)) {
+                    break;
+                }
+                cursor = proximo;
+            }
+            meta.remove(SyncMeta.RELEITURA_CURSOR);
+            Log.i(TAG, "releitura depois da atualização concluída");
+        } catch (ApiException e) {
+            if (ApiException.INTERROMPIDO.equals(e.getCode())) {
+                throw e;
+            }
+            Log.w(TAG, "releitura adiada: " + e.getCode());
+        }
     }
 
     /**

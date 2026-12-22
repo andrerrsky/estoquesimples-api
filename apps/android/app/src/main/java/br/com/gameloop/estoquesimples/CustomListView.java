@@ -455,6 +455,20 @@ public class CustomListView extends ArrayAdapter<String> {
         // não usa clientes continua com o mesmo diálogo de sempre.
         final ClienteNaSaida cliente = isEntrada ? null : ClienteNaSaida.montar(context, container);
 
+        // Empréstimo e caminhão: só para quem ligou em Opções. Desligados, o
+        // diálogo é o de sempre, sem nem a rolagem em volta.
+        final Runnable[] aoMudarExtras = {null};
+        final Runnable extrasMudaram = () -> {
+            if (aoMudarExtras[0] != null) aoMudarExtras[0].run();
+        };
+        final EmprestimoNaSaida emprestimo = !isEntrada
+                && br.com.gameloop.estoquesimples.sync.CompanyOptions.canLend(context)
+                ? new EmprestimoNaSaida(context, container, extrasMudaram) : null;
+        final CaminhaoNaSaida caminhao = !isEntrada
+                && br.com.gameloop.estoquesimples.sync.CompanyOptions.canUseVehicles(context)
+                ? new CaminhaoNaSaida(context, container, productName, qtyLayout.getEditText(),
+                        extrasMudaram) : null;
+
         String noteHint = "Observação (opcional)";
         int noteInputType = android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -509,6 +523,7 @@ public class CustomListView extends ArrayAdapter<String> {
                 }
                 boolean eHoje = android.text.format.DateUtils.isToday(escolhido.getTimeInMillis());
                 quando[0] = eHoje ? 0L : escolhido.getTimeInMillis();
+                if (caminhao != null) caminhao.contaHoje(eHoje);
                 dataView.setText(eHoje ? "Data: agora · alterar"
                         : "Data: " + new java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault())
                         .format(new java.util.Date(quando[0])) + " · alterar");
@@ -519,7 +534,20 @@ public class CustomListView extends ArrayAdapter<String> {
         });
         container.addView(dataView);
 
-        builder.setView(container);
+        if (emprestimo != null || caminhao != null) {
+            // A mensagem rola junto: com mensagem e conteúdo separados, o
+            // AlertDialog empurra os botões para fora quando falta altura.
+            builder.setMessage(null);
+            android.widget.TextView produto = CustomerUi.text(context,
+                    productName + "\nEm estoque: " + currentText, R.style.TextAppearance_Estoque_Body);
+            produto.setPadding(CustomerUi.dp(context, 8), 0, 0, CustomerUi.dp(context, 12));
+            container.addView(produto, 0);
+            android.widget.ScrollView rolagem = new android.widget.ScrollView(context);
+            rolagem.addView(container);
+            builder.setView(rolagem);
+        } else {
+            builder.setView(container);
+        }
         builder.setNegativeButton("Cancelar", (dialog, which) -> dialog.dismiss());
         // Listener sobrescrito depois do show(): assim o clique não fecha o
         // diálogo sozinho (e perde o que já foi digitado) quando algo falha.
@@ -532,9 +560,20 @@ public class CustomListView extends ArrayAdapter<String> {
         // aparecer, e o showSoftInput cobre o teclado que ainda assim não vier.
         if (dialog.getWindow() != null) {
             dialog.getWindow().setSoftInputMode(
-                    android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                            // Com empréstimo ou caminhão o diálogo é alto: encolhe acima do
+                            // teclado e rola, em vez de esconder o Confirmar atrás dele.
+                            | (emprestimo != null || caminhao != null
+                                    ? android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE : 0));
         }
         dialog.show();
+        aoMudarExtras[0] = () -> {
+            boolean emprestando = emprestimo != null && emprestimo.marcado();
+            if (cliente != null) cliente.mostrar(!emprestando);
+            // O aviso não bloqueia, mas o botão diz que a pessoa viu.
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText(
+                    caminhao != null && caminhao.passaDoLimite() ? "Registrar mesmo assim" : "Confirmar");
+        };
         final EditText qtyField = qtyLayout.getEditText();
         if (qtyField != null) {
             qtyField.requestFocus();
@@ -589,9 +628,20 @@ public class CustomListView extends ArrayAdapter<String> {
             MovementRepository movements = new MovementRepository(MainActivity.stock);
             String note = inputNote == null ? "" : inputNote.getText().toString().trim();
 
-            String[] escolhido = cliente == null ? null : cliente.escolhido();
+            br.com.gameloop.estoquesimples.data.MovementExtras extras = null;
+            final boolean emprestando = emprestimo != null && emprestimo.marcado();
+            if (emprestando) {
+                extras = emprestimo.lido();
+                if (extras == null) {
+                    return;
+                }
+            }
+            String[] escolhido = cliente == null || emprestando ? null : cliente.escolhido();
             if (escolhido == ClienteNaSaida.INVALIDO) {
                 return;
+            }
+            if (caminhao != null) {
+                extras = caminhao.juntar(extras);
             }
 
             MovementRepository.Result result;
@@ -610,7 +660,8 @@ public class CustomListView extends ArrayAdapter<String> {
                                         fabricacao[0], validade[0])
                                 : null,
                         escolhido == null ? null : escolhido[0],
-                        escolhido == null ? null : escolhido[1]);
+                        escolhido == null ? null : escolhido[1],
+                        extras);
             }
 
             if (!result.success) {
@@ -623,6 +674,14 @@ public class CustomListView extends ArrayAdapter<String> {
             Analytics.track(getContext(), "movement.created",
                     Analytics.props("type", isEntrada ? MovementRepository.ENTRADA : MovementRepository.SAIDA,
                             "customer", escolhido != null ? "yes" : (cliente != null ? "no" : null)));
+            if (emprestando) {
+                Analytics.track(getContext(), "loan.created",
+                        Analytics.props("has_due", extras.loanDueOn != null));
+            }
+            if (caminhao != null && caminhao.temCaminhao()) {
+                Analytics.track(getContext(), "vehicle.selected_on_sale",
+                        Analytics.props("overweight", caminhao.passaDoLimite()));
+            }
             dialog.dismiss();
 
             // Atualizar lista
@@ -632,7 +691,8 @@ public class CustomListView extends ArrayAdapter<String> {
                 MainActivity.instance.keepVisible(productName);
                 MainActivity.instance.updateList();
             }
-            showMovementSnackbar(isEntrada, qty, unitStr, hasUnit, result, quando[0]);
+            showMovementSnackbar(isEntrada, qty, unitStr, hasUnit, result, quando[0],
+                    emprestando ? extras.loanTo : null);
         });
     }
 
@@ -644,14 +704,15 @@ public class CustomListView extends ArrayAdapter<String> {
      * registrado; nada é apagado).
      */
     private void showMovementSnackbar(boolean isEntrada, double qty, String unitStr, boolean hasUnit,
-                                      MovementRepository.Result result, long quando) {
+                                      MovementRepository.Result result, long quando, String emprestadoPara) {
         // \u00a0 entre número e unidade: "kg" sozinho na linha de baixo lia mal.
         String data = quando > 0
                 ? " em " + new java.text.SimpleDateFormat("dd/MM", java.util.Locale.getDefault()).format(new java.util.Date(quando))
                 : "";
         String text = (isEntrada ? "Entrada de " : "Saída de ")
                 + CurrencyHelper.formatQuantity(qty) + (hasUnit ? "\u00a0" + unitStr : "")
-                + data + " registrada. Estoque agora: " + CurrencyHelper.formatQuantity(result.newAmount)
+                + data + (emprestadoPara == null ? "" : " emprestada para " + emprestadoPara)
+                + " registrada. Estoque agora: " + CurrencyHelper.formatQuantity(result.newAmount)
                 + (hasUnit ? "\u00a0" + unitStr : "");
         com.google.android.material.snackbar.Snackbar snackbar = Feedback.make(context, text,
                 com.google.android.material.snackbar.Snackbar.LENGTH_LONG);
@@ -695,7 +756,7 @@ public class CustomListView extends ArrayAdapter<String> {
      * branco sobre fundo branco: eles existem, respondem ao toque e são
      * invisíveis. Quem escolhia um dia não achava como confirmar.
      */
-    private static void pintarBotoes(Context context, android.app.DatePickerDialog picker) {
+    static void pintarBotoes(Context context, android.app.DatePickerDialog picker) {
         picker.setOnShowListener(d -> {
             int cor = BrandStore.color(context, R.color.color_accent);
             android.widget.Button ok = picker.getButton(AlertDialog.BUTTON_POSITIVE);
@@ -709,7 +770,7 @@ public class CustomListView extends ArrayAdapter<String> {
         });
     }
 
-    private static void esconderTeclado(Context context, android.view.View view) {
+    static void esconderTeclado(Context context, android.view.View view) {
         if (view == null) {
             return;
         }

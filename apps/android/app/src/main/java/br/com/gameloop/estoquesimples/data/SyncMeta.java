@@ -81,6 +81,13 @@ public final class SyncMeta {
      */
     public static final String CONFERENCIA_SALDO_PROIBIDA = "conferencia_saldo_proibida";
 
+    /**
+     * Até onde foi a releitura feita uma vez depois de atualizar para um app
+     * que conhece campos novos (ver {@code LocalDb.markForReread}). Ausente =
+     * nada a reler. Separado do {@link #CURSOR}, que não pode andar para trás.
+     */
+    public static final String RELEITURA_CURSOR = "releitura_cursor";
+
     private final SQLiteDatabase db;
 
     public SyncMeta(SQLiteDatabase db) {

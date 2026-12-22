@@ -166,6 +166,16 @@ public final class MovementRepository {
      */
     public Result apply(String productUuid, String changeType, double delta, String note, long when,
                         Batch batch, String customerUuid, String customerName) {
+        return apply(productUuid, changeType, delta, note, when, batch, customerUuid, customerName, null);
+    }
+
+    /**
+     * @param extras empréstimo e caminhão da saída, ou {@code null}. Sem peso
+     *               informado, o do cadastro do produto é usado (e guardado:
+     *               corrigir o cadastro amanhã não muda a carga de hoje).
+     */
+    public Result apply(String productUuid, String changeType, double delta, String note, long when,
+                        Batch batch, String customerUuid, String customerName, MovementExtras extras) {
         if (productUuid == null) {
             return Result.fail("Produto sem identificação.");
         }
@@ -202,11 +212,15 @@ public final class MovementRepository {
             }
 
             boolean saida = delta < 0d;
+            if (saida && extras != null && extras.vehicleUuid != null && extras.weightKg == null) {
+                extras = extras.withVehicle(extras.vehicleUuid, extras.vehicleName,
+                        VehicleLoad.weightOf(atual.unitWeightKg, delta));
+            }
             String movementUuid = insertMovement(UUID.randomUUID().toString(), productUuid,
                     atual.name, changeType, Math.abs(delta), note, movementTime, null,
                     delta > 0d ? batch : null,
                     saida ? customerUuid : null, saida ? customerName : null,
-                    saida ? atual.unitValue : null);
+                    saida ? atual.unitValue : null, saida ? extras : null);
             if (movementUuid == null) {
                 return Result.fail("Não foi possível registrar a movimentação.");
             }
@@ -218,6 +232,79 @@ public final class MovementRepository {
             return Result.fail("Erro ao registrar movimentação.");
         } finally {
             db.endTransaction();
+        }
+    }
+
+    /**
+     * Devolução (total ou parcial) de um empréstimo: uma entrada ligada à
+     * saída. O que falta é conferido dentro da transação, para dois toques
+     * seguidos não devolverem duas vezes.
+     */
+    public Result returnLoan(String loanUuid, double quantity, String note) {
+        if (quantity <= 0d) {
+            return Result.fail("A quantidade deve ser maior que zero.");
+        }
+        Cursor cursor = null;
+        db.beginTransaction();
+        try {
+            cursor = db.rawQuery("SELECT product_uuid, ABS(quantity), loan_to, cancelled_at FROM "
+                    + LocalDb.TABLE_MOVEMENTS + " WHERE uuid=? AND loan_to IS NOT NULL "
+                    + "AND loan_movement_id IS NULL AND deleted_at IS NULL", new String[]{loanUuid});
+            if (!cursor.moveToFirst()) {
+                return Result.fail("Empréstimo não encontrado.");
+            }
+            if (!cursor.isNull(3) || reversed(loanUuid)) {
+                return Result.fail("Este empréstimo foi estornado.");
+            }
+            double pendente = Loan.pending(cursor.getDouble(1), returnedOf(loanUuid));
+            if (pendente <= 0d) {
+                return Result.fail("Este empréstimo já foi devolvido.");
+            }
+            if (quantity > pendente) {
+                return Result.fail("A devolução é maior do que falta devolver.");
+            }
+            String productUuid = cursor.getString(0);
+            Snapshot atual = productUuid == null ? null : readForUpdate(productUuid);
+            if (atual == null || atual.deleted) {
+                return Result.fail("O produto deste empréstimo não existe mais.");
+            }
+
+            long now = System.currentTimeMillis();
+            double newAmount = atual.amount + quantity;
+            ContentValues product = new ContentValues();
+            product.put("amount", Quantities.forStorage(newAmount));
+            product.put("updated_at", now);
+            db.update(LocalDb.TABLE_PRODUCTS, product, "uuid=?", new String[]{productUuid});
+
+            String uuid = insertMovement(UUID.randomUUID().toString(), productUuid, atual.name,
+                    ENTRADA, quantity, note, now, null, null, null, null, null,
+                    MovementExtras.giveBack(loanUuid, cursor.getString(2)));
+            if (uuid == null) {
+                return Result.fail("Não foi possível registrar a devolução.");
+            }
+            db.setTransactionSuccessful();
+            return Result.ok(newAmount, uuid);
+        } catch (Exception e) {
+            Log.e(TAG, "falha ao registrar devolução", e);
+            return Result.fail("Erro ao registrar a devolução.");
+        } finally {
+            LocalDb.closeQuietly(cursor);
+            db.endTransaction();
+        }
+    }
+
+    /** Quanto já voltou de um empréstimo, descontando devoluções estornadas. */
+    private double returnedOf(String loanUuid) {
+        try (Cursor c = db.rawQuery(LoanRepository.RETURNED_SQL, new String[]{loanUuid})) {
+            return c.moveToFirst() ? c.getDouble(0) : 0d;
+        }
+    }
+
+    /** Estornada em outro aparelho: aqui a original não ganha {@code cancelled_at}. */
+    private boolean reversed(String uuid) {
+        try (Cursor c = db.rawQuery("SELECT 1 FROM " + LocalDb.TABLE_MOVEMENTS
+                + " WHERE reverses_uuid=? AND deleted_at IS NULL LIMIT 1", new String[]{uuid})) {
+            return c.moveToFirst();
         }
     }
 
@@ -302,6 +389,17 @@ public final class MovementRepository {
     public Result importLedgerEvent(String movementUuid, String productUuid, String productName,
                                     String changeType, double signedQuantity, String note,
                                     long occurredAt) {
+        return importLedgerEvent(movementUuid, productUuid, productName, changeType, signedQuantity,
+                note, occurredAt, null, null);
+    }
+
+    /**
+     * @param reversesUuid movimentação que esta estorna. Sem o vínculo, um
+     *                     empréstimo estornado voltaria da cópia como pendente.
+     */
+    public Result importLedgerEvent(String movementUuid, String productUuid, String productName,
+                                    String changeType, double signedQuantity, String note,
+                                    long occurredAt, MovementExtras extras, String reversesUuid) {
         if (movementUuid == null || !ProductRepository.isUuid(movementUuid)) {
             movementUuid = UUID.randomUUID().toString();
         }
@@ -334,7 +432,8 @@ public final class MovementRepository {
             }
 
             String gravado = insertMovement(movementUuid, productUuid, productName, changeType,
-                    stored, note, occurredAt > 0 ? occurredAt : System.currentTimeMillis());
+                    stored, note, occurredAt > 0 ? occurredAt : System.currentTimeMillis(),
+                    reversesUuid, null, null, null, null, extras);
             if (gravado == null) {
                 return Result.fail("Não foi possível registrar a movimentação importada.");
             }
@@ -395,7 +494,8 @@ public final class MovementRepository {
             cursor = db.rawQuery(
                     "SELECT product_uuid, change_type, quantity, cancelled_at, "
                             + "batch_code, manufactured_on, expires_on, "
-                            + "customer_uuid, customer_name, unit_value FROM "
+                            + "customer_uuid, customer_name, unit_value, "
+                            + MovementColumns.EXTRAS + " FROM "
                             + LocalDb.TABLE_MOVEMENTS
                             + " WHERE uuid=? AND deleted_at IS NULL",
                     new String[]{movementUuid});
@@ -404,6 +504,13 @@ public final class MovementRepository {
             }
             if (!cursor.isNull(3)) {
                 return Result.fail("Esta movimentação já foi cancelada.");
+            }
+
+            MovementExtras extras = MovementColumns.read(cursor, 10);
+            // Estornar a saída de algo que já voltou devolveria a mercadoria duas vezes.
+            if (extras.loanTo != null && extras.loanMovementUuid == null
+                    && returnedOf(movementUuid) > 0d) {
+                return Result.fail("Este empréstimo já teve devolução. Estorne a devolução antes.");
             }
 
             String productUuid = cursor.getString(0);
@@ -456,7 +563,7 @@ public final class MovementRepository {
                     movementUuid, loteOriginal,
                     cursor.isNull(7) ? null : cursor.getString(7),
                     cursor.isNull(8) ? null : cursor.getString(8),
-                    cursor.isNull(9) ? null : cursor.getDouble(9));
+                    cursor.isNull(9) ? null : cursor.getDouble(9), extras);
             if (compensationUuid == null) {
                 return Result.fail("Não foi possível registrar o cancelamento.");
             }
@@ -478,11 +585,16 @@ public final class MovementRepository {
         final String name;
         /** Preço de venda do produto agora (retrato guardado na saída). */
         final double unitValue;
+        /** Quilos de uma unidade agora, ou nulo. */
+        final Double unitWeightKg;
+        final boolean deleted;
 
-        Snapshot(double amount, String name, double unitValue) {
+        Snapshot(double amount, String name, double unitValue, Double unitWeightKg, boolean deleted) {
             this.amount = amount;
             this.name = name;
             this.unitValue = unitValue;
+            this.unitWeightKg = unitWeightKg;
+            this.deleted = deleted;
         }
     }
 
@@ -490,13 +602,15 @@ public final class MovementRepository {
         Cursor cursor = null;
         try {
             cursor = db.rawQuery(
-                    "SELECT amount, name, value FROM " + LocalDb.TABLE_PRODUCTS + " WHERE uuid=?",
+                    "SELECT amount, name, value, unit, unit_weight_kg, deleted_at FROM " + LocalDb.TABLE_PRODUCTS + " WHERE uuid=?",
                     new String[]{productUuid});
             if (!cursor.moveToFirst()) {
                 return null;
             }
             return new Snapshot(Quantities.parse(cursor.getString(0)), cursor.getString(1),
-                    Quantities.parse(cursor.getString(2)));
+                    Quantities.parse(cursor.getString(2)),
+                    VehicleLoad.unitWeight(cursor.getString(3), Product.costOf(cursor.getString(4))),
+                    !cursor.isNull(5));
         } finally {
             LocalDb.closeQuietly(cursor);
         }
@@ -535,13 +649,13 @@ public final class MovementRepository {
                                   String changeType, double quantity, String note, long timestamp,
                                   String reversesUuid, Batch batch) {
         return insertMovement(movementUuid, productUuid, productName, changeType, quantity, note,
-                timestamp, reversesUuid, batch, null, null, null);
+                timestamp, reversesUuid, batch, null, null, null, null);
     }
 
     private String insertMovement(String movementUuid, String productUuid, String productName,
                                   String changeType, double quantity, String note, long timestamp,
                                   String reversesUuid, Batch batch, String customerUuid,
-                                  String customerName, Double unitValue) {
+                                  String customerName, Double unitValue, MovementExtras extras) {
         double stored = keepsSign(changeType) ? quantity : Math.abs(quantity);
 
         ContentValues values = new ContentValues();
@@ -571,6 +685,7 @@ public final class MovementRepository {
         if (unitValue != null) {
             values.put("unit_value", unitValue);
         }
+        MovementColumns.write(values, extras);
 
         if (db.insert(LocalDb.TABLE_MOVEMENTS, null, values) < 0) {
             Log.e(TAG, "falha ao gravar a movimentação");

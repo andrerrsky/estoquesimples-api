@@ -52,8 +52,9 @@ public final class LocalDb extends SQLiteOpenHelper {
      *     tabelas puramente locais. Não sincronizam e não mudam payload
      *     nenhum: o resultado de uma conferência vira movimentação `ajuste`
      *     comum, que já sobe pela outbox (ver docs/conferencia-de-estoque.md).
+     * 13 — empréstimo com devolução e caminhões (versão 57 do app).
      */
-    public static final int VERSION = 12;
+    public static final int VERSION = 13;
 
     public static final String TABLE_PRODUCTS = "Estoque";
     public static final String TABLE_MOVEMENTS = "EstoqueHistorico";
@@ -62,6 +63,7 @@ public final class LocalDb extends SQLiteOpenHelper {
     public static final String TABLE_CONFERENCES = "inventory_sessions";
     public static final String TABLE_CONFERENCE_COUNTS = "inventory_counts";
     public static final String TABLE_CUSTOMERS = "customers";
+    public static final String TABLE_VEHICLES = "vehicles";
 
     /** Filtro padrão de produtos visíveis. Exclusão passou a ser suave. */
     public static final String ACTIVE_PRODUCTS = "deleted_at IS NULL";
@@ -150,6 +152,7 @@ public final class LocalDb extends SQLiteOpenHelper {
         upgradeToV10(db);
         upgradeToV11(db);
         upgradeToV12(db);
+        upgradeToV13(db);
     }
 
     @Override
@@ -188,6 +191,10 @@ public final class LocalDb extends SQLiteOpenHelper {
         }
         if (oldVersion < 12) {
             upgradeToV12(db);
+        }
+        if (oldVersion < 13) {
+            upgradeToV13(db);
+            markForReread(db);
         }
     }
 
@@ -535,6 +542,57 @@ public final class LocalDb extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_historico_cliente "
                 + "ON " + TABLE_MOVEMENTS + " (customer_uuid, timestamp DESC) "
                 + "WHERE customer_uuid IS NOT NULL");
+    }
+
+    /**
+     * Empréstimo com devolução e caminhões (versão 57 do app).
+     *
+     * Só colunas novas, todas nulas para quem não usa. O que falta devolver e
+     * a carga do caminhão são contas sobre o histórico, não colunas: assim não
+     * há segundo número para divergir do primeiro. {@code load_pending} separa
+     * "fechei a carga aqui" de "editei o nome" na hora de enviar.
+     */
+    private void upgradeToV13(SQLiteDatabase db) {
+        addColumnIfMissing(db, TABLE_MOVEMENTS, "loan_to", "TEXT");
+        addColumnIfMissing(db, TABLE_MOVEMENTS, "loan_due_on", "TEXT");
+        addColumnIfMissing(db, TABLE_MOVEMENTS, "loan_movement_id", "TEXT");
+        addColumnIfMissing(db, TABLE_MOVEMENTS, "vehicle_id", "TEXT");
+        addColumnIfMissing(db, TABLE_MOVEMENTS, "vehicle_name", "TEXT");
+        addColumnIfMissing(db, TABLE_MOVEMENTS, "weight_kg", "NUMERIC");
+        addColumnIfMissing(db, TABLE_PRODUCTS, "unit_weight_kg", "TEXT");
+
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_VEHICLES + " ("
+                + "uuid TEXT PRIMARY KEY, "
+                + "name TEXT NOT NULL, plate TEXT, max_weight_kg NUMERIC, note TEXT, "
+                + "load_started_at INTEGER, "
+                + "created_at INTEGER, updated_at INTEGER, deleted_at INTEGER, "
+                + "pending INTEGER NOT NULL DEFAULT 0, "
+                + "load_pending INTEGER NOT NULL DEFAULT 0)");
+
+        // Parciais: na maioria das empresas não há nenhuma linha dessas.
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_historico_emprestimo "
+                + "ON " + TABLE_MOVEMENTS + " (timestamp DESC) WHERE loan_to IS NOT NULL");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_historico_devolucao "
+                + "ON " + TABLE_MOVEMENTS + " (loan_movement_id) WHERE loan_movement_id IS NOT NULL");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_historico_caminhao "
+                + "ON " + TABLE_MOVEMENTS + " (vehicle_id, timestamp DESC) WHERE vehicle_id IS NOT NULL");
+        // As contas de empréstimo e de carga perguntam, por saída, se ela foi
+        // estornada; sem índice cada pergunta varreria o histórico.
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_historico_estorno "
+                + "ON " + TABLE_MOVEMENTS + " (reverses_uuid) WHERE reverses_uuid IS NOT NULL");
+    }
+
+    /**
+     * Quem já sincronizava com a versão anterior passou o cursor por caminhões
+     * que ela ignorava e por movimentações cujos campos novos ela não gravou.
+     * O servidor não vai mandá-los de novo por conta própria: fica marcado
+     * aqui para a próxima rodada reler e completar (SyncEngine). Um banco que
+     * nunca sincronizou não tem o que reler.
+     */
+    private void markForReread(SQLiteDatabase db) {
+        db.execSQL("INSERT OR REPLACE INTO " + TABLE_SYNC_META + " (chave, valor) "
+                + "SELECT '" + SyncMeta.RELEITURA_CURSOR + "', '0' FROM " + TABLE_SYNC_META
+                + " WHERE chave='" + SyncMeta.CARGA_INICIAL_CONCLUIDA + "' AND valor='true'");
     }
 
     private void backfillProductUuids(SQLiteDatabase db) {

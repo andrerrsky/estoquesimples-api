@@ -131,7 +131,11 @@ public class HistoryActivity extends BaseActivity {
             boolean casaBusca = buscaLower.isEmpty()
                     || MainActivity.fold(item.getProductName()).contains(buscaLower)
                     || (item.getCustomerName() != null
-                            && MainActivity.fold(item.getCustomerName()).contains(buscaLower));
+                            && MainActivity.fold(item.getCustomerName()).contains(buscaLower))
+                    || (item.getExtras() != null && item.getExtras().loanTo != null
+                            && MainActivity.fold(item.getExtras().loanTo).contains(buscaLower))
+                    || (item.getExtras() != null && item.getExtras().vehicleName != null
+                            && MainActivity.fold(item.getExtras().vehicleName).contains(buscaLower));
             if (casaTipo && casaBusca) {
                 visiveis.add(item);
             }
@@ -179,7 +183,8 @@ public class HistoryActivity extends BaseActivity {
                             + "(SELECT e.unit FROM Estoque e WHERE e.uuid = h.product_uuid) AS unit, "
                             + "h.product_uuid, h.updated_at, "
                             + "(SELECT e.deleted_at FROM Estoque e WHERE e.uuid = h.product_uuid) AS product_deleted, "
-                            + "h.customer_name "
+                            + "h.customer_name, "
+                            + br.com.gameloop.estoquesimples.data.MovementColumns.EXTRAS + " "
                             + "FROM EstoqueHistorico h WHERE h.deleted_at IS NULL "
                             + "ORDER BY h.timestamp DESC",
                     null
@@ -203,6 +208,7 @@ public class HistoryActivity extends BaseActivity {
                     item.setRecordedAt(cursor.isNull(9) ? 0L : cursor.getLong(9));
                     item.setProductDeleted(!cursor.isNull(10));
                     item.setCustomerName(cursor.isNull(11) ? null : cursor.getString(11));
+                    item.setExtras(br.com.gameloop.estoquesimples.data.MovementColumns.read(cursor, 12));
                     items.add(item);
                 } while (cursor.moveToNext());
             }
@@ -310,6 +316,13 @@ public class HistoryActivity extends BaseActivity {
         if (item.hasBalanceAfter()) {
             sb.append("<br><br><b>Estoque depois</b><br>")
                     .append(CurrencyHelper.formatQuantity(item.getBalanceAfter())).append(esc(unidade));
+        }
+
+        if (item.getLoanLine() != null) {
+            sb.append("<br><br><b>Empréstimo</b><br>").append(esc(item.getLoanLine()));
+        }
+        if (item.getVehicleLine() != null) {
+            sb.append("<br><br><b>Caminhão</b><br>").append(esc(item.getVehicleLine()));
         }
 
         String note = item.getNote();

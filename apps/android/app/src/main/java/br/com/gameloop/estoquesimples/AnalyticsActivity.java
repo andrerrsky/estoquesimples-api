@@ -371,7 +371,9 @@ public class AnalyticsActivity extends BaseActivity {
             
             cursor = MainActivity.stock.rawQuery(
                 "SELECT product_uuid, change_type, quantity, timestamp FROM EstoqueHistorico "
-                    + "WHERE timestamp > ? AND deleted_at IS NULL ORDER BY timestamp DESC",
+                    // Empréstimo volta: contá-lo como consumo adiantaria a reposição.
+                    + "WHERE timestamp > ? AND deleted_at IS NULL AND loan_to IS NULL "
+                    + "ORDER BY timestamp DESC",
                 new String[]{String.valueOf(ninetyDaysAgo)});
             
             if (cursor.moveToFirst()) {

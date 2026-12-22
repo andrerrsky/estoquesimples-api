@@ -15,14 +15,24 @@ public final class AppMenu {
     }
 
     /**
-     * Validades só aparece para quem usa lote e validade: é opção da empresa,
-     * e o menu de quem vende parafuso não precisa do item.
+     * Validades, Empréstimos e Caminhões só aparecem para quem ligou cada um
+     * em Opções: o menu de quem vende parafuso não precisa dos itens.
      */
     public static void prepare(Activity activity, android.view.Menu menu) {
         MenuItem validades = menu.findItem(R.id.menu_expiry);
         if (validades != null) {
             validades.setVisible(
                     br.com.gameloop.estoquesimples.sync.CompanyOptions.batchesEnabled(activity));
+        }
+        MenuItem emprestimos = menu.findItem(R.id.menu_loans);
+        if (emprestimos != null) {
+            emprestimos.setVisible(
+                    br.com.gameloop.estoquesimples.sync.CompanyOptions.loansEnabled(activity));
+        }
+        MenuItem caminhoes = menu.findItem(R.id.menu_vehicles);
+        if (caminhoes != null) {
+            caminhoes.setVisible(
+                    br.com.gameloop.estoquesimples.sync.CompanyOptions.vehiclesEnabled(activity));
         }
         MenuItem trocar = menu.findItem(R.id.menu_switch_workspace);
         if (trocar != null) {
@@ -49,6 +59,12 @@ public final class AppMenu {
             return true;
         } else if (id == R.id.menu_expiry) {
             ExpiryActivity.open(activity, "menu");
+            return true;
+        } else if (id == R.id.menu_loans) {
+            LoansActivity.open(activity, "menu");
+            return true;
+        } else if (id == R.id.menu_vehicles) {
+            VehiclesActivity.open(activity, "menu");
             return true;
         } else if (id == R.id.menu_analytics) {
             activity.startActivity(new Intent(activity, AnalyticsActivity.class));

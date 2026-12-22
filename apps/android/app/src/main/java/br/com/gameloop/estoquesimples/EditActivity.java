@@ -382,8 +382,10 @@ public class EditActivity extends BaseActivity {
             return "0";
         }
         // Mesmo formato da lista ("2,5"), não o cru do banco ("2.5"): a tela
-        // de edição era a única com ponto decimal ao lado de "39,90".
-        return CurrencyHelper.formatQuantity(CurrencyHelper.parseCurrency(stored, 0));
+        // de edição era a única com ponto decimal ao lado de "39,90". Mas sem o
+        // ponto de milhar da lista: "8.950" era relido como 8,95 ao salvar, e o
+        // estoque caía mil vezes sem a pessoa ter tocado na quantidade.
+        return br.com.gameloop.estoquesimples.data.VehicleLoad.editable(CurrencyHelper.parseCurrency(stored, 0));
     }
 
     private static final int MENU_SAVE = 9001;
@@ -515,7 +517,7 @@ public class EditActivity extends BaseActivity {
         Cursor cursor = null;
         try {
             cursor = MainActivity.stock.rawQuery(
-                "SELECT description, amount, value, photo, category, sku, barcode, supplier, location, min_stock, unit, cost "
+                "SELECT description, amount, value, photo, category, sku, barcode, supplier, location, min_stock, unit, cost, unit_weight_kg "
                     + "FROM Estoque WHERE uuid=?",
                 new String[]{productUuid}
             );
@@ -551,6 +553,7 @@ public class EditActivity extends BaseActivity {
                 // "49.9" cru do banco virava um campo que não parecia dinheiro;
                 // o mesmo formato da lista ("49,90") deixa claro o que se edita.
                 value.setText(CurrencyHelper.formatNumber(CurrencyHelper.parseCurrency(columnValue, 0.0)));
+                ((TextView) findViewById(R.id.editWeight)).setText(WeightField.forEdit(cursor.getString(12)));
                 if (cost != null) {
                     cost.setText(CostField.forEdit(columnCost));
                     CostField.bind(this, findViewById(R.id.editCostLayout), cost, value);
@@ -620,7 +623,8 @@ public class EditActivity extends BaseActivity {
         // partir daqui qualquer mudança conta como alteração não salva.
         discardGuard = new DiscardGuard(this, "Descartar alterações?");
         discardGuard.watch(name, amount, value, description, category, sku, barcode, supplier,
-                location, minStock, unit);
+                location, minStock, unit, (TextView) findViewById(R.id.editWeight));
+        WeightField.bind(this, findViewById(R.id.editWeightLayout), unit);
 
         if (getIntent() != null && getIntent().getBooleanExtra("fixQuantity", false) && amountLayout != null) {
             // Veio do selo "quantidade quebrada": já rola até a quantidade com a
@@ -718,6 +722,7 @@ public class EditActivity extends BaseActivity {
                     updateValues.put("cost", custoDigitado);
                 }
             }
+            WeightField.put(updateValues, findViewById(R.id.editWeightLayout));
             updateValues.put("description", description != null ? description.getText().toString().trim() : "");
             
             // Novos campos com verificação null

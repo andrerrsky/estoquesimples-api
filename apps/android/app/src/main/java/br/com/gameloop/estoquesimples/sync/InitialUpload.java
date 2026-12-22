@@ -9,6 +9,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import br.com.gameloop.estoquesimples.data.LocalDb;
+import br.com.gameloop.estoquesimples.data.MovementColumns;
 import br.com.gameloop.estoquesimples.data.MovementRepository;
 import br.com.gameloop.estoquesimples.data.SyncMeta;
 
@@ -260,7 +261,8 @@ public final class InitialUpload {
         try {
             cursor = db.rawQuery(
                     "SELECT uuid, name, description, amount, value, category, sku, barcode, "
-                            + "supplier, location, min_stock, unit, updated_at, deleted_at, rev, cost "
+                            + "supplier, location, min_stock, unit, updated_at, deleted_at, rev, cost, "
+                            + "unit_weight_kg "
                             + "FROM " + LocalDb.TABLE_PRODUCTS
                             + " WHERE id > ? ORDER BY id LIMIT ?",
                     new String[]{String.valueOf(aposId), String.valueOf(limite)});
@@ -285,6 +287,9 @@ public final class InitialUpload {
                 if (!cursor.isNull(15) && !cursor.getString(15).trim().isEmpty()) {
                     produto.put("unitCost", parse(cursor.getString(15)));
                 }
+                if (!cursor.isNull(16) && !cursor.getString(16).trim().isEmpty()) {
+                    produto.put("unitWeightKg", parse(cursor.getString(16)));
+                }
                 destino.put(produto);
             }
         } catch (JSONException e) {
@@ -304,7 +309,8 @@ public final class InitialUpload {
                     "SELECT uuid, product_uuid, product_name, change_type, "
                             + MovementRepository.SIGNED_QUANTITY_SQL + ", timestamp, "
                             + "note, reverses_uuid, batch_code, manufactured_on, expires_on, "
-                            + "customer_uuid, customer_name, unit_value FROM " + LocalDb.TABLE_MOVEMENTS
+                            + "customer_uuid, customer_name, unit_value, "
+                            + MovementColumns.EXTRAS + " FROM " + LocalDb.TABLE_MOVEMENTS
                             + " WHERE id > ? ORDER BY id LIMIT ?",
                     new String[]{String.valueOf(aposId), String.valueOf(limite)});
             while (cursor.moveToNext()) {
@@ -334,6 +340,7 @@ public final class InitialUpload {
                             cursor.isNull(12) ? JSONObject.NULL : cursor.getString(12));
                 }
                 if (!cursor.isNull(13)) movimentacao.put("unitValue", cursor.getDouble(13));
+                MovementColumns.read(cursor, 14).putInto(movimentacao);
                 destino.put(movimentacao);
             }
         } catch (JSONException e) {
