@@ -44,6 +44,9 @@ const COMPANY_NAV: NavItem[] = [
 /** Só aparece com o controle de lote e validade ligado em Opções. */
 const EXPIRY_NAV: NavItem = { to: '/app/validades', label: 'Validades', icon: 'history' };
 
+const LOANS_NAV: NavItem = { to: '/app/emprestimos', label: 'Empréstimos', icon: 'tool' };
+const VEHICLES_NAV: NavItem = { to: '/app/caminhoes', label: 'Caminhões', icon: 'truck' };
+
 /** Só quem pode configurar a marca vê o item (a API confere de novo). */
 const BRAND_NAV: NavItem = { to: '/app/marca', label: 'Identidade visual', icon: 'palette' };
 
@@ -70,7 +73,7 @@ function useUnreadNotifications(): number {
 /** Estrutura das telas internas: barra lateral no desktop, barra inferior no celular. */
 export function AppShell() {
   const { status, user, logout } = useAuth();
-  const { workspaces, workspace, workspaceId, entitlement, loading, error, select, isPaid, refresh, can, tracksBatches } = useWorkspace();
+  const { workspaces, workspace, workspaceId, entitlement, loading, error, select, isPaid, refresh, can, tracksBatches, tracksLoans, tracksVehicles } = useWorkspace();
   const location = useLocation();
   const navigate = useNavigate();
   const unread = useUnreadNotifications();
@@ -123,7 +126,8 @@ export function AppShell() {
   const companyNav = can('marca.gerenciar') ? [...COMPANY_NAV, BRAND_NAV] : COMPANY_NAV;
   // Validades fica junto do estoque, não das configurações: é tela de
   // operação diária para quem trabalha com produto que vence.
-  const stockNav = tracksBatches ? [...STOCK_NAV.slice(0, 3), EXPIRY_NAV, ...STOCK_NAV.slice(3)] : STOCK_NAV;
+  const optionalNav = [...(tracksBatches ? [EXPIRY_NAV] : []), ...(tracksLoans ? [LOANS_NAV] : []), ...(tracksVehicles ? [VEHICLES_NAV] : [])];
+  const stockNav = [...STOCK_NAV.slice(0, 3), ...optionalNav, ...STOCK_NAV.slice(3)];
 
   const renderNav = (items: NavItem[]) =>
     items.map((item) => item.newTab ? (

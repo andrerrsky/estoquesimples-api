@@ -94,6 +94,15 @@ function headlineFor(origin: string): { title: string; subtitle: string } {
       subtitle: 'No gratuito cabem 5. Com o plano Equipe os clientes não têm limite, e você vê quem compra mais, quem sumiu e o que cada um leva — além de produtos sem limite e da Análise Avançada.',
     };
   }
+  if (/emprestimos|caminhoes/.test(origin)) {
+    const loans = origin.includes('emprestimos');
+    return {
+      title: loans ? 'Saiba com quem está cada item' : 'Saiba quanto cada caminhão está levando',
+      subtitle: loans
+        ? 'Marque a saída que vai voltar, veja o que falta devolver e dê baixa em um toque. Vem no plano Equipe, com produtos sem limite e a Análise Avançada.'
+        : 'Cadastre o peso que cada caminhão aguenta e receba o aviso antes de passar do limite. Vem no plano Equipe, com produtos sem limite e a Análise Avançada.',
+    };
+  }
   if (origin.startsWith('limite')) {
     return {
       title: 'Você chegou ao limite do plano gratuito',
@@ -737,6 +746,7 @@ function EquipeBenefits({ freeLimits }: { freeLimits: Entitlement['limits'] | nu
     { icon: 'trend', title: 'Análise Avançada', text: 'O que mais vende, o que está parado e quando cada produto vai acabar.' },
     { icon: 'check', title: 'Conferências sem limite', text: 'Conte o estoque quando quiser, com histórico.', now: freeLimits ? 'No grátis: 3 por mês' : null },
     { icon: 'user', title: 'Clientes sem limite', text: 'Quem comprou o quê, quando e quanto.', now: today(freeLimits?.customers, 'clientes') },
+    { icon: 'tool', title: 'Empréstimos e caminhões', text: 'Quem pegou, o que falta devolver e quanto cada caminhão leva.' },
     { icon: 'camera', title: 'Mais espaço para fotos', text: '5.000 MB para as fotos dos produtos.', now: freeLimits && typeof freeLimits.images === 'number' ? `No grátis: ${fmtInteger(freeLimits.images)} MB` : null },
     { icon: 'palette', title: 'Sua marca no app e na web', text: 'Seu logo e suas cores.' },
     { icon: 'users', title: 'Ajuda na loja, se precisar', text: 'Pessoas sem limite, e não se cobra por pessoa.', now: freeLimits ? 'No grátis: só você' : null },
@@ -1072,6 +1082,7 @@ function PlanComparison({
           <li><Icon name="check" /> Análise Avançada: o que vende, o que está parado e quanto dinheiro está na prateleira</li>
           <li><Icon name="check" /> Conferências de estoque ilimitadas, com histórico</li>
           <li><Icon name="check" /> Clientes sem limite: quem comprou o quê e o relatório de quem compra mais</li>
+          <li><Icon name="check" /> Empréstimo e devolução de ferramentas, e caminhões com limite de peso</li>
           <li><Icon name="check" /> Identidade visual da sua empresa: cores, logotipo e página de entrada própria</li>
           <li><Icon name="check" /> Mais espaço para fotos dos produtos</li>
           <li><Icon name="check" /> Se alguém for te ajudar: equipe com papéis, sem custo por pessoa</li>

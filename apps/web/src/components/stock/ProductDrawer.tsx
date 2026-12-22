@@ -8,10 +8,11 @@ import { fmtDate, fmtDateTime, fmtMoney, fmtQuantity, fmtStock } from '../../lib
 import { inventoryKeys } from '../../lib/inventory';
 import { ProductImage } from '../../lib/product-image';
 import { fmtMargin, unitMargin } from '../../lib/profit';
+import { fmtKg } from '../../lib/vehicles';
 import { useCurrentWorkspace } from '../../workspace/WorkspaceProvider';
 import { Icon } from '../Icon';
 import { Badge, Drawer, KeyValue, QueryState, Time } from '../ui';
-import { MovementAmount, TypeBadge } from './MovementBits';
+import { MovementAmount, MovementExtras, TypeBadge } from './MovementBits';
 
 /** Detalhe do produto: saldo, cadastro e as últimas movimentações. */
 export function ProductDrawer({
@@ -98,6 +99,7 @@ export function ProductDrawer({
               { label: 'Preço de custo', value: item.unitCost !== null ? fmtMoney(item.unitCost, currency) : <span className="faint">Não informado</span> },
               { label: 'Margem', value: marginText(item.unitValue, item.unitCost, currency) },
               { label: 'Estoque mínimo', value: item.minStock > 0 ? fmtStock(item.minStock, item.unit) : '—' },
+              ...(item.unitWeightKg ? [{ label: 'Peso por unidade', value: fmtKg(item.unitWeightKg) }] : []),
               { label: 'SKU / código', value: item.sku ?? '—' },
               { label: 'Código de barras', value: item.barcode ? <span className="mono">{item.barcode}</span> : '—' },
               { label: 'Fornecedor', value: item.supplier ?? '—' },
@@ -158,6 +160,7 @@ export function ProductDrawer({
                           <TypeBadge movement={movement} />
                           <span className="list__sub">{fmtDateTime(movement.occurredAt)}</span>
                         </div>
+                        <MovementExtras movement={movement} className="list__sub truncate" />
                         {movement.note && <div className="list__sub truncate">{movement.note}</div>}
                       </div>
                       <div className="list__meta">

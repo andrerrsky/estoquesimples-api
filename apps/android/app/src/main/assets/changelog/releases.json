@@ -1,7 +1,18 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-14",
+  "updatedAt": "2026-12-22",
   "releases": [
+    {
+      "version": 57,
+      "date": "2026-12-22",
+      "title": "Empréstimos e caminhões",
+      "highlights": [
+        "Empréstimo e devolução: ao dar saída, marque “Vai ser devolvido” e diga quem está levando. A tela Empréstimos mostra o que falta voltar e o que atrasou.",
+        "Caminhões: cadastre o peso que cada um aguenta e escolha o caminhão na saída. O sistema soma a carga e avisa se passar do limite.",
+        "Os dois são opcionais e fazem parte do plano Equipe. Ligue em Opções, na web, ou em Configurações, no app. Quem não usa continua com a saída de sempre."
+      ],
+      "fixes": []
+    },
     {
       "version": 56,
       "date": "2026-12-15",

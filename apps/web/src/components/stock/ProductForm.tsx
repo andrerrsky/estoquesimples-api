@@ -14,6 +14,7 @@ import { inventoryKeys, useDebounced, useInvalidateInventory } from '../../lib/i
 import { ProductImage } from '../../lib/product-image';
 import { costInput, marginHint } from '../../lib/profit';
 import { fractionMessage, hasFraction, isValidUnit, isWholeUnit, UNIT_ERROR } from '../../lib/units';
+import { soldByWeight } from '../../lib/vehicles';
 import { useCurrentWorkspace } from '../../workspace/WorkspaceProvider';
 import { BarcodeScanner } from '../BarcodeScanner';
 import { Icon } from '../Icon';
@@ -31,12 +32,13 @@ interface FormState {
   unit: string;
   unitValue: string;
   unitCost: string;
+  unitWeightKg: string;
   minStock: string;
   supplier: string;
   location: string;
 }
 
-const EMPTY: FormState = { name: '', sku: '', barcode: '', category: '', description: '', quantity: '', unit: 'un', unitValue: '', unitCost: '', minStock: '', supplier: '', location: '' };
+const EMPTY: FormState = { name: '', sku: '', barcode: '', category: '', description: '', quantity: '', unit: 'un', unitValue: '', unitCost: '', unitWeightKg: '', minStock: '', supplier: '', location: '' };
 
 function fromProduct(product: Product): FormState {
   return {
@@ -49,6 +51,7 @@ function fromProduct(product: Product): FormState {
     unit: product.unit ?? 'un',
     unitValue: numberInput(product.unitValue),
     unitCost: costInput(product.unitCost),
+    unitWeightKg: product.unitWeightKg ? numberInput(product.unitWeightKg) : '',
     minStock: numberInput(product.minStock),
     supplier: product.supplier ?? '',
     location: product.location ?? '',
@@ -67,7 +70,7 @@ type PhotoChange = { kind: 'keep' } | { kind: 'new'; prepared: PreparedImage } |
  * um ajuste no histórico, e a pessoa é avisada antes de salvar.
  */
 export function ProductForm({ open, product, onClose, onSaved }: { open: boolean; product: Product | null; onClose: () => void; onSaved?: (product: Product) => void }) {
-  const { workspaceId, base, currency, can, tracksBatches } = useCurrentWorkspace();
+  const { workspaceId, base, currency, can, tracksBatches, tracksVehicles, vehiclesEnabled } = useCurrentWorkspace();
   const toast = useToast();
   const invalidate = useInvalidateInventory(workspaceId);
   const listId = useId();
@@ -129,17 +132,21 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
     })?.name ?? null;
   }, [similar.data, nameQuery]);
 
+  // Peso só para quem controla caminhão; produto vendido por kg já diz o seu.
+  const asksWeight = tracksVehicles && vehiclesEnabled && !soldByWeight(form.unit);
+
   const set = (field: keyof FormState) => (value: string) => {
     setForm((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
   };
 
-  const validate = (): { ok: boolean; quantity: number; unitValue: number; unitCost: number | null; minStock: number } => {
+  const validate = (): { ok: boolean; quantity: number; unitValue: number; unitCost: number | null; unitWeightKg: number | null; minStock: number } => {
     const next: Errors = {};
     const quantity = parseNumber(form.quantity);
     const unitValue = parseNumber(form.unitValue) ?? 0;
     // Vazio = custo não informado (null), que é diferente de custo zero.
     const unitCost = parseNumber(form.unitCost);
+    const unitWeightKg = parseNumber(form.unitWeightKg);
     const minStock = parseNumber(form.minStock) ?? 0;
     if (form.name.trim() === '') next.name = 'Informe o nome do produto.';
     if (quantity === null) next.quantity = 'Informe a quantidade.';
@@ -149,9 +156,10 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
     if (!isValidUnit(form.unit)) next.unit = UNIT_ERROR;
     if (Number.isNaN(unitValue) || unitValue < 0) next.unitValue = 'Valor inválido.';
     if (unitCost !== null && (Number.isNaN(unitCost) || unitCost < 0)) next.unitCost = 'Custo inválido.';
+    if (asksWeight && unitWeightKg !== null && (Number.isNaN(unitWeightKg) || unitWeightKg < 0)) next.unitWeightKg = 'Peso inválido.';
     if (Number.isNaN(minStock) || minStock < 0) next.minStock = 'Quantidade inválida.';
     setErrors(next);
-    return { ok: Object.keys(next).length === 0, quantity: quantity ?? 0, unitValue, unitCost, minStock };
+    return { ok: Object.keys(next).length === 0, quantity: quantity ?? 0, unitValue, unitCost, unitWeightKg: unitWeightKg || null, minStock };
   };
 
   const choosePhoto = async (file: File | undefined) => {
@@ -176,7 +184,7 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
   };
 
   const save = useMutation({
-    mutationFn: async (values: { quantity: number; unitValue: number; unitCost: number | null; minStock: number }) => {
+    mutationFn: async (values: { quantity: number; unitValue: number; unitCost: number | null; unitWeightKg: number | null; minStock: number }) => {
       // A foto sobe primeiro; só então o produto aponta para ela. Se o envio
       // falhar, nada do produto é gravado e o formulário continua como estava.
       let photoHash: string | null | undefined;
@@ -195,6 +203,8 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
         description: form.description.trim() || null,
         unitValue: values.unitValue,
         unitCost: values.unitCost,
+        // Fora da tela, fora do envio: salvar não pode apagar o peso de quem desligou o controle.
+        ...(asksWeight ? { unitWeightKg: values.unitWeightKg } : {}),
         minStock: values.minStock,
         unit: form.unit.trim() || 'un',
         category: form.category.trim() || null,
@@ -217,7 +227,7 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
       const changes: Record<string, unknown> = {};
       const original: Record<string, string | number | null> = {};
       for (const [key, value] of Object.entries(fields)) {
-        const before = product[key as keyof typeof fields];
+        const before = product[key as keyof Product] as string | number | null;
         if ((before ?? null) !== (value ?? null)) {
           changes[key] = value;
           original[key] = before ?? null;
@@ -416,6 +426,11 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
                 <input className="input num" value={form.unitCost} onChange={(event) => set('unitCost')(event.target.value)} inputMode="decimal" placeholder="0,00" aria-invalid={errors.unitCost ? true : undefined} />
               </div>
             </Field>
+            {asksWeight && (
+              <Field label="Peso por unidade (kg)" optional error={errors.unitWeightKg} hint="Usado para somar a carga do caminhão.">
+                <input className="input num" value={form.unitWeightKg} onChange={(event) => set('unitWeightKg')(event.target.value)} inputMode="decimal" placeholder="0" aria-invalid={errors.unitWeightKg ? true : undefined} />
+              </Field>
+            )}
             <Field label="Estoque mínimo" error={errors.minStock} hint="Avisa quando o estoque chegar a este número.">
               <input className="input num" value={form.minStock} onChange={(event) => set('minStock')(event.target.value)} inputMode="decimal" placeholder="0" />
             </Field>

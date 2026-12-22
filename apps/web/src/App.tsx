@@ -40,6 +40,8 @@ const AnalysisPage = page(() => import('./pages/AnalysisPage'), 'AnalysisPage');
 const ImportExportPage = page(() => import('./pages/ImportExportPage'), 'ImportExportPage');
 const ConflictsPage = page(() => import('./pages/ConflictsPage'), 'ConflictsPage');
 const ExpiryPage = page(() => import('./pages/ExpiryPage'), 'ExpiryPage');
+const LoansPage = page(() => import('./pages/LoansPage'), 'LoansPage');
+const VehiclesPage = page(() => import('./pages/VehiclesPage'), 'VehiclesPage');
 const CustomersPage = page(() => import('./pages/CustomersPage'), 'CustomersPage');
 const OptionsPage = page(() => import('./pages/OptionsPage'), 'OptionsPage');
 const WhatsNewPage = page(() => import('./pages/WhatsNewPage'), 'WhatsNewPage');
@@ -209,6 +211,8 @@ export const router = createBrowserRouter([
               { path: 'importar', element: lazyPage(ImportExportPage, true) },
               { path: 'conflitos', element: lazyPage(ConflictsPage, true) },
               { path: 'validades', element: lazyPage(ExpiryPage, true) },
+              { path: 'emprestimos', element: lazyPage(LoansPage, true) },
+              { path: 'caminhoes', element: lazyPage(VehiclesPage, true) },
               { path: 'clientes', element: lazyPage(CustomersPage, true) },
               { path: 'clientes/:customerId', element: lazyPage(CustomersPage, true) },
               { path: 'opcoes', element: lazyPage(OptionsPage) },

@@ -91,6 +91,14 @@ caracteres no formato `dominio.acao` (`^[a-z0-9_]+(\.[a-z0-9_]+)*$`).
 | `expiry.viewed` | app | tela Validades aberta (lote e validade ligados) | `origin` |
 | `sync.failures_retried` / `sync.failures_discarded` | app | alterações com erro reenviadas ou descartadas na tela Conta e nuvem | `count` |
 | `options.batches` | web | lote e validade ligado ou desligado em Opções | `enabled` |
+| `options.loans`, `options.vehicles` | web e app | empréstimos ou caminhões ligados ou desligados em Opções | `enabled` |
+| `loan.created` | web e app | saída marcada como "Vai ser devolvido" | `has_due` |
+| `loan.returned` | web e app | devolução registrada | `partial` |
+| `loans.viewed` | web e app | tela Empréstimos aberta | `open`, `overdue` |
+| `vehicle.created` | web e app | caminhão cadastrado | `has_limit` |
+| `vehicle.selected_on_sale` | web e app | saída com caminhão | `overweight` |
+| `vehicle.load_started` | web e app | "Começar nova carga" | |
+| `vehicles.viewed` | web e app | tela Caminhões aberta | `vehicles` |
 | `whatsnew.viewed` | app | tela Novidades aberta | `origin` (`menu` ou `aviso`), `version` |
 | `update.notice_viewed` / `update.notice_clicked` / `update.notice_dismissed` | app | faixa de versão nova na tela inicial | `installed`, `latest`; `target` (`whatsnew` ou `loja`) |
 | `import.completed` / `export.completed` | app | importação/exportação concluída | `format`, `count` |

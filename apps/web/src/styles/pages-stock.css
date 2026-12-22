@@ -609,3 +609,128 @@ a.list__item {
   color: inherit;
   text-decoration: none;
 }
+
+/* --------------------------------------------------------------------------
+   Empréstimos e caminhões (controles opcionais)
+   -------------------------------------------------------------------------- */
+
+/* Textos longos ao lado da caixa: a caixa fica na primeira linha. */
+.option-check {
+  align-items: flex-start;
+}
+.option-check input,
+.option-box__toggle input {
+  flex: none;
+}
+
+.option-box {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+.option-box--on {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+.option-box__toggle {
+  display: flex;
+  min-height: 24px;
+}
+.option-box__hint {
+  display: block;
+  font-size: var(--fs-caption);
+  color: var(--text-muted);
+}
+.option-box .form-grid {
+  margin-top: 12px;
+}
+
+.load-preview {
+  padding: 12px 14px;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+.load-preview__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--fs-supporting);
+  color: var(--text-muted);
+}
+.load-preview__row strong {
+  color: var(--text);
+  text-align: right;
+}
+.load-preview__row + .load-preview__row {
+  margin-top: 4px;
+}
+.load-preview__row--total {
+  padding-top: 6px;
+  margin-top: 6px !important;
+  border-top: 1px solid var(--border-muted);
+}
+.load-preview__row .muted {
+  font-weight: 400;
+}
+
+.loan-item {
+  align-items: flex-start;
+}
+.loan-item__side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.loan-item__side .btn {
+  margin-top: 4px;
+}
+
+.vehicle-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vehicle-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.vehicle-card--over {
+  border-color: color-mix(in srgb, var(--error) 45%, var(--border));
+}
+.vehicle-card__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.vehicle-card__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+.vehicle-card__name {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.vehicle-card__load {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.vehicle-card__load strong {
+  font-size: 20px;
+  letter-spacing: -0.01em;
+}
