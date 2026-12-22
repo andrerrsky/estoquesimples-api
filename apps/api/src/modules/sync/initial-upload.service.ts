@@ -385,6 +385,7 @@ export class InitialUploadService {
                 ...(entry.unitCost !== undefined && entry.unitCost !== null
                   ? { unitCost: String(entry.unitCost) }
                   : {}),
+                ...(entry.unitWeightKg != null ? { unitWeightKg: String(entry.unitWeightKg) } : {}),
                 rev: entry.rev,
                 changeSeq: seq,
                 deletedAt: entry.deletedAt ? new Date(entry.deletedAt) : null,
@@ -466,6 +467,12 @@ export class InitialUploadService {
           customerId: entry.customerId ?? null,
           customerName: entry.customerId ? (entry.customerName?.trim() || null) : null,
           unitValue: entry.unitValue != null ? String(entry.unitValue) : null,
+          loanTo: entry.loanTo?.trim() || null,
+          loanDueOn: entry.loanDueOn ?? null,
+          loanMovementId: entry.loanMovementId ?? null,
+          vehicleId: entry.vehicleId ?? null,
+          vehicleName: entry.vehicleId ? (entry.vehicleName?.trim() || null) : null,
+          weightKg: entry.weightKg != null ? String(entry.weightKg) : null,
         })
         .onConflictDoNothing({ target: stockMovements.id })
         .returning({ id: stockMovements.id });

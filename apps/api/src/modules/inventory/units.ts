@@ -34,6 +34,17 @@ export function isWholeUnit(unit: string | null | undefined): boolean {
   return WHOLE.has(normalize(unit));
 }
 
+/**
+ * Quanto pesa uma unidade do produto, em kg; `null` quando não dá para saber.
+ * Produto vendido por peso já diz isso na própria unidade.
+ */
+export function unitWeightKg(unit: string | null | undefined, informed: number | null): number | null {
+  const normalized = unit ? normalize(unit) : '';
+  if (normalized === 'kg') return 1;
+  if (normalized === 'g') return 0.001;
+  return informed !== null && informed > 0 ? informed : null;
+}
+
 export function hasFraction(value: number): boolean {
   return Math.abs(value - Math.round(value)) > 1e-9;
 }

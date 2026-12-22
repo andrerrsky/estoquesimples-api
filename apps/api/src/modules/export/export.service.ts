@@ -204,6 +204,7 @@ export class ExportService {
       quantity: Number(row.quantityCache),
       unitValue: Number(row.unitValue),
       unitCost: row.unitCost === null ? null : Number(row.unitCost),
+      unitWeightKg: row.unitWeightKg === null ? null : Number(row.unitWeightKg),
       minStock: Number(row.minStock),
       unit: row.unit,
       category: row.category,
@@ -240,6 +241,12 @@ export class ExportService {
       reversesMovementId: row.reversesMovementId,
       customerId: row.customerId,
       customerName: row.customerName,
+      loanTo: row.loanTo,
+      loanDueOn: row.loanDueOn,
+      loanMovementId: row.loanMovementId,
+      vehicleId: row.vehicleId,
+      vehicleName: row.vehicleName,
+      weightKg: row.weightKg === null ? null : Number(row.weightKg),
     }));
   }
 }

@@ -8,6 +8,7 @@ import {
   stockMovements,
   syncCursors,
   syncOperations,
+  vehicles,
   workspaceImages,
   workspaces,
 } from '../../platform/db/schema/index.js';
@@ -25,11 +26,13 @@ import {
   ENTITY_CLIENTE,
   ENTITY_MOVIMENTACAO,
   ENTITY_PRODUTO,
+  ENTITY_VEICULO,
   customerInputSchema,
   customerTombstoneSchema,
   movementInputSchema,
   productInputSchema,
   productTombstoneSchema,
+  vehicleInputSchema,
   type Change,
   type Operation,
   type OperationResult,
@@ -65,6 +68,7 @@ const CAMPOS_MESCLAVEIS = new Set([
   // em edição concorrente prevalece o do servidor e o descartado fica no
   // registro de conflitos.
   'unitCost',
+  'unitWeightKg',
 ]);
 
 const CAMPOS_COMPARAVEIS = new Set([...CAMPOS_DE_DECISAO, ...CAMPOS_MESCLAVEIS]);
@@ -95,6 +99,9 @@ const PERMISSAO_POR_OPERACAO: Record<string, string> = {
   // excluir produto (o vendedor não apaga a carteira da loja).
   'cliente:upsert': 'movimentacoes.saida',
   'cliente:delete': 'produtos.excluir',
+  // Quem dá a saída escolhe o caminhão e fecha a carga dele.
+  'veiculo:upsert': 'movimentacoes.saida',
+  'veiculo:delete': 'produtos.excluir',
 };
 
 /**
@@ -134,6 +141,7 @@ function permissaoDeMovimento(payload: unknown): string {
 type ProdutoRow = typeof products.$inferSelect;
 type MovimentoRow = typeof stockMovements.$inferSelect;
 type ClienteRow = typeof customers.$inferSelect;
+type VeiculoRow = typeof vehicles.$inferSelect;
 
 /**
  * Sincronização incremental: o que o aparelho alterou sobe, o que os outros
@@ -390,6 +398,12 @@ export class SyncService {
     if (operation.entity === ENTITY_CLIENTE && operation.op === 'delete') {
       return this.excluirCliente(tx, workspaceId, userId, operation);
     }
+    if (operation.entity === ENTITY_VEICULO && operation.op === 'upsert') {
+      return this.upsertVeiculo(tx, workspaceId, userId, operation);
+    }
+    if (operation.entity === ENTITY_VEICULO && operation.op === 'delete') {
+      return this.excluirVeiculo(tx, workspaceId, userId, operation);
+    }
 
     return {
       opId: operation.opId,
@@ -607,7 +621,8 @@ export class SyncService {
         CAMPOS_COMPARAVEIS.has(campo) &&
         // Custo ausente no payload é "não mexi", mesmo que `previous` o cite:
         // tratá-lo como alterado gravaria nulo por cima do custo cadastrado.
-        !(campo === 'unitCost' && payload.unitCost === undefined),
+        !(campo === 'unitCost' && payload.unitCost === undefined) &&
+        !(campo === 'unitWeightKg' && payload.unitWeightKg === undefined),
     );
 
     // Aparelho de uma versão que ainda não informa o ponto de partida. Sem
@@ -717,6 +732,8 @@ export class SyncService {
         return atual.photoHash;
       case 'unitCost':
         return atual.unitCost === null ? null : Number(atual.unitCost);
+      case 'unitWeightKg':
+        return atual.unitWeightKg === null ? null : Number(atual.unitWeightKg);
       default:
         return null;
     }
@@ -761,6 +778,9 @@ export class SyncService {
       case 'unitCost':
         if (payload.unitCost === undefined) return {};
         return { unitCost: payload.unitCost === null ? null : String(payload.unitCost) };
+      case 'unitWeightKg':
+        if (payload.unitWeightKg === undefined) return {};
+        return { unitWeightKg: payload.unitWeightKg === null ? null : String(payload.unitWeightKg) };
       default:
         return {};
     }
@@ -833,6 +853,9 @@ export class SyncService {
       // Idem para o custo: versões antigas do app não o enviam.
       ...(payload.unitCost !== undefined
         ? { unitCost: payload.unitCost === null ? null : String(payload.unitCost) }
+        : {}),
+      ...(payload.unitWeightKg !== undefined
+        ? { unitWeightKg: payload.unitWeightKg === null ? null : String(payload.unitWeightKg) }
         : {}),
     };
   }
@@ -984,6 +1007,13 @@ export class SyncService {
           : produto
             ? String(produto.unitValue)
             : null,
+      // Empréstimo e caminhão: só de quem ligou os controles em Opções.
+      loanTo: payload.loanTo?.trim() || null,
+      loanDueOn: payload.loanDueOn ?? null,
+      loanMovementId: payload.loanMovementId ?? null,
+      vehicleId: payload.vehicleId ?? null,
+      vehicleName: payload.vehicleId ? (payload.vehicleName?.trim() || null) : null,
+      weightKg: payload.weightKg != null ? String(payload.weightKg) : null,
     });
 
     return {
@@ -1091,6 +1121,99 @@ export class SyncService {
       .update(customers)
       .set({ deletedAt: new Date(), deletedBy: userId, changeSeq: seq })
       .where(and(eq(customers.workspaceId, workspaceId), eq(customers.id, operation.entityId)));
+    return { opId: operation.opId, entityId: operation.entityId, status: 'aplicada', changeSeq: String(seq) };
+  }
+
+  /** Cadastro de caminhão; mesmas regras do cliente (última gravação vale). */
+  private async upsertVeiculo(
+    tx: Transaction,
+    workspaceId: string,
+    userId: string,
+    operation: Operation,
+  ): Promise<OperationResult> {
+    const entrada = vehicleInputSchema.safeParse(operation.payload);
+    if (!entrada.success || entrada.data.id !== operation.entityId) {
+      return {
+        opId: operation.opId,
+        entityId: operation.entityId,
+        status: 'rejeitada',
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Caminhão em formato não reconhecido.',
+      };
+    }
+    const payload = entrada.data;
+    const seq = await nextChangeSeq(tx, workspaceId);
+    const campos = {
+      name: payload.name.trim(),
+      plate: payload.plate?.trim().toUpperCase() || null,
+      maxWeightKg: payload.maxWeightKg != null ? String(payload.maxWeightKg) : null,
+      note: payload.note?.trim() || null,
+      changeSeq: seq,
+      // Editar o nome num aparelho não pode reabrir a carga fechada em outro.
+      ...(payload.loadStartedAt !== undefined
+        ? { loadStartedAt: payload.loadStartedAt === null ? null : new Date(payload.loadStartedAt) }
+        : {}),
+    };
+
+    const [atual] = await tx
+      .select({ deletedAt: vehicles.deletedAt })
+      .from(vehicles)
+      .where(and(eq(vehicles.workspaceId, workspaceId), eq(vehicles.id, payload.id)));
+    if (atual?.deletedAt) {
+      return { opId: operation.opId, entityId: payload.id, status: 'aplicada' };
+    }
+
+    if (atual) {
+      await tx
+        .update(vehicles)
+        .set(campos)
+        .where(and(eq(vehicles.workspaceId, workspaceId), eq(vehicles.id, payload.id)));
+    } else {
+      await tx.insert(vehicles).values({ id: payload.id, workspaceId, createdBy: userId, ...campos });
+    }
+
+    await tx
+      .update(stockMovements)
+      .set({ vehicleName: campos.name })
+      .where(
+        and(
+          eq(stockMovements.workspaceId, workspaceId),
+          eq(stockMovements.vehicleId, payload.id),
+          sql`${stockMovements.vehicleName} IS DISTINCT FROM ${campos.name}`,
+        ),
+      );
+
+    return { opId: operation.opId, entityId: payload.id, status: 'aplicada', changeSeq: String(seq) };
+  }
+
+  private async excluirVeiculo(
+    tx: Transaction,
+    workspaceId: string,
+    userId: string,
+    operation: Operation,
+  ): Promise<OperationResult> {
+    const entrada = customerTombstoneSchema.safeParse(operation.payload);
+    if (!entrada.success) {
+      return {
+        opId: operation.opId,
+        entityId: operation.entityId,
+        status: 'rejeitada',
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Exclusão em formato não reconhecido.',
+      };
+    }
+    const [atual] = await tx
+      .select({ deletedAt: vehicles.deletedAt })
+      .from(vehicles)
+      .where(and(eq(vehicles.workspaceId, workspaceId), eq(vehicles.id, operation.entityId)));
+    if (!atual || atual.deletedAt) {
+      return { opId: operation.opId, entityId: operation.entityId, status: 'aplicada' };
+    }
+    const seq = await nextChangeSeq(tx, workspaceId);
+    await tx
+      .update(vehicles)
+      .set({ deletedAt: new Date(), deletedBy: userId, changeSeq: seq })
+      .where(and(eq(vehicles.workspaceId, workspaceId), eq(vehicles.id, operation.entityId)));
     return { opId: operation.opId, entityId: operation.entityId, status: 'aplicada', changeSeq: String(seq) };
   }
 
@@ -1335,10 +1458,24 @@ export class SyncService {
       .orderBy(asc(customers.changeSeq))
       .limit(limite + 1);
 
+    const veiculos = await tx
+      .select()
+      .from(vehicles)
+      .where(
+        and(
+          eq(vehicles.workspaceId, workspaceId),
+          gt(vehicles.changeSeq, query.cursor),
+          lte(vehicles.changeSeq, teto),
+        ),
+      )
+      .orderBy(asc(vehicles.changeSeq))
+      .limit(limite + 1);
+
     const todas: Change[] = [
       ...produtos.map(({ row, posteriores }) => this.produtoComoAlteracao(row, Number(posteriores))),
       ...movimentos.map((row) => this.movimentoComoAlteracao(row)),
       ...clientes.map((row) => this.clienteComoAlteracao(row)),
+      ...veiculos.map((row) => this.veiculoComoAlteracao(row)),
     ].sort((a, b) => Number(a.changeSeq) - Number(b.changeSeq));
 
     const pagina = todas.slice(0, limite);
@@ -1382,6 +1519,7 @@ export class SyncService {
         barcode: row.barcode,
         photoHash: row.photoHash,
         unitCost: row.unitCost === null ? null : Number(row.unitCost),
+        unitWeightKg: row.unitWeightKg === null ? null : Number(row.unitWeightKg),
         rev: row.rev,
         updatedAt: row.updatedAt.getTime(),
         deletedAt: row.deletedAt ? row.deletedAt.getTime() : null,
@@ -1410,6 +1548,12 @@ export class SyncService {
         customerId: row.customerId,
         customerName: row.customerName,
         unitValue: row.unitValue === null ? null : Number(row.unitValue),
+        loanTo: row.loanTo,
+        loanDueOn: row.loanDueOn,
+        loanMovementId: row.loanMovementId,
+        vehicleId: row.vehicleId,
+        vehicleName: row.vehicleName,
+        weightKg: row.weightKg === null ? null : Number(row.weightKg),
       },
     };
   }
@@ -1426,6 +1570,25 @@ export class SyncService {
         email: row.email,
         document: row.document,
         note: row.note,
+        createdAt: row.createdAt.getTime(),
+        updatedAt: row.updatedAt.getTime(),
+        deletedAt: row.deletedAt ? row.deletedAt.getTime() : null,
+      },
+    };
+  }
+
+  private veiculoComoAlteracao(row: VeiculoRow): Change {
+    return {
+      entity: ENTITY_VEICULO,
+      changeSeq: String(row.changeSeq),
+      deleted: row.deletedAt !== null,
+      data: {
+        id: row.id,
+        name: row.name,
+        plate: row.plate,
+        maxWeightKg: row.maxWeightKg === null ? null : Number(row.maxWeightKg),
+        note: row.note,
+        loadStartedAt: row.loadStartedAt ? row.loadStartedAt.getTime() : null,
         createdAt: row.createdAt.getTime(),
         updatedAt: row.updatedAt.getTime(),
         deletedAt: row.deletedAt ? row.deletedAt.getTime() : null,

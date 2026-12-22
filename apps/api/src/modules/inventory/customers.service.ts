@@ -39,6 +39,8 @@ function salesCte(workspaceId: string, when: SQL = sql`true`): SQL {
       LEFT JOIN products p ON p.workspace_id = m.workspace_id AND p.id = m.product_id
       WHERE m.workspace_id = ${workspaceId}
         AND m.type IN ('saida', 'venda')
+        -- Empréstimo não é venda, com ou sem cliente.
+        AND m.loan_to IS NULL
         AND ${when}
         AND NOT EXISTS (
           SELECT 1 FROM stock_movements r

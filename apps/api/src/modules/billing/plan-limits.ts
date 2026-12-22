@@ -19,6 +19,10 @@ export const Feature = {
   IMAGES_MB: 'imagens.armazenamento_mb',
   /** Clientes cadastrados por empresa (limit_value; NULL = sem limite). */
   CUSTOMERS: 'clientes.cadastrados',
+  /** Empréstimo com devolução (liga/desliga). */
+  LOANS: 'emprestimos.controle',
+  /** Caminhões com limite de peso (liga/desliga). */
+  VEHICLES: 'veiculos.controle',
 } as const;
 
 /** Teto de um recurso: `null` quando o plano não limita. */

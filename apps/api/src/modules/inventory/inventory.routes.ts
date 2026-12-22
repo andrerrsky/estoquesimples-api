@@ -27,15 +27,22 @@ import {
   importBodySchema,
   listBatchesQuerySchema,
   listMovementsQuerySchema,
+  createVehicleBodySchema,
+  listLoansQuerySchema,
   listProductsQuerySchema,
   movementParams,
   movementsCsvQuerySchema,
   productParams,
   reportQuerySchema,
+  returnLoanBodySchema,
   updateProductBodySchema,
+  updateVehicleBodySchema,
+  vehicleParams,
   workspaceParams,
 } from './inventory.schemas.js';
 import { InventoryService, type InventoryContext } from './inventory.service.js';
+import { LoansService } from './loans.service.js';
+import { VehiclesService } from './vehicles.service.js';
 import { DEFAULT_UNITS } from './units.js';
 
 const errors = {
@@ -60,6 +67,8 @@ export async function registerInventoryRoutes(app: FastifyInstance): Promise<voi
   const routes = app.withTypeProvider<ZodTypeProvider>();
   const service = new InventoryService();
   const customers = new CustomersService();
+  const loans = new LoansService();
+  const vehicles = new VehiclesService();
 
   async function context(request: FastifyRequest): Promise<InventoryContext> {
     const auth = requireAuth(request);
@@ -72,6 +81,16 @@ export async function registerInventoryRoutes(app: FastifyInstance): Promise<voi
       plan: { productLimit: access.productLimit, planKey: access.planKey },
     };
   }
+
+  /** Recurso liga/desliga do plano: recusa com o mesmo código da Análise. */
+  async function requireFeature(request: FastifyRequest, feature: string, message: string): Promise<void> {
+    const access = await assertCloudAccess(app.services, request);
+    if (!featureEnabled(access.entitlement, feature)) {
+      throw new AppError(403, ErrorCode.SUBSCRIPTION_REQUIRED, message, { extra: { feature, planKey: access.planKey } });
+    }
+  }
+  const LOANS_MESSAGE = 'O controle de empréstimos faz parte do plano Equipe.';
+  const VEHICLES_MESSAGE = 'O controle de caminhões faz parte do plano Equipe.';
 
   const read = (permission: string) => [app.authenticate, requireWorkspace(permission)];
   const security = [{ bearerAuth: [] }];
@@ -371,6 +390,8 @@ export async function registerInventoryRoutes(app: FastifyInstance): Promise<voi
     },
     async (request, reply) => {
       const ctx = await context(request);
+      if (request.body.type === 'saida' && request.body.loanTo) await requireFeature(request, Feature.LOANS, LOANS_MESSAGE);
+      if (request.body.type === 'saida' && request.body.vehicleId) await requireFeature(request, Feature.VEHICLES, VEHICLES_MESSAGE);
       const result = await inWorkspace(request, (tx) => service.createMovement(tx, ctx, request.body));
       return reply.code(201).send(result);
     },
@@ -625,6 +646,142 @@ export async function registerInventoryRoutes(app: FastifyInstance): Promise<voi
     async (request) => {
       const ctx = await context(request);
       return inWorkspace(request, (tx) => customers.report(tx, ctx.workspaceId, request.query));
+    },
+  );
+
+  // -------------------------------------------------------------------------
+  // Empréstimos (plano Equipe). Ver e devolver não exigem o plano: quem deixou
+  // de assinar ainda precisa dar baixa no que está na rua.
+  // -------------------------------------------------------------------------
+  routes.get(
+    '/workspaces/:workspaceId/loans',
+    {
+      preHandler: read('movimentacoes.ver'),
+      schema: {
+        tags: ['empréstimos'],
+        summary: 'Empréstimos: o que falta devolver, o que atrasou e o que já voltou',
+        security,
+        params: workspaceParams,
+        querystring: listLoansQuerySchema,
+        response: { 200: z.any(), ...errors },
+      },
+    },
+    async (request) => {
+      const ctx = await context(request);
+      return inWorkspace(request, (tx) => loans.list(tx, ctx.workspaceId, request.query));
+    },
+  );
+
+  routes.get(
+    '/workspaces/:workspaceId/loans/borrowers',
+    {
+      preHandler: read('movimentacoes.ver'),
+      schema: { tags: ['empréstimos'], summary: 'Nomes já usados, para sugerir', security, params: workspaceParams, response: { 200: z.any(), ...errors } },
+    },
+    async (request) => {
+      const ctx = await context(request);
+      return inWorkspace(request, (tx) => loans.borrowers(tx, ctx.workspaceId));
+    },
+  );
+
+  routes.post(
+    '/workspaces/:workspaceId/loans/:movementId/return',
+    {
+      // `movimentacoes.entrada` é conferida pelo motor de sincronização.
+      preHandler: read('movimentacoes.ver'),
+      schema: {
+        tags: ['empréstimos'],
+        summary: 'Registra a devolução, inteira ou em parte',
+        security,
+        params: movementParams,
+        body: returnLoanBodySchema,
+        response: { 201: z.any(), ...errors },
+      },
+    },
+    async (request, reply) => {
+      const ctx = await context(request);
+      const result = await inWorkspace(request, (tx) => service.returnLoan(tx, ctx, request.params.movementId, request.body));
+      return reply.code(201).send(result);
+    },
+  );
+
+  // -------------------------------------------------------------------------
+  // Caminhões (plano Equipe)
+  // -------------------------------------------------------------------------
+  routes.get(
+    '/workspaces/:workspaceId/vehicles',
+    {
+      preHandler: read('movimentacoes.ver'),
+      schema: { tags: ['caminhões'], summary: 'Caminhões, com a carga em aberto de cada um', security, params: workspaceParams, response: { 200: z.any(), ...errors } },
+    },
+    async (request) => {
+      const ctx = await context(request);
+      return inWorkspace(request, (tx) => vehicles.list(tx, ctx.workspaceId));
+    },
+  );
+
+  routes.get(
+    '/workspaces/:workspaceId/vehicles/:vehicleId',
+    {
+      preHandler: read('movimentacoes.ver'),
+      schema: { tags: ['caminhões'], summary: 'Um caminhão e o que está na carga', security, params: vehicleParams, response: { 200: z.any(), ...errors } },
+    },
+    async (request) => {
+      const ctx = await context(request);
+      return inWorkspace(request, (tx) => vehicles.get(tx, ctx.workspaceId, request.params.vehicleId));
+    },
+  );
+
+  routes.post(
+    '/workspaces/:workspaceId/vehicles',
+    {
+      preHandler: read('movimentacoes.ver'),
+      schema: { tags: ['caminhões'], summary: 'Cadastra um caminhão', security, params: workspaceParams, body: createVehicleBodySchema, response: { 201: z.any(), ...errors } },
+    },
+    async (request, reply) => {
+      const ctx = await context(request);
+      await requireFeature(request, Feature.VEHICLES, VEHICLES_MESSAGE);
+      const result = await inWorkspace(request, (tx) => vehicles.create(tx, ctx, request.body));
+      return reply.code(201).send(result);
+    },
+  );
+
+  routes.patch(
+    '/workspaces/:workspaceId/vehicles/:vehicleId',
+    {
+      preHandler: read('movimentacoes.ver'),
+      schema: { tags: ['caminhões'], summary: 'Altera um caminhão', security, params: vehicleParams, body: updateVehicleBodySchema, response: { 200: z.any(), ...errors } },
+    },
+    async (request) => {
+      const ctx = await context(request);
+      await requireFeature(request, Feature.VEHICLES, VEHICLES_MESSAGE);
+      return inWorkspace(request, (tx) => vehicles.update(tx, ctx, request.params.vehicleId, request.body));
+    },
+  );
+
+  routes.post(
+    '/workspaces/:workspaceId/vehicles/:vehicleId/new-load',
+    {
+      preHandler: read('movimentacoes.ver'),
+      schema: { tags: ['caminhões'], summary: 'Fecha a carga atual e começa outra', security, params: vehicleParams, response: { 200: z.any(), ...errors } },
+    },
+    async (request) => {
+      const ctx = await context(request);
+      await requireFeature(request, Feature.VEHICLES, VEHICLES_MESSAGE);
+      return inWorkspace(request, (tx) => vehicles.startLoad(tx, ctx, request.params.vehicleId));
+    },
+  );
+
+  routes.delete(
+    '/workspaces/:workspaceId/vehicles/:vehicleId',
+    {
+      preHandler: read('movimentacoes.ver'),
+      schema: { tags: ['caminhões'], summary: 'Exclui um caminhão (as saídas dele continuam no histórico)', security, params: vehicleParams, response: { 204: z.null(), ...errors } },
+    },
+    async (request, reply) => {
+      const ctx = await context(request);
+      await inWorkspace(request, (tx) => vehicles.remove(tx, ctx, request.params.vehicleId));
+      return reply.code(204).send(null);
     },
   );
 }
