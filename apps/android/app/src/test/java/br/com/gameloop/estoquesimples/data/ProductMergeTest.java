@@ -175,4 +175,18 @@ public class ProductMergeTest {
         assertTrue(r.quantidadeMudou);
         assertEquals(12d, r.quantidade, 0.0001);
     }
+
+    @Test
+    public void pesoPorUnidadeSoMudaQuandoInformado() {
+        ProductMerge.Atual atual = cadastroCompleto();
+        atual.pesoUnitario = "2.5";
+        ProductMerge.Entrada entrada = new ProductMerge.Entrada();
+        entrada.nome = atual.nome;
+        entrada.informa(ProductMerge.Campo.NOME);
+        assertFalse(ProductMerge.merge(atual, entrada, false).colunas.containsKey("unit_weight_kg"));
+
+        entrada.pesoUnitario = 3.25;
+        entrada.informa(ProductMerge.Campo.PESO_UNITARIO);
+        assertEquals("3.25", ProductMerge.merge(atual, entrada, false).colunas.get("unit_weight_kg"));
+    }
 }

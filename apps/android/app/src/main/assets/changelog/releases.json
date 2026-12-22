@@ -11,7 +11,9 @@
         "Caminhões: cadastre o peso que cada um aguenta e escolha o caminhão na saída. O sistema soma a carga e avisa se passar do limite.",
         "Os dois são opcionais e fazem parte do plano Equipe. Ligue em Opções, na web, ou em Configurações, no app. Quem não usa continua com a saída de sempre."
       ],
-      "fixes": []
+      "fixes": [
+        "Produtos com 1.000 ou mais em estoque: ao salvar na tela Editar ou contar na Conferência, a quantidade podia ser gravada errada (1.000 virava 1). Corrigido. Se você tem produtos assim, vale conferir o saldo deles."
+      ]
     },
     {
       "version": 56,

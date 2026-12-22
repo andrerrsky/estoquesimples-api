@@ -5,13 +5,16 @@ import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.MenuItem;
+import android.view.View;
 import android.widget.ArrayAdapter;
 
 import androidx.appcompat.widget.SwitchCompat;
 
 import com.google.android.material.textfield.MaterialAutoCompleteTextView;
 
+import br.com.gameloop.estoquesimples.analytics.Analytics;
 import br.com.gameloop.estoquesimples.sync.CompanyOptions;
+import br.com.gameloop.estoquesimples.sync.EntitlementManager;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -33,7 +36,9 @@ public class SettingsActivity extends BaseActivity {
     public static final String KEY_LOW_STOCK_ALERTS = "low_stock_alerts";
 
     private SwitchCompat switchShowImages;
-    private SwitchCompat switchBatchTracking;
+    private CompanyOptions opcoes;
+    /** Verdadeiro enquanto a tela só reflete o estado, sem escolha da pessoa. */
+    private boolean pintando;
     private MaterialAutoCompleteTextView spinnerDefaultCurrency;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
@@ -53,40 +58,91 @@ public class SettingsActivity extends BaseActivity {
         spinnerDefaultCurrency = findViewById(R.id.spinnerDefaultCurrency);
 
         setupShowImagesSwitch(prefs);
-        setupBatchTracking();
+        setupCompanyOptions();
         setupCurrencySpinner();
     }
 
     /**
-     * Lote e validade: opção da <b>empresa</b>, não do aparelho — quem liga
-     * aqui vê os campos também na web, e vice-versa. Por isso o interruptor
-     * reflete o que vier da nuvem assim que ela responder, e sem conta vale
-     * só a escolha local (o app funciona inteiro sem conta).
+     * Controles opcionais (lote, empréstimo, caminhões): opção da
+     * <b>empresa</b>, não do aparelho — quem liga aqui vê os campos também na
+     * web, e vice-versa. Por isso os interruptores refletem o que vier da
+     * nuvem assim que ela responder, e sem conta vale só a escolha local (o
+     * app funciona inteiro sem conta).
      */
-    private void setupBatchTracking() {
-        switchBatchTracking = findViewById(R.id.switchBatchTracking);
-        if (switchBatchTracking == null) {
-            return;
-        }
-        CompanyOptions opcoes = new CompanyOptions(this);
-        switchBatchTracking.setChecked(opcoes.batchesEnabled());
-
+    private void setupCompanyOptions() {
+        opcoes = new CompanyOptions(this);
+        ligarOpcao(CompanyOptions.Option.BATCHES, R.id.switchBatchTracking);
+        ligarOpcao(CompanyOptions.Option.LOANS, R.id.switchLoans);
+        ligarOpcao(CompanyOptions.Option.VEHICLES, R.id.switchVehicles);
+        prepararOferta(R.id.loansCard, R.id.loansPlanTag, R.id.switchLoans, "loans");
+        prepararOferta(R.id.vehiclesCard, R.id.vehiclesPlanTag, R.id.switchVehicles, "vehicles");
+        pintarOpcoes();
         executor.execute(() -> {
             opcoes.refresh();
-            boolean naNuvem = opcoes.batchesEnabled();
-            runOnUiThread(() -> {
-                if (switchBatchTracking != null && switchBatchTracking.isChecked() != naNuvem) {
-                    switchBatchTracking.setChecked(naNuvem);
-                }
+            runOnUiThread(this::pintarOpcoes);
+        });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Voltando da assinatura, o que estava com selo passa a poder ligar.
+        if (opcoes != null) pintarOpcoes();
+    }
+
+    private void ligarOpcao(CompanyOptions.Option opcao, int id) {
+        SwitchCompat chave = findViewById(id);
+        chave.setOnCheckedChangeListener((view, ligado) -> {
+            if (pintando) return;
+            // Grava já: as telas precisam respeitar a escolha mesmo sem
+            // internet. A nuvem é avisada em seguida, se der.
+            opcoes.choose(opcao, ligado);
+            Analytics.track(this, opcao.event, Analytics.props("enabled", ligado));
+            pintarOpcoes();
+            executor.execute(() -> {
+                boolean aceita = opcoes.push();
+                runOnUiThread(() -> {
+                    pintarOpcoes();
+                    if (!aceita && !isFinishing()) {
+                        Feedback.show(this, "Você não tem permissão para mudar as opções da empresa.");
+                    }
+                });
             });
         });
+    }
 
-        switchBatchTracking.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            // Grava já: a tela de entrada precisa respeitar a escolha mesmo
-            // sem internet. A nuvem é avisada em seguida, se der.
-            opcoes.setBatchesEnabled(isChecked);
-            executor.execute(() -> opcoes.push(isChecked));
-        });
+    /** Sem o plano, o cartão inteiro leva à assinatura; ligado de antes, ainda dá para desligar. */
+    private void prepararOferta(int cartao, int selo, int chave, String origem) {
+        View.OnClickListener abrir = v -> {
+            if (findViewById(selo).getVisibility() == View.VISIBLE) {
+                SubscriptionActivity.open(this, origem);
+            } else {
+                findViewById(chave).performClick();
+            }
+        };
+        findViewById(cartao).setOnClickListener(abrir);
+        findViewById(selo).setOnClickListener(abrir);
+    }
+
+    private void pintarOpcoes() {
+        if (isFinishing()) return;
+        EntitlementManager plano = new EntitlementManager(this);
+        pintando = true;
+        pintarOpcao(CompanyOptions.Option.BATCHES, R.id.switchBatchTracking, 0, true);
+        pintarOpcao(CompanyOptions.Option.LOANS, R.id.switchLoans, R.id.loansPlanTag, plano.loansEnabled());
+        pintarOpcao(CompanyOptions.Option.VEHICLES, R.id.switchVehicles, R.id.vehiclesPlanTag,
+                plano.vehiclesEnabled());
+        pintando = false;
+    }
+
+    private void pintarOpcao(CompanyOptions.Option opcao, int idChave, int idSelo, boolean noPlano) {
+        boolean ligada = opcoes.enabled(opcao);
+        SwitchCompat chave = findViewById(idChave);
+        chave.setChecked(ligada);
+        chave.setVisibility(noPlano || ligada ? View.VISIBLE : View.GONE);
+        if (idSelo != 0) {
+            findViewById(idSelo).setVisibility(noPlano ? View.GONE : View.VISIBLE);
+        }
     }
 
     @Override

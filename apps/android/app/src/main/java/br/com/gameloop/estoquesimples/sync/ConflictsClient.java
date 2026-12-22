@@ -64,6 +64,8 @@ public final class ConflictsClient {
                     return "preço";
                 case "unitCost":
                     return "preço de custo";
+                case "unitWeightKg":
+                    return "peso por unidade";
                 case "minStock":
                     return "estoque mínimo";
                 case "description":

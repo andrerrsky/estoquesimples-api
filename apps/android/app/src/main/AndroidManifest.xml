@@ -157,6 +157,21 @@
             android:exported="false"
             android:parentActivityName=".MainActivity" />
         <activity
+            android:name=".LoansActivity"
+            android:label="Empréstimos"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
+        <activity
+            android:name=".VehiclesActivity"
+            android:label="Caminhões"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
+        <activity
+            android:name=".VehicleDetailActivity"
+            android:label="Caminhão"
+            android:exported="false"
+            android:parentActivityName=".VehiclesActivity" />
+        <activity
             android:name=".ConferenceActivity"
             android:label="Conferência de estoque"
             android:exported="false"

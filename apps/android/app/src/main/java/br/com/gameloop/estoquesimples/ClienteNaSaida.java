@@ -119,6 +119,12 @@ final class ClienteNaSaida {
         });
     }
 
+    /** Empréstimo não tem cliente: a compra dele ficaria inflada. */
+    void mostrar(boolean visivel) {
+        layout.setVisibility(visivel ? android.view.View.VISIBLE : android.view.View.GONE);
+        linkNovo.setVisibility(layout.getVisibility());
+    }
+
     /** "+ Cadastrar “Carla”" quando o nome digitado ainda não existe. */
     private void atualizarLink(String texto, boolean existe) {
         if (linkNovo == null) {
@@ -182,7 +188,7 @@ final class ClienteNaSaida {
     }
 
     /** Sugestões que ignoram acento e caixa e acham o termo em qualquer parte do nome. */
-    private static final class SemAcentoAdapter extends ArrayAdapter<String> {
+    static final class SemAcentoAdapter extends ArrayAdapter<String> {
         private final List<String> todos;
 
         SemAcentoAdapter(Activity activity, List<String> nomes) {

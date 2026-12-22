@@ -69,6 +69,10 @@ public final class PortableBackup {
         if (custo != null) {
             json.put("unitCost", custo);
         }
+        Double peso = product.unitWeightAsNumber();
+        if (peso != null) {
+            json.put("unitWeightKg", peso);
+        }
         json.put("minStock", Quantities.parse(product.minStock));
         putOptional(json, "unit", product.unit);
         putOptional(json, "category", product.category);
@@ -86,7 +90,8 @@ public final class PortableBackup {
 
     static JSONObject movement(String id, String productId, String productName,
                                String changeType, double storedQuantity, long occurredAt,
-                               String note) throws JSONException {
+                               String note, MovementExtras extras, String reversesUuid)
+            throws JSONException {
         JSONObject json = new JSONObject();
         json.put("id", id);
         if (productId != null && !productId.isEmpty()) {
@@ -97,6 +102,10 @@ public final class PortableBackup {
         json.put("quantity", MovementRepository.signedQuantity(changeType, storedQuantity));
         json.put("occurredAt", occurredAt);
         putOptional(json, "note", note);
+        if (extras != null && !extras.isEmpty()) {
+            extras.putInto(json);
+            putOptional(json, "reversesMovementId", reversesUuid);
+        }
         return json;
     }
 

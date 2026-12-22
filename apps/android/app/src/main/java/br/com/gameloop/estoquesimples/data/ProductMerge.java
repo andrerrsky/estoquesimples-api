@@ -40,6 +40,7 @@ public final class ProductMerge {
         QUANTIDADE("amount"),
         VALOR("value"),
         CUSTO("cost"),
+        PESO_UNITARIO("unit_weight_kg"),
         CATEGORIA("category"),
         SKU("sku"),
         CODIGO_BARRAS("barcode"),
@@ -63,6 +64,7 @@ public final class ProductMerge {
         public String quantidade;
         public String valor;
         public String custo;
+        public String pesoUnitario;
         public String categoria;
         public String sku;
         public String codigoBarras;
@@ -78,6 +80,7 @@ public final class ProductMerge {
             atual.quantidade = product.amount;
             atual.valor = product.value;
             atual.custo = product.cost;
+            atual.pesoUnitario = product.unitWeightKg;
             atual.categoria = product.category;
             atual.sku = product.sku;
             atual.codigoBarras = product.barcode;
@@ -95,6 +98,7 @@ public final class ProductMerge {
                 case QUANTIDADE: return quantidade;
                 case VALOR: return valor;
                 case CUSTO: return custo;
+                case PESO_UNITARIO: return pesoUnitario;
                 case CATEGORIA: return categoria;
                 case SKU: return sku;
                 case CODIGO_BARRAS: return codigoBarras;
@@ -116,6 +120,7 @@ public final class ProductMerge {
         public double quantidade;
         public double valor;
         public Double custo;
+        public Double pesoUnitario;
         public String categoria = "";
         public String sku = "";
         public String codigoBarras = "";
@@ -195,6 +200,9 @@ public final class ProductMerge {
         }
         if (entrada.informou(Campo.CUSTO) && entrada.custo != null) {
             numero(resultado, Campo.CUSTO, atual.custo, entrada.custo);
+        }
+        if (entrada.informou(Campo.PESO_UNITARIO) && entrada.pesoUnitario != null) {
+            numero(resultado, Campo.PESO_UNITARIO, atual.pesoUnitario, entrada.pesoUnitario);
         }
         if (entrada.informou(Campo.ESTOQUE_MINIMO)) {
             numero(resultado, Campo.ESTOQUE_MINIMO, atual.estoqueMinimo, entrada.estoqueMinimo);

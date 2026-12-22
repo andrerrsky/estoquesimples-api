@@ -13,6 +13,8 @@ public final class Product {
     public String value;
     /** Preço de custo; nulo ou vazio = não informado. */
     public String cost;
+    /** Quilos de uma unidade, para a carga do caminhão; nulo ou vazio = não informado. */
+    public String unitWeightKg;
     public String photo;
     /** SHA-256 da imagem na nuvem que {@link #photo} representa; nulo = ainda não enviada. */
     public String photoHash;
@@ -38,6 +40,7 @@ public final class Product {
         product.amount = getString(cursor, "amount");
         product.value = getString(cursor, "value");
         product.cost = getString(cursor, "cost");
+        product.unitWeightKg = getString(cursor, "unit_weight_kg");
         product.photo = getString(cursor, "photo");
         product.photoHash = getString(cursor, "photo_hash");
         product.photoBaseHash = getString(cursor, "photo_base_hash");
@@ -62,6 +65,11 @@ public final class Product {
     /** Custo como número, ou {@code null} quando não foi informado. */
     public Double costAsNumber() {
         return costOf(cost);
+    }
+
+    /** Peso por unidade como número, ou {@code null} quando não foi informado. */
+    public Double unitWeightAsNumber() {
+        return costOf(unitWeightKg);
     }
 
     /** Custo guardado (texto do banco) como número; vazio = não informado. */

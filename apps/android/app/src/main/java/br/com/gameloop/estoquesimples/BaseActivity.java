@@ -24,6 +24,16 @@ public abstract class BaseActivity extends AppCompatActivity {
     /** Marca trocada enquanto a tela está visível: refaz a tela com as cores novas. */
     private final BrandStore.Listener brandListener = () -> runOnUiThread(this::recreateIfBrandChanged);
 
+    /**
+     * As opções da empresa podem chegar da nuvem com a tela aberta (ligadas na
+     * web, ou logo depois de atualizar o app): o menu confere na hora de abrir.
+     */
+    @Override
+    public boolean onPrepareOptionsMenu(android.view.Menu menu) {
+        AppMenu.prepare(this, menu);
+        return super.onPrepareOptionsMenu(menu);
+    }
+
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         // Registro de erros (Admin › Erros): quedas do app e falhas inesperadas.

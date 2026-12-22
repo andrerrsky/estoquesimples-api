@@ -186,7 +186,73 @@ public final class RemoteChanges {
             return new CustomerRepository(db).applyRemote(data, change.optBoolean("deleted", false))
                     ? Efeito.APLICADA : Efeito.IGNORADA;
         }
+        if (OutboxRepository.ENTITY_VEICULO.equals(entity)) {
+            return new VehicleRepository(db).applyRemote(data, change.optBoolean("deleted", false))
+                    ? Efeito.APLICADA : Efeito.IGNORADA;
+        }
         return Efeito.IGNORADA;
+    }
+
+    /**
+     * Releitura depois de atualizar o app: completa o que a versão anterior
+     * recebeu e não soube guardar (ver {@code LocalDb.markForReread}).
+     *
+     * Não passa pelo {@link #apply} porque não é leitura nova: o cursor normal
+     * fica onde está, nenhum saldo muda e nada que a pessoa editou aqui é
+     * sobrescrito. Só preenche coluna que está vazia.
+     *
+     * @return falso se a página não foi gravada; a próxima rodada tenta de novo.
+     */
+    public boolean complete(JSONArray changes, String proximoCursor) {
+        db.beginTransaction();
+        try {
+            for (int i = 0; changes != null && i < changes.length(); i++) {
+                JSONObject change = changes.optJSONObject(i);
+                JSONObject data = change == null ? null : change.optJSONObject("data");
+                if (data == null) {
+                    continue;
+                }
+                String entity = change.optString("entity");
+                if (OutboxRepository.ENTITY_MOVIMENTACAO.equals(entity)) {
+                    completeMovement(data.optString("id", ""), data);
+                } else if (OutboxRepository.ENTITY_PRODUTO.equals(entity)) {
+                    completeProduct(data);
+                } else if (OutboxRepository.ENTITY_VEICULO.equals(entity)
+                        || OutboxRepository.ENTITY_CLIENTE.equals(entity)) {
+                    // Clientes entram junto: na versão 54 o mesmo buraco existiu.
+                    applyOne(change);
+                }
+            }
+            new SyncMeta(db).put(SyncMeta.RELEITURA_CURSOR, proximoCursor);
+            db.setTransactionSuccessful();
+            return true;
+        } catch (Exception e) {
+            Log.e(TAG, "falha ao completar o que a versão anterior não guardou", e);
+            return false;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    private void completeProduct(JSONObject data) {
+        if (data.isNull("unitWeightKg") || !data.has("unitWeightKg")) {
+            return;
+        }
+        ContentValues values = new ContentValues();
+        values.put("unit_weight_kg", Quantities.forStorage(data.optDouble("unitWeightKg", 0d)));
+        db.update(LocalDb.TABLE_PRODUCTS, values, "uuid=? AND unit_weight_kg IS NULL",
+                new String[]{data.optString("id", "")});
+    }
+
+    private void completeMovement(String uuid, JSONObject data) {
+        MovementExtras extras = MovementExtras.from(data);
+        if (extras.isEmpty()) {
+            return;
+        }
+        ContentValues values = new ContentValues();
+        MovementColumns.write(values, extras);
+        db.update(LocalDb.TABLE_MOVEMENTS, values,
+                "uuid=? AND loan_to IS NULL AND vehicle_id IS NULL", new String[]{uuid});
     }
 
     private Efeito applyProduct(JSONObject data, boolean excluido) {
@@ -211,6 +277,13 @@ public final class RemoteChanges {
                 values.putNull("cost");
             } else {
                 values.put("cost", Quantities.forStorage(data.optDouble("unitCost", 0d)));
+            }
+        }
+        if (data.has("unitWeightKg")) {
+            if (data.isNull("unitWeightKg")) {
+                values.putNull("unit_weight_kg");
+            } else {
+                values.put("unit_weight_kg", Quantities.forStorage(data.optDouble("unitWeightKg", 0d)));
             }
         }
         values.put("min_stock", Quantities.forStorage(data.optDouble("minStock", 0d)));
@@ -312,6 +385,7 @@ public final class RemoteChanges {
         // Reconhecer que a linha já existe é o que impede o saldo de ser
         // debitado duas vezes pela mesma saída.
         if (exists(LocalDb.TABLE_MOVEMENTS, uuid)) {
+            completeMovement(uuid, data);
             return Efeito.IGNORADA;
         }
 
@@ -345,6 +419,7 @@ public final class RemoteChanges {
         if (data.has("unitValue") && !data.isNull("unitValue")) {
             values.put("unit_value", data.optDouble("unitValue", 0d));
         }
+        MovementColumns.write(values, MovementExtras.from(data));
         values.put("rev", 0);
 
         if (db.insert(LocalDb.TABLE_MOVEMENTS, null, values) < 0) {

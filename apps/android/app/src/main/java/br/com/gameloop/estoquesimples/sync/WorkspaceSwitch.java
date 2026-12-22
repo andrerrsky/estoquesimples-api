@@ -115,12 +115,15 @@ public final class WorkspaceSwitch {
             db.delete(LocalDb.TABLE_MOVEMENTS, null, null);
             db.delete(LocalDb.TABLE_PRODUCTS, null, null);
             db.delete(LocalDb.TABLE_CUSTOMERS, null, null);
+            db.delete(LocalDb.TABLE_VEHICLES, null, null);
             new OutboxRepository(db).clear();
             new SyncMeta(db).clear();
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
         }
+        // As opções eram da outra empresa; as desta vêm na próxima leitura.
+        CompanyOptions.forgetCompany(context);
         Log.i(TAG, "banco local esvaziado para trocar de empresa"
                 + (backup != null ? "; cópia em " + backup.getName() : ""));
         return backup;

@@ -238,7 +238,8 @@ public final class DataExchange {
         try {
             movementCursor = db.rawQuery(
                     "SELECT uuid, product_uuid, product_name, change_type, quantity, "
-                            + "timestamp, note FROM " + LocalDb.TABLE_MOVEMENTS
+                            + "timestamp, note, reverses_uuid, " + MovementColumns.EXTRAS
+                            + " FROM " + LocalDb.TABLE_MOVEMENTS
                             + " WHERE deleted_at IS NULL ORDER BY timestamp, id",
                     null);
             while (movementCursor.moveToNext()) {
@@ -250,13 +251,19 @@ public final class DataExchange {
                         text(movementCursor, 3),
                         movementCursor.isNull(4) ? 0d : movementCursor.getDouble(4),
                         movementCursor.isNull(5) ? 0L : movementCursor.getLong(5),
-                        emptyToNull(text(movementCursor, 6))
+                        emptyToNull(text(movementCursor, 6)),
+                        MovementColumns.read(movementCursor, 8),
+                        emptyToNull(text(movementCursor, 7))
                 ));
             }
         } finally {
             LocalDb.closeQuietly(movementCursor);
         }
         backup.put("movements", movementArray);
+        JSONArray vehicles = new VehicleRepository(db).export();
+        if (vehicles.length() > 0) {
+            backup.put("vehicles", vehicles);
+        }
 
         out.write(backup.toString(2).getBytes(StandardCharsets.UTF_8));
         out.flush();
@@ -357,6 +364,10 @@ public final class DataExchange {
             }
         }
 
+        synchronized (rowLock) {
+            new VehicleRepository(db).importMissing(json.optJSONArray("vehicles"));
+        }
+
         for (int i = 0; i < movementArray.length(); i++) {
             JSONObject item = movementArray.optJSONObject(i);
             if (item == null) {
@@ -376,7 +387,10 @@ public final class DataExchange {
                             item.optString("changeType", MovementRepository.AJUSTE),
                             item.optDouble("quantity", 0d),
                             emptyToNull(item.optString("note", null)),
-                            item.optLong("occurredAt", System.currentTimeMillis())
+                            item.optLong("occurredAt", System.currentTimeMillis()),
+                            MovementExtras.from(item),
+                            item.isNull("reversesMovementId") ? null
+                                    : emptyToNull(item.optString("reversesMovementId", null))
                     );
                 }
                 if (result.success) {
@@ -614,6 +628,7 @@ public final class DataExchange {
         double unitValue;
         /** Preço de custo; {@code null} = a linha não informa. */
         Double unitCost;
+        Double unitWeightKg;
         String category = "";
         String sku = "";
         String barcode = "";
@@ -670,6 +685,11 @@ public final class DataExchange {
             if (row.unitCost != null) {
                 row.informados.add(ProductMerge.Campo.CUSTO);
             }
+            row.unitWeightKg = informado(json, "unitWeightKg")
+                    ? Double.valueOf(json.optDouble("unitWeightKg", 0d)) : null;
+            if (row.unitWeightKg != null) {
+                row.informados.add(ProductMerge.Campo.PESO_UNITARIO);
+            }
             row.category = row.jsonTexto(json, "category", ProductMerge.Campo.CATEGORIA, MAX_SHORT);
             row.sku = row.jsonTexto(json, "sku", ProductMerge.Campo.SKU, MAX_CODE);
             row.barcode = row.jsonTexto(json, "barcode", ProductMerge.Campo.CODIGO_BARRAS, MAX_CODE);
@@ -688,6 +708,7 @@ public final class DataExchange {
             entrada.quantidade = quantity;
             entrada.valor = unitValue;
             entrada.custo = unitCost;
+            entrada.pesoUnitario = unitWeightKg;
             entrada.categoria = category;
             entrada.sku = sku;
             entrada.codigoBarras = barcode;
@@ -744,6 +765,9 @@ public final class DataExchange {
             values.put("value", Quantities.forStorage(unitValue));
             if (unitCost != null) {
                 values.put("cost", Quantities.forStorage(unitCost));
+            }
+            if (unitWeightKg != null) {
+                values.put("unit_weight_kg", Quantities.forStorage(unitWeightKg));
             }
             values.put("photo", "");
             values.put("category", category);

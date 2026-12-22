@@ -285,3 +285,20 @@ Camada de tema, nunca layout (docs/branding.md). A API manda `entitlement.brandi
 **Sair mantém a fila (v52):** `discardLocalSession` não apaga fila nem `sync_meta` (decisão do dono, 11/12/2026) e marca `markManualSignOut`. Quem esvazia o banco é só a troca de empresa (`selectWorkspace` → `WorkspaceSwitch`), que pergunta antes se houver pendente da anterior. Aviso na tela por `SyncBootstrap.signInNotice`. Ao testar no emulador, não leia o banco com `sqlite3` com o app aberto: o CLI pode apagar o `-wal` em uso e o app passa a gravar num arquivo desligado do disco. Use `am force-stop` antes.
 
 **Esqueci minha senha (v53):** botão na tela de entrada (`AccountActivity.promptForgotPassword`). Pede `/v1/auth/forgot-password` e abre um diálogo para colar o código e criar a senha nova (`/v1/auth/reset-password`); depois entra sozinho e limpa a senha lembrada. Até a v52 o app não tinha como recuperar a senha (chamado #1021). Cada pedido novo invalida o código anterior.
+
+## Empréstimos e caminhões (versão 57, dezembro de 2026)
+
+- Dois controles opcionais do plano Equipe, em **Configurações**
+  (`CompanyOptions`, `settings.trackLoans` e `settings.trackVehicles`).
+  Desligados, a saída e o menu ⋮ ficam como antes. Regras de negócio em
+  [docs/emprestimos.md](../../docs/emprestimos.md) e
+  [docs/caminhoes.md](../../docs/caminhoes.md).
+- Banco local na **versão 13** (só acréscimos). Quem atualiza já tinha passado
+  o cursor por dados que a versão antiga ignorava; por isso a migração marca
+  `releitura_cursor` e o `SyncEngine` relê uma vez, sem mexer no cursor
+  principal. Entidade ou campo novo na sincronização precisa do mesmo cuidado.
+- Telas `LoansActivity`, `VehiclesActivity` e `VehicleDetailActivity`; na saída,
+  `EmprestimoNaSaida` e `CaminhaoNaSaida`. Regra pura em `Loan` e
+  `VehicleLoad`, com teste.
+- Campo numérico que reabre preenchido usa `VehicleLoad.editable`, nunca
+  `formatQuantity`: o ponto de milhar é relido como decimal ("8.950" → 8,95).

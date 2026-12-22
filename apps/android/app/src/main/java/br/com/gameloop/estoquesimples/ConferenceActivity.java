@@ -32,6 +32,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import br.com.gameloop.estoquesimples.analytics.Analytics;
+import br.com.gameloop.estoquesimples.data.VehicleLoad;
 import br.com.gameloop.estoquesimples.data.ConferenceRepository;
 import br.com.gameloop.estoquesimples.data.LocalDb;
 
@@ -489,7 +490,7 @@ public class ConferenceActivity extends BaseActivity {
         fieldParams.rightMargin = dp(8);
         field.setLayoutParams(fieldParams);
         if (item.isCounted()) {
-            field.setText(CurrencyHelper.formatQuantity(item.counted));
+            field.setText(VehicleLoad.editable(item.counted));
         }
         controls.addView(field);
         controls.addView(mais);
@@ -548,7 +549,9 @@ public class ConferenceActivity extends BaseActivity {
         final boolean[] escrevendoPeloBotao = {false};
         final java.util.function.DoubleConsumer definir = novo -> {
             escrevendoPeloBotao[0] = true;
-            field.setText(CurrencyHelper.formatQuantity(novo));
+            // Sem ponto de milhar: este campo é relido, e "1.000" virava 1 na
+            // contagem (o "+" depois de 999 e o atalho "confere" gravavam errado).
+            field.setText(VehicleLoad.editable(novo));
             field.setSelection(field.getText().length());
             escrevendoPeloBotao[0] = false;
             salvar.run();

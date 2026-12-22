@@ -16,6 +16,10 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
+import br.com.gameloop.estoquesimples.data.Loan;
+import br.com.gameloop.estoquesimples.data.MovementExtras;
+import br.com.gameloop.estoquesimples.data.VehicleLoad;
+
 public class HistoryAdapter extends BaseAdapter {
 
     public static class HistoryItem {
@@ -42,6 +46,30 @@ public class HistoryAdapter extends BaseAdapter {
 
         public String getCustomerName() {
             return customerName;
+        }
+
+        /** Empréstimo e caminhão da movimentação; vazio para quem não usa. */
+        private MovementExtras extras;
+
+        public void setExtras(MovementExtras extras) {
+            this.extras = extras;
+        }
+
+        public MovementExtras getExtras() {
+            return extras;
+        }
+
+        /** "Emprestado para João · até 20/01/2027", ou nulo. */
+        public String getLoanLine() {
+            return extras == null ? null
+                    : Loan.historyLine(type, extras.loanTo, extras.loanMovementUuid, extras.loanDueOn);
+        }
+
+        /** "Mercedes azul · 1.200 kg", ou nulo. */
+        public String getVehicleLine() {
+            if (extras == null || extras.vehicleName == null) return null;
+            return extras.vehicleName + (extras.weightKg == null ? ""
+                    : " · " + VehicleLoad.kg(extras.weightKg));
         }
 
         public void setRecordedAt(long recordedAt) {
@@ -225,6 +253,12 @@ public class HistoryAdapter extends BaseAdapter {
         String linhaData = item.isBackdated() ? dateStr + " · lançada depois" : dateStr;
         if (item.getCustomerName() != null && !item.getCustomerName().isEmpty()) {
             linhaData += " · Cliente: " + item.getCustomerName();
+        }
+        if (item.getLoanLine() != null) {
+            linhaData += "\n" + item.getLoanLine();
+        }
+        if (item.getVehicleLine() != null) {
+            linhaData += "\n" + item.getVehicleLine();
         }
         holder.dateTime.setText(linhaData);
 

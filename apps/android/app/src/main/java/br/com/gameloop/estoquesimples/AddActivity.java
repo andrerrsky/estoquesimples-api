@@ -125,6 +125,7 @@ public class AddActivity extends BaseActivity {
         productLocation = (EditText) findViewById(R.id.addLocation);
         productMinStock = (EditText) findViewById(R.id.addMinStock);
         productUnit = (EditText) findViewById(R.id.addUnit);
+        WeightField.bind(this, findViewById(R.id.addWeightLayout), productUnit);
         discardGuard = new DiscardGuard(this, "Descartar cadastro?");
         // Dica inline ao sair do campo Nome: o aviso de nome parecido só
         // aparecia no Salvar, depois de preencher tudo.
@@ -149,7 +150,8 @@ public class AddActivity extends BaseActivity {
             }
         });
         discardGuard.watch(productName, productAmount, productValue, productDescription, productCategory,
-                productSku, productBarcode, productSupplier, productLocation, productMinStock, productUnit);
+                productSku, productBarcode, productSupplier, productLocation, productMinStock, productUnit,
+                (EditText) findViewById(R.id.addWeight));
         FieldSuggestions.attach(MainActivity.stock,
                 (android.widget.AutoCompleteTextView) findViewById(R.id.addCategory),
                 (android.widget.AutoCompleteTextView) findViewById(R.id.addUnit),
@@ -468,6 +470,7 @@ public class AddActivity extends BaseActivity {
             } else {
                 insertValues.put("cost", custoDigitado);
             }
+            WeightField.put(insertValues, findViewById(R.id.addWeightLayout));
             insertValues.put("description", productDescription != null ? productDescription.getText().toString().trim() : "");
             
             // Novos campos com verificação null
