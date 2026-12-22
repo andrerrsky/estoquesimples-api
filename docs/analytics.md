@@ -98,6 +98,7 @@ caracteres no formato `dominio.acao` (`^[a-z0-9_]+(\.[a-z0-9_]+)*$`).
 | `import.failed` | app | importação que não aplicou nada: arquivo recusado, ilegível ou sem linha aproveitável | `format`, `reason`, `failed` |
 | `backup.created` / `backup.restored` | app | backup local | — |
 | `paywall.viewed` | app | tela de assinatura exibida | `trigger` (de onde veio) |
+| `upgrade_slot.viewed` / `upgrade_slot.clicked` | web | convite do plano Equipe no fim da tela, visto (metade na área visível) e tocado; ver [espaco-do-plano-equipe.md](espaco-do-plano-equipe.md) | `screen` (`estoque`, `historico`, `relatorios`) |
 | `purchase.started` / `purchase.failed` | app | fluxo do Play Billing | `reason` (código do Billing) |
 | `low_stock.notified` / `notification.opened` | app | notificação exibida/tocada | `count` |
 | `help.article_opened` | app e web | resposta aberta na central de ajuda | `article` (id do artigo em `packages/help`) |

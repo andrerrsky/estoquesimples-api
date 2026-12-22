@@ -1,0 +1,44 @@
+/* Convite do plano Equipe no fim das telas de consulta (components/UpgradeSlot.tsx). */
+.upgrade-slot {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-top: 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-content);
+}
+.upgrade-slot__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+.upgrade-slot__body {
+  flex: 1;
+  min-width: 0;
+}
+.upgrade-slot p {
+  margin: 0;
+}
+.upgrade-slot__title {
+  font-weight: 700;
+}
+.upgrade-slot__text {
+  font-size: var(--fs-supporting);
+  color: var(--text-muted);
+}
+.upgrade-slot__note {
+  margin-top: 4px;
+  font-size: var(--fs-caption);
+  color: var(--text-muted);
+}
+/* Embaixo do texto, à esquerda: o balão do chat ocupa o canto direito. */
+.upgrade-slot .btn {
+  margin-top: 12px;
+}

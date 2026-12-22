@@ -7,6 +7,7 @@ import type { Movement, Page, Product } from '../api/types';
 import { Icon } from '../components/Icon';
 import { MovementAmount, TypeBadge } from '../components/stock/MovementBits';
 import { Badge, Card, Chips, ConfirmDialog, Empty, Field, Notice, PageHeader, Pagination, QueryState, SearchInput, useToast } from '../components/ui';
+import { UpgradeSlot } from '../components/UpgradeSlot';
 import { track } from '../lib/analytics';
 import { useCustomers } from '../lib/customers';
 import { fmtDateTime, fmtStock, plural } from '../lib/format';
@@ -400,6 +401,8 @@ export function HistoryPage() {
           </>
         )}
       </Card>
+
+      {total > 0 && <UpgradeSlot screen="historico" />}
 
       <ConfirmDialog
         open={cancelling !== null}
