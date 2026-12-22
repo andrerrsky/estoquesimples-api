@@ -37,6 +37,15 @@ interface WorkspaceContextValue {
    * desligado esconde os campos de quem não trabalha com prazo.
    */
   tracksBatches: boolean;
+  /**
+   * Empréstimos e caminhões: `tracks*` é a escolha da empresa em Opções;
+   * `*Enabled` é o plano. Com a assinatura encerrada, a tela continua (para
+   * dar baixa no que está na rua) e só os campos novos da saída somem.
+   */
+  tracksLoans: boolean;
+  tracksVehicles: boolean;
+  loansEnabled: boolean;
+  vehiclesEnabled: boolean;
   select: (workspaceId: string) => void;
   refresh: () => Promise<void>;
 }
@@ -160,6 +169,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       cloudAllowed: plan ? plan.syncAllowed && (workspace?.isOwner === true || teamEnabled) : true,
       currency: typeof workspace?.settings?.currencySymbol === 'string' ? workspace.settings.currencySymbol : 'R$',
       tracksBatches: workspace?.settings?.trackBatches === true,
+      tracksLoans: workspace?.settings?.trackLoans === true,
+      tracksVehicles: workspace?.settings?.trackVehicles === true,
+      loansEnabled: plan?.features['emprestimos.controle']?.enabled ?? false,
+      vehiclesEnabled: plan?.features['veiculos.controle']?.enabled ?? false,
       select,
       refresh,
     };

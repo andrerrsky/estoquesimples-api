@@ -73,6 +73,8 @@ const FEATURE_LABEL: Record<string, string> = {
   [Feature.IMAGES_MB]: 'armazenamento de fotos (MB)',
   'marca.personalizada': 'identidade visual da empresa',
   [Feature.CUSTOMERS]: 'clientes cadastrados',
+  [Feature.LOANS]: 'empréstimo e devolução',
+  [Feature.VEHICLES]: 'caminhões com limite de peso',
 };
 
 /**

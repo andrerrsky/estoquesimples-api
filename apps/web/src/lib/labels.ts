@@ -19,6 +19,12 @@ export function movementLabel(type: MovementType | string): string {
   return MOVEMENT_LABEL[type] ?? type;
 }
 
+/** Rótulo da linha: empréstimo e devolução têm nome próprio; o resto, o do tipo. */
+export function movementTitle(movement: { type: string; loanTo?: string | null; loanMovementId?: string | null }): string {
+  if (movement.type === 'cancelamento' || !movement.loanTo) return movementLabel(movement.type);
+  return movement.loanMovementId ? 'Devolução' : 'Empréstimo';
+}
+
 export const ROLE_LABEL: Record<RoleKey, string> = {
   proprietario: 'Proprietário',
   administrador: 'Administrador',
@@ -94,6 +100,7 @@ export const FIELD_LABEL: Record<string, string> = {
   name: 'nome',
   unitValue: 'preço',
   unitCost: 'preço de custo',
+  unitWeightKg: 'peso por unidade',
   minStock: 'estoque mínimo',
   description: 'descrição',
   category: 'categoria',

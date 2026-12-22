@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-14",
+  "updatedAt": "2026-12-22",
   "categories": [
     {
       "id": "comecar",
@@ -221,6 +221,55 @@
         "perecível",
         "alimento",
         "fefo"
+      ]
+    },
+    {
+      "id": "emprestimos",
+      "category": "estoque",
+      "question": "Como controlar ferramentas emprestadas e a devolução?",
+      "answer": [
+        "Ligue o controle em **Opções › Empréstimo e devolução** na web, ou em **Configurações** no app Android (versão 57 ou mais nova). A escolha é da empresa e vale nos dois.",
+        "Ao dar **saída** no item, marque **Vai ser devolvido** e informe quem está levando. A data para devolver é opcional.",
+        "A tela **Empréstimos** mostra com quem está cada item, o que falta devolver e o que passou da data. Quando voltar, toque em **Devolver**: a quantidade retorna ao estoque. Se voltou só uma parte, mude o número e o resto continua na lista.",
+        "Empréstimo não conta como venda nos relatórios.",
+        "A ferramenta foi perdida ou quebrou? Registre a devolução e, em seguida, uma saída comum com o motivo na observação. Assim ela sai da lista e o histórico conta o que houve.",
+        "Faz parte do plano **Equipe**. Se a assinatura terminar, você ainda vê o que está emprestado e registra as devoluções."
+      ],
+      "keywords": [
+        "empréstimo",
+        "emprestar",
+        "ferramenta",
+        "devolução",
+        "devolver",
+        "almoxarifado",
+        "cautela",
+        "equipamento",
+        "quem pegou",
+        "funcionário"
+      ]
+    },
+    {
+      "id": "caminhoes",
+      "category": "estoque",
+      "question": "Como controlar o peso que cada caminhão leva?",
+      "answer": [
+        "Ligue o controle em **Opções › Caminhões** na web, ou em **Configurações** no app Android (versão 57 ou mais nova). Depois, em **Caminhões**, cadastre cada um com o peso máximo que ele aguenta.",
+        "No cadastro do produto, informe o **Peso por unidade**. Produto vendido em kg já usa a própria quantidade.",
+        "Ao dar **saída**, escolha o caminhão. O sistema soma a carga do dia e avisa se passar do limite. O aviso não impede o registro: a decisão é sua.",
+        "A carga recomeça a cada dia. Se o caminhão faz mais de uma viagem, use **Começar nova carga** quando ele sair.",
+        "Faz parte do plano **Equipe**."
+      ],
+      "keywords": [
+        "caminhão",
+        "caminhões",
+        "veículo",
+        "peso",
+        "carga",
+        "limite de peso",
+        "frete",
+        "entrega",
+        "frota",
+        "excesso"
       ]
     },
     {

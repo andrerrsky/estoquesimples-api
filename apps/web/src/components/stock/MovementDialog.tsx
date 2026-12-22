@@ -9,18 +9,23 @@ import { newId } from '../../lib/device';
 import { fmtDayMonth, fmtStock, parseNumber } from '../../lib/format';
 import { useCustomers } from '../../lib/customers';
 import { useInvalidateInventory } from '../../lib/inventory';
+import { overBy, useVehicles } from '../../lib/vehicles';
 import { fractionMessage, hasFraction, isWholeUnit } from '../../lib/units';
 import { useCurrentWorkspace } from '../../workspace/WorkspaceProvider';
 import { Field, Modal, Notice, useToast } from '../ui';
 import { BatchFields, batchPayload, EMPTY_BATCH, type BatchInput } from './BatchFields';
 import { CustomerPicker } from './CustomerPicker';
+import { EMPTY_LOAN, LoanFields, type LoanInput } from './LoanFields';
+import { EMPTY_VEHICLE, exitWeight, VehicleFields, type VehicleInput } from './VehicleFields';
+
+import '../../styles/pages-stock.css';
 
 /**
  * Entrada ou saída de estoque. Depois de registrar, o aviso traz "Desfazer"
  * por 15 segundos — que grava o estorno, como no app, em vez de apagar.
  */
 export function MovementDialog({ product, type, onClose }: { product: Product | null; type: 'entrada' | 'saida'; onClose: () => void }) {
-  const { workspaceId, base, tracksBatches } = useCurrentWorkspace();
+  const { workspaceId, base, tracksBatches, tracksLoans, tracksVehicles, loansEnabled, vehiclesEnabled } = useCurrentWorkspace();
   const toast = useToast();
   const invalidate = useInvalidateInventory(workspaceId);
   const [quantity, setQuantity] = useState('');
@@ -38,8 +43,22 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
   // abrir várias saídas seguidas não refaz a consulta.
   const customers = useCustomers(workspaceId, base, { enabled: open && type === 'saida' });
   const customerItems = customers.data?.items ?? [];
-  const showCustomer = type === 'saida' && customerItems.length > 0;
   const today = new Date().toLocaleDateString('en-CA');
+  // Controles opcionais (Opções + plano). Desligados, a saída é a de sempre.
+  const showLoan = type === 'saida' && tracksLoans && loansEnabled;
+  const showVehicle = type === 'saida' && tracksVehicles && vehiclesEnabled;
+  const [loan, setLoan] = useState<LoanInput>(EMPTY_LOAN);
+  const [loanError, setLoanError] = useState<string | undefined>(undefined);
+  const [vehicle, setVehicle] = useState<VehicleInput>(EMPTY_VEHICLE);
+  const vehicles = useVehicles(workspaceId, base, open && showVehicle);
+  const lending = showLoan && loan.enabled;
+  const chosenVehicle = showVehicle ? (vehicles.data?.items.find((item) => item.id === vehicle.vehicleId) ?? null) : null;
+  const typed = parseNumber(quantity);
+  const weight = product && chosenVehicle ? exitWeight(product, typed, vehicle.weight) : null;
+  const countsToday = !date || date === today;
+  const overweight = chosenVehicle !== null && countsToday && overBy(chosenVehicle.maxWeightKg, chosenVehicle.load.weightKg + (weight ?? 0)) > 0;
+  // Emprestar não é vender: sem cliente, para a compra dele não ficar inflada.
+  const showCustomer = type === 'saida' && customerItems.length > 0 && !lending;
 
   useEffect(() => {
     if (!open) return;
@@ -51,6 +70,9 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
     setMovementId(newId());
     setCustomer(null);
     setCustomerLimit(false);
+    setLoan(EMPTY_LOAN);
+    setLoanError(undefined);
+    setVehicle(EMPTY_VEHICLE);
   }, [open, type, product?.id]);
 
   // "Cadastrar “nome”" no seletor: cria só com o nome e já escolhe. Os outros
@@ -91,15 +113,20 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
         // Lote só na entrada: a saída é decidida pela validade (FEFO), e a
         // API ignora o que vier aqui numa saída.
         ...(type === 'entrada' && tracksBatches ? batchPayload(batch) : {}),
-        ...(type === 'saida' && customer ? { customerId: customer.id } : {}),
+        ...(showCustomer && customer ? { customerId: customer.id } : {}),
+        ...(lending ? { loanTo: loan.to.trim(), ...(loan.dueOn ? { loanDueOn: loan.dueOn } : {}) } : {}),
+        ...(chosenVehicle ? { vehicleId: chosenVehicle.id, ...(weight !== null ? { weightKg: Math.round(weight * 10_000) / 10_000 } : {}) } : {}),
       }),
     onSuccess: (result, amount) => {
       invalidate();
       track('movement.created', { type });
-      if (type === 'saida' && customer) track('customer.selected_on_sale');
+      if (showCustomer && customer) track('customer.selected_on_sale');
+      if (lending) track('loan.created', { has_due: loan.dueOn !== '' });
+      if (chosenVehicle) track('vehicle.selected_on_sale', { overweight });
       const when = date && date !== today ? ` em ${fmtDayMonth(date)}` : '';
-      const forWhom = type === 'saida' && customer ? ` para ${customer.name}` : '';
-      toast.push(`${type === 'entrada' ? 'Entrada' : 'Saída'} de ${fmtStock(amount, result.product.unit)}${forWhom}${when} registrada. Estoque agora: ${fmtStock(result.product.quantity, result.product.unit)}.`, {
+      const forWhom = lending ? ` para ${loan.to.trim()}` : showCustomer && customer ? ` para ${customer.name}` : '';
+      const what = lending ? 'Empréstimo' : type === 'entrada' ? 'Entrada' : 'Saída';
+      toast.push(`${what} de ${fmtStock(amount, result.product.unit)}${forWhom}${when} ${lending ? 'registrado' : 'registrada'}. Estoque agora: ${fmtStock(result.product.quantity, result.product.unit)}.`, {
         action: { label: 'Desfazer', onClick: () => undo.mutate(result.movementId) },
       });
       onClose();
@@ -114,7 +141,9 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
     if (amount === null || Number.isNaN(amount) || amount <= 0) return setError('A quantidade deve ser maior que zero.');
     if (isWholeUnit(product.unit) && hasFraction(amount)) return setError(fractionMessage(product.unit));
     if (type === 'saida' && amount > product.quantity) return setError('Quantidade insuficiente em estoque.');
+    if (lending && !loan.to.trim()) return setLoanError('Informe quem está levando.');
     setError(null);
+    setLoanError(undefined);
     save.mutate(amount);
   };
 
@@ -130,8 +159,22 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
         <Field label="Quantidade">
           <input className="input num" value={quantity} onChange={(event) => setQuantity(event.target.value)} inputMode="decimal" autoFocus placeholder="0" style={{ fontSize: 20, fontWeight: 700 }} />
         </Field>
+        {showLoan && (
+          <LoanFields
+            value={loan}
+            onChange={(next) => {
+              setLoan(next);
+              setLoanError(undefined);
+            }}
+            today={today}
+            error={loanError}
+          />
+        )}
+        {showVehicle && product && vehicles.data && (
+          <VehicleFields vehicles={vehicles.data.items} product={product} amount={typed} value={vehicle} onChange={setVehicle} countsToday={countsToday} onLeave={onClose} />
+        )}
         <Field label="Observação" optional>
-          <input className="input" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder={type === 'saida' ? 'Ex.: venda no balcão' : 'Ex.: compra do fornecedor'} />
+          <input className="input" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder={lending ? 'Ex.: obra da Rua 7' : type === 'saida' ? 'Ex.: venda no balcão' : 'Ex.: compra do fornecedor'} />
         </Field>
         {showCustomer && (
           <Field label="Cliente" optional>
@@ -156,7 +199,7 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
         <div className="row row--end">
           <button type="button" className="btn btn--ghost" onClick={onClose}>Cancelar</button>
           <button type="submit" className="btn btn--primary" disabled={save.isPending}>
-            {save.isPending ? 'Registrando…' : type === 'entrada' ? 'Registrar entrada' : 'Registrar saída'}
+            {save.isPending ? 'Registrando…' : type === 'entrada' ? 'Registrar entrada' : overweight ? 'Registrar mesmo assim' : lending ? 'Registrar empréstimo' : 'Registrar saída'}
           </button>
         </div>
       </form>

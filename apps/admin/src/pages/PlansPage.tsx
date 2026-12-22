@@ -46,6 +46,8 @@ const FEATURE_LABEL: Record<string, string> = {
   'imagens.armazenamento_mb': 'Fotos de produtos: armazenamento por empresa (MB; vazio = sem limite)',
   'marca.personalizada': 'Identidade visual personalizada (cores, fonte, logotipo e URL de entrada)',
   'clientes.cadastrados': 'Clientes cadastrados (teto; vazio = sem limite)',
+  'emprestimos.controle': 'Empréstimo e devolução',
+  'veiculos.controle': 'Caminhões com limite de peso',
 };
 
 type Dialog = null | { kind: 'plan'; plan: Plan } | { kind: 'feature'; plan: Plan; feature: { key: string; enabled: boolean; limit: number | null } };

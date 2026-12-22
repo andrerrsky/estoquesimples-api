@@ -41,7 +41,7 @@ export interface WorkspaceSummary {
 export interface WorkspaceDetail {
   id: string;
   name: string;
-  settings: { currencySymbol?: string; trackBatches?: boolean } & Record<string, unknown>;
+  settings: { currencySymbol?: string; trackBatches?: boolean; trackLoans?: boolean; trackVehicles?: boolean } & Record<string, unknown>;
   ownerUserId: string;
   createdAt: string;
   role: RoleKey;
@@ -141,6 +141,8 @@ export interface Product {
   unitValue: number;
   /** Preço de custo por unidade; `null` = não informado (fica fora das contas de lucro). */
   unitCost: number | null;
+  /** Peso de uma unidade em kg; `null` = não informado. */
+  unitWeightKg: number | null;
   minStock: number;
   unit: string | null;
   category: string | null;
@@ -232,6 +234,54 @@ export interface Movement {
   customerName?: string | null;
   /** Valor unitário do produto no momento da saída. */
   unitValue?: number | null;
+  /** Empréstimo: com quem está. Preenchido também na devolução. */
+  loanTo?: string | null;
+  loanDueOn?: string | null;
+  /** Na devolução, a saída que está voltando. */
+  loanMovementId?: string | null;
+  vehicleId?: string | null;
+  vehicleName?: string | null;
+  weightKg?: number | null;
+}
+
+/** Item emprestado: a saída menos o que já voltou. */
+export interface Loan {
+  id: string;
+  productId: string | null;
+  productName: string;
+  unit: string | null;
+  loanTo: string;
+  dueOn: string | null;
+  /** Dias até a data combinada, no fuso da loja; negativo = atrasado. */
+  daysLeft: number | null;
+  overdue: boolean;
+  occurredAt: string;
+  note: string | null;
+  createdByName: string | null;
+  quantity: number;
+  returned: number;
+  pending: number;
+  lastReturnAt: string | null;
+  canReturn: boolean;
+}
+
+export interface LoanPage extends Page<Loan> {
+  summary: { open: number; overdue: number; people: number; total: number };
+}
+
+export interface Vehicle {
+  id: string;
+  name: string;
+  plate: string | null;
+  /** Quanto aguenta, em kg; `null` = sem limite informado. */
+  maxWeightKg: number | null;
+  note: string | null;
+  /** Carga em aberto: as saídas de hoje desde a última "nova carga". */
+  load: { startedAt: string | null; items: number; weightKg: number; itemsWithoutWeight: number; overweight: boolean };
+}
+
+export interface VehicleDetail extends Vehicle {
+  loadItems: Array<{ id: string; productName: string; unit: string | null; quantity: number; weightKg: number | null; customerName: string | null; occurredAt: string | null }>;
 }
 
 /** Cliente da empresa, com o que já comprou (saídas não estornadas). */

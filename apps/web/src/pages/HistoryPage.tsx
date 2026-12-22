@@ -5,7 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api, download } from '../api/client';
 import type { Movement, Page, Product } from '../api/types';
 import { Icon } from '../components/Icon';
-import { MovementAmount, TypeBadge } from '../components/stock/MovementBits';
+import { MovementAmount, MovementExtras, TypeBadge } from '../components/stock/MovementBits';
 import { Badge, Card, Chips, ConfirmDialog, Empty, Field, Notice, PageHeader, Pagination, QueryState, SearchInput, useToast } from '../components/ui';
 import { UpgradeSlot } from '../components/UpgradeSlot';
 import { track } from '../lib/analytics';
@@ -61,6 +61,8 @@ export function HistoryPage() {
   const productId = UUID.test(productParam) ? productParam.toLowerCase() : '';
   const customerParam = params.get('cliente') ?? '';
   const customerId = UUID.test(customerParam) ? customerParam.toLowerCase() : '';
+  const vehicleParam = params.get('caminhao') ?? '';
+  const vehicleId = UUID.test(vehicleParam) ? vehicleParam.toLowerCase() : '';
   const urlQuery = params.get('q') ?? '';
   const typeParam = params.get('tipo') ?? '';
   const type: TypeFilter = typeParam in DIRECTION ? (typeParam as keyof typeof DIRECTION) : 'todas';
@@ -102,6 +104,7 @@ export function HistoryPage() {
   const filters = {
     productId: productId || undefined,
     customerId: customerId || undefined,
+    vehicleId: vehicleId || undefined,
     q: urlQuery || undefined,
     direction: type === 'todas' ? undefined : DIRECTION[type],
     hideReversed: hideReversed ? 'true' : undefined,
@@ -111,7 +114,7 @@ export function HistoryPage() {
 
   const list = useQuery({
     // Na chave vão os valores da URL (texto); as datas são derivadas deles.
-    queryKey: [...inventoryKeys.movements(workspaceId), 'list', { productId, customerId, q: urlQuery, type, hideReversed, fromDay, toDay, page }],
+    queryKey: [...inventoryKeys.movements(workspaceId), 'list', { productId, customerId, vehicleId, q: urlQuery, type, hideReversed, fromDay, toDay, page }],
     queryFn: () => api.get<Page<Movement>>(`${base}/movements`, { ...filters, page, pageSize: PAGE_SIZE }),
     placeholderData: keepPreviousData,
     enabled: allowed,
@@ -188,14 +191,15 @@ export function HistoryPage() {
   const customerItems = customers.data?.items ?? [];
   const customerName = customerItems.find((item) => item.id === customerId)?.name ?? items.find((item) => item.customerId === customerId)?.customerName ?? null;
 
-  const filtered = customerId !== '' || productId !== '' || urlQuery !== '' || type !== 'todas' || hideReversed || fromDay !== '' || toDay !== '';
+  const vehicleName = items.find((item) => item.vehicleId === vehicleId)?.vehicleName ?? null;
+  const filtered = customerId !== '' || vehicleId !== '' || productId !== '' || urlQuery !== '' || type !== 'todas' || hideReversed || fromDay !== '' || toDay !== '';
   const productName = product.data?.name ?? items[0]?.productName ?? null;
   const canCancel = can('movimentacoes.cancelar');
   const today = new Date().toLocaleDateString('en-CA');
 
   const clearFilters = () => {
     setSearch('');
-    update({ produto: null, cliente: null, q: null, tipo: null, estornos: null, de: null, ate: null });
+    update({ produto: null, cliente: null, caminhao: null, q: null, tipo: null, estornos: null, de: null, ate: null });
   };
 
   const flags = (movement: Movement) => (
@@ -270,6 +274,19 @@ export function HistoryPage() {
         >
           Mostrando só as compras de{' '}
           {customerName ? <Link to={`/app/clientes/${customerId}`} className="strong">{customerName}</Link> : <strong>um cliente</strong>}.
+        </Notice>
+      )}
+
+      {vehicleId !== '' && (
+        <Notice
+          tone="info"
+          action={
+            <button type="button" className="btn btn--secondary btn--sm" onClick={() => update({ caminhao: null })}>
+              Ver todas as movimentações
+            </button>
+          }
+        >
+          Mostrando só as saídas de <strong>{vehicleName ?? 'um caminhão'}</strong>.
         </Notice>
       )}
 
@@ -355,6 +372,7 @@ export function HistoryPage() {
                           {flags(movement)}
                         </div>
                         {movement.customerName && <div className="product-row__meta">{customerLink(movement)}</div>}
+                        <MovementExtras movement={movement} className="product-row__meta" />
                         {movement.note && <div className="product-row__meta">{movement.note}</div>}
                       </td>
                       <td className="num">
@@ -381,6 +399,7 @@ export function HistoryPage() {
                     </div>
                     <div className="list__title" style={{ marginTop: 4 }}>{movement.productName}</div>
                     {movement.customerName && <div className="list__sub">{customerLink(movement)}</div>}
+                    <MovementExtras movement={movement} className="list__sub" />
                     {movement.note && <div className="list__sub">{movement.note}</div>}
                     <div className="list__sub">
                       {fmtDateTime(movement.occurredAt)}

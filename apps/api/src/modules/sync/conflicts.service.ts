@@ -39,10 +39,11 @@ const COLUNA_POR_CAMPO: Record<string, string> = {
   sku: 'sku',
   barcode: 'barcode',
   unitCost: 'unit_cost',
+  unitWeightKg: 'unit_weight_kg',
 };
 
 /** Campos guardados como número no banco. */
-const CAMPOS_NUMERICOS = new Set(['unitValue', 'minStock', 'unitCost']);
+const CAMPOS_NUMERICOS = new Set(['unitValue', 'minStock', 'unitCost', 'unitWeightKg']);
 
 /**
  * Conflitos que esperam decisão de uma pessoa.
@@ -212,6 +213,12 @@ export class ConflictsService {
             : edicao['unitCost'] === null
               ? null
               : String(edicao['unitCost']),
+        unitWeightKg:
+          edicao['unitWeightKg'] === undefined
+            ? undefined
+            : edicao['unitWeightKg'] === null
+              ? null
+              : String(edicao['unitWeightKg']),
         rev: atual.rev + 1,
         changeSeq: seq,
       })

@@ -18,11 +18,12 @@ import type {
   ListMovementsQuery,
   MovementsCsvQuery,
   ListProductsQuery,
+  ReturnLoanBody,
   UpdateProductBody,
 } from './inventory.schemas.js';
 import { csvCell } from '../export/export.service.js';
 import { TIME_ZONE, chartRange, inRange, rangeView, resolveRange, type RangeQuery } from './period.js';
-import { fractionMessage, hasFraction, isValidUnit, isWholeUnit } from './units.js';
+import { fractionMessage, hasFraction, isValidUnit, isWholeUnit, unitWeightKg } from './units.js';
 
 /**
  * Quem está operando, já autorizado pela rota: empresa, usuário, permissões
@@ -39,14 +40,14 @@ type Row = Record<string, unknown>;
 
 interface Operation {
   opId: string;
-  entity: 'produto' | 'movimentacao' | 'cliente';
+  entity: 'produto' | 'movimentacao' | 'cliente' | 'veiculo';
   op: 'upsert' | 'delete' | 'movement';
   entityId: string;
   baseRev?: number | null;
   payload: Record<string, unknown>;
 }
 
-const EDITABLE_FIELDS = ['name', 'description', 'unitValue', 'unitCost', 'minStock', 'unit', 'category', 'supplier', 'location', 'sku', 'barcode', 'photoHash'] as const;
+const EDITABLE_FIELDS = ['name', 'description', 'unitValue', 'unitCost', 'unitWeightKg', 'minStock', 'unit', 'category', 'supplier', 'location', 'sku', 'barcode', 'photoHash'] as const;
 type EditableField = (typeof EDITABLE_FIELDS)[number];
 
 const MOVEMENT_LABEL: Record<string, string> = {
@@ -60,6 +61,13 @@ const MOVEMENT_LABEL: Record<string, string> = {
   importacao: 'importação',
   cancelamento: 'estorno',
 };
+
+/**
+ * Entrada ou saída "de verdade" nos relatórios. Empréstimo e devolução ficam
+ * de fora (vão para "outros"): a furadeira que saiu e voltou não é venda nem
+ * compra, e contá-la inflaria os dois lados.
+ */
+const TRADE_SQL = sql`(m.type IN ('entrada','compra','saida','venda') AND m.loan_to IS NULL)`;
 
 /** Estoque baixo: a mesma regra da lista e dos relatórios do app. */
 const LOW_STOCK_SQL = sql`(p.quantity_cache <= 0 OR (p.min_stock > 0 AND p.quantity_cache <= p.min_stock))`;
@@ -96,6 +104,7 @@ function productView(row: Row) {
     quantity,
     unitValue: num(row['unit_value']),
     unitCost: numOrNull(row['unit_cost']),
+    unitWeightKg: numOrNull(row['unit_weight_kg']),
     minStock,
     unit: text(row['unit']),
     category: text(row['category']),
@@ -183,6 +192,7 @@ function movementFilters(query: MovementsCsvQuery): SQL {
   const filters: SQL[] = [sql`true`];
   if (query.productId) filters.push(sql`m.product_id = ${query.productId}`);
   if (query.customerId) filters.push(sql`m.customer_id = ${query.customerId}`);
+  if (query.vehicleId) filters.push(sql`m.vehicle_id = ${query.vehicleId}`);
   if (query.direction === 'in') filters.push(sql`m.quantity > 0`);
   if (query.direction === 'out') filters.push(sql`m.quantity < 0`);
   if (query.direction === 'adjust') filters.push(sql`m.type IN ('ajuste', 'edicao', 'cancelamento')`);
@@ -212,6 +222,7 @@ function movementsCte(workspaceId: string, productId?: string): SQL {
                sm.reverses_movement_id, sm.change_seq,
                sm.batch_code, sm.manufactured_on, sm.expires_on,
                sm.customer_id, sm.customer_name, sm.unit_value AS movement_unit_value,
+               sm.loan_to, sm.loan_due_on, sm.loan_movement_id, sm.vehicle_id, sm.vehicle_name, sm.weight_kg,
                p.name AS current_name, p.unit, p.deleted_at AS product_deleted_at, p.unit_value AS product_unit_value,
                CASE WHEN sm.product_id IS NULL OR p.id IS NULL THEN NULL ELSE
                  p.quantity_cache - coalesce(sum(sm.quantity) OVER (
@@ -255,6 +266,12 @@ function movementView(row: Row) {
     customerId: (row['customer_id'] as string | null) ?? null,
     customerName: text(row['customer_name']),
     unitValue: numOrNull(row['movement_unit_value']),
+    loanTo: text(row['loan_to']),
+    loanDueOn: (row['loan_due_on'] as string | null) ?? null,
+    loanMovementId: (row['loan_movement_id'] as string | null) ?? null,
+    vehicleId: (row['vehicle_id'] as string | null) ?? null,
+    vehicleName: text(row['vehicle_name']),
+    weightKg: numOrNull(row['weight_kg']),
     balanceAfter: row['balance_after'] === null || row['balance_after'] === undefined ? null : num(row['balance_after']),
     createdByName: text(row['created_by_name']),
     canCancel: !reversed && type !== 'cancelamento' && row['product_id'] !== null && row['product_deleted_at'] === null,
@@ -397,11 +414,17 @@ export class InventoryService {
     }
 
     const header = ['Data', 'Produto', 'Tipo', 'Quantidade', 'Unidade', 'Cliente', 'Valor unitário', 'Valor total', 'Situação', 'Lote', 'Observação', 'Registrado por'];
+    const views = rows.rows.map((row) => ({ row, view: movementView(row) }));
+    // Colunas dos controles opcionais só para quem os usa: a planilha dos
+    // outros continua idêntica.
+    const withLoans = views.some(({ view }) => view.loanTo !== null);
+    const withVehicles = views.some(({ view }) => view.vehicleId !== null);
+    if (withLoans) header.push('Emprestado para', 'Devolver até');
+    if (withVehicles) header.push('Caminhão', 'Peso (kg)');
     const lines = [header.map(csvCell).join(';')];
-    for (const row of rows.rows) {
-      const view = movementView(row);
+    for (const { row, view } of views) {
       // Valor só faz sentido na venda: entrada e ajuste não têm preço de venda.
-      const sale = view.type === 'saida' || view.type === 'venda';
+      const sale = (view.type === 'saida' || view.type === 'venda') && view.loanTo === null;
       const unitValue = sale ? (view.unitValue ?? numOrNull(row['product_unit_value'])) : null;
       const situation = view.reversedBy ? 'Estornada' : view.type === 'cancelamento' ? 'Estorno' : '';
       lines.push(
@@ -418,6 +441,8 @@ export class InventoryService {
           view.batchCode ?? '',
           view.note ?? '',
           view.createdByName ?? '',
+          ...(withLoans ? [view.loanTo ?? '', view.loanDueOn ? view.loanDueOn.split('-').reverse().join('/') : ''] : []),
+          ...(withVehicles ? [view.vehicleName ?? '', view.weightKg === null ? '' : decimal(view.weightKg)] : []),
         ]
           .map(csvCell)
           .join(';'),
@@ -581,18 +606,18 @@ export class InventoryService {
       // preço unitário atual do produto: é estimativa, não faturamento.
       tx.execute<Row>(sql`
         SELECT
-          count(*) FILTER (WHERE m.type IN ('entrada','compra','saida','venda') AND m.quantity > 0)::int AS entries,
-          coalesce(sum(m.quantity) FILTER (WHERE m.type IN ('entrada','compra','saida','venda') AND m.quantity > 0), 0) AS entries_quantity,
-          coalesce(sum(m.quantity * coalesce(p.unit_value, 0)) FILTER (WHERE m.type IN ('entrada','compra','saida','venda') AND m.quantity > 0), 0) AS entries_value,
-          count(*) FILTER (WHERE m.type IN ('entrada','compra','saida','venda') AND m.quantity < 0)::int AS exits,
-          coalesce(sum(-m.quantity) FILTER (WHERE m.type IN ('entrada','compra','saida','venda') AND m.quantity < 0), 0) AS exits_quantity,
-          coalesce(sum(-m.quantity * coalesce(p.unit_value, 0)) FILTER (WHERE m.type IN ('entrada','compra','saida','venda') AND m.quantity < 0), 0) AS exits_value,
+          count(*) FILTER (WHERE ${TRADE_SQL} AND m.quantity > 0)::int AS entries,
+          coalesce(sum(m.quantity) FILTER (WHERE ${TRADE_SQL} AND m.quantity > 0), 0) AS entries_quantity,
+          coalesce(sum(m.quantity * coalesce(p.unit_value, 0)) FILTER (WHERE ${TRADE_SQL} AND m.quantity > 0), 0) AS entries_value,
+          count(*) FILTER (WHERE ${TRADE_SQL} AND m.quantity < 0)::int AS exits,
+          coalesce(sum(-m.quantity) FILTER (WHERE ${TRADE_SQL} AND m.quantity < 0), 0) AS exits_quantity,
+          coalesce(sum(-m.quantity * coalesce(p.unit_value, 0)) FILTER (WHERE ${TRADE_SQL} AND m.quantity < 0), 0) AS exits_value,
           -- Lucro estimado das saídas: (preço − custo) atuais do produto. Saída
           -- de produto sem custo fica de fora e aparece à parte, em valor.
-          coalesce(sum(-m.quantity * (p.unit_value - p.unit_cost)) FILTER (WHERE m.type IN ('entrada','compra','saida','venda') AND m.quantity < 0 AND p.unit_cost IS NOT NULL), 0) AS exits_profit,
-          coalesce(sum(-m.quantity * coalesce(p.unit_value, 0)) FILTER (WHERE m.type IN ('entrada','compra','saida','venda') AND m.quantity < 0 AND p.unit_cost IS NULL), 0) AS exits_value_without_cost,
-          count(*) FILTER (WHERE m.type NOT IN ('entrada','compra','saida','venda'))::int AS others,
-          coalesce(sum(m.quantity * coalesce(p.unit_value, 0)) FILTER (WHERE m.type NOT IN ('entrada','compra','saida','venda')), 0) AS others_value
+          coalesce(sum(-m.quantity * (p.unit_value - p.unit_cost)) FILTER (WHERE ${TRADE_SQL} AND m.quantity < 0 AND p.unit_cost IS NOT NULL), 0) AS exits_profit,
+          coalesce(sum(-m.quantity * coalesce(p.unit_value, 0)) FILTER (WHERE ${TRADE_SQL} AND m.quantity < 0 AND p.unit_cost IS NULL), 0) AS exits_value_without_cost,
+          count(*) FILTER (WHERE NOT ${TRADE_SQL})::int AS others,
+          coalesce(sum(m.quantity * coalesce(p.unit_value, 0)) FILTER (WHERE NOT ${TRADE_SQL}), 0) AS others_value
         FROM stock_movements m
         LEFT JOIN products p ON p.workspace_id = m.workspace_id AND p.id = m.product_id
         WHERE m.workspace_id = ${workspaceId} AND ${inRange(sql`m.occurred_at`, range)}
@@ -605,7 +630,7 @@ export class InventoryService {
         WHERE m.workspace_id = ${workspaceId}
           -- Mesmo recorte dos totais acima: só entradas e saídas lançadas
           -- como tal, para o gráfico fechar com os números do período.
-          AND m.type IN ('entrada','compra','saida','venda')
+          AND ${TRADE_SQL}
           AND ${chartRange(sql`m.occurred_at`, range)}
         GROUP BY 1 ORDER BY 1
       `),
@@ -672,8 +697,8 @@ export class InventoryService {
   async analysis(tx: Transaction, workspaceId: string) {
     const rows = await tx.execute<Row>(sql`
       SELECT p.id, p.name, p.quantity_cache, p.min_stock, p.unit,
-             coalesce(sum(-m.quantity) FILTER (WHERE m.quantity < 0), 0) AS outflow,
-             coalesce(sum(m.quantity) FILTER (WHERE m.quantity >= 0), 0) AS inflow,
+             coalesce(sum(-m.quantity) FILTER (WHERE m.quantity < 0 AND m.loan_to IS NULL), 0) AS outflow,
+             coalesce(sum(m.quantity) FILTER (WHERE m.quantity >= 0 AND m.loan_to IS NULL), 0) AS inflow,
              min(m.occurred_at) AS first_movement
       FROM products p
       JOIN stock_movements m ON m.workspace_id = p.workspace_id AND m.product_id = p.id
@@ -871,6 +896,7 @@ export class InventoryService {
       quantity: num(row['quantity_cache']),
       unitValue: 'unitValue' in overrides ? overrides.unitValue : num(row['unit_value']),
       unitCost: 'unitCost' in overrides ? overrides.unitCost : numOrNull(row['unit_cost']),
+      unitWeightKg: 'unitWeightKg' in overrides ? overrides.unitWeightKg : numOrNull(row['unit_weight_kg']),
       minStock: 'minStock' in overrides ? overrides.minStock : num(row['min_stock']),
       unit: 'unit' in overrides ? overrides.unit : row['unit'],
       category: 'category' in overrides ? overrides.category : row['category'],
@@ -890,6 +916,8 @@ export class InventoryService {
         return num(row['unit_value']);
       case 'unitCost':
         return numOrNull(row['unit_cost']);
+      case 'unitWeightKg':
+        return numOrNull(row['unit_weight_kg']);
       case 'minStock':
         return num(row['min_stock']);
       case 'photoHash':
@@ -938,6 +966,7 @@ export class InventoryService {
         quantity: body.quantity,
         unitValue: body.unitValue,
         ...(body.unitCost !== undefined && body.unitCost !== null ? { unitCost: body.unitCost } : {}),
+        ...(body.unitWeightKg ? { unitWeightKg: body.unitWeightKg } : {}),
         minStock: body.minStock,
         unit,
         category: body.category || null,
@@ -1138,6 +1167,8 @@ export class InventoryService {
         occurredAt,
         note: body.note || null,
         ...(body.type === 'saida' && body.customerId ? await this.customerPayload(tx, ctx.workspaceId, body.customerId) : {}),
+        ...(body.type === 'saida' && body.loanTo ? { loanTo: body.loanTo, loanDueOn: body.loanDueOn ?? null } : {}),
+        ...(body.type === 'saida' && body.vehicleId ? await this.vehiclePayload(tx, ctx.workspaceId, body.vehicleId, product, body) : {}),
         // Saída não escolhe lote: o que sai é decidido pela validade (FEFO),
         // então guardar lote numa saída só criaria um segundo saldo possível.
         ...(body.type === 'entrada' ? this.batchPayload(body) : {}),
@@ -1174,6 +1205,17 @@ export class InventoryService {
       throw new AppError(409, ErrorCode.CONFLICT, 'Esta movimentação já foi cancelada.');
     }
 
+    // Estornar a saída de algo que já voltou devolveria a mercadoria duas vezes.
+    if (original['loan_to'] && !original['loan_movement_id']) {
+      const returned = await tx.execute<{ total: string }>(sql`
+        SELECT coalesce(sum(quantity), 0) AS total FROM stock_movements
+        WHERE workspace_id = ${ctx.workspaceId} AND loan_movement_id = ${movementId}
+      `);
+      if (num(returned.rows[0]?.total) > 0) {
+        throw new AppError(409, ErrorCode.CONFLICT, 'Este empréstimo já teve devolução. Estorne a devolução antes.');
+      }
+    }
+
     const reversal = -num(original['quantity']);
     if (num(product['quantity_cache']) + reversal < 0) {
       throw new AppError(409, ErrorCode.CONFLICT, 'O cancelamento deixaria o estoque negativo.');
@@ -1199,6 +1241,14 @@ export class InventoryService {
         customerId: (original['customer_id'] as string | null) ?? null,
         customerName: (original['customer_name'] as string | null) ?? null,
         unitValue: numOrNull(original['unit_value']),
+        // Empréstimo: o estorno da devolução precisa apontar para a mesma
+        // saída, para o que falta devolver voltar a contar.
+        loanTo: (original['loan_to'] as string | null) ?? null,
+        loanDueOn: (original['loan_due_on'] as string | null) ?? null,
+        loanMovementId: (original['loan_movement_id'] as string | null) ?? null,
+        vehicleId: (original['vehicle_id'] as string | null) ?? null,
+        vehicleName: (original['vehicle_name'] as string | null) ?? null,
+        weightKg: numOrNull(original['weight_kg']),
         // Sem isto o estorno de uma entrada tiraria do saldo do produto sem
         // tirar do lote: a conta de validade continuaria contando mercadoria
         // que voltou para o fornecedor.
@@ -1222,6 +1272,86 @@ export class InventoryService {
     const customer = rows.rows[0];
     if (!customer) throw notFound('Cliente não encontrado.');
     return { customerId, customerName: customer['name'] as string };
+  }
+
+  /**
+   * Caminhão e peso da saída. Sem peso informado, calcula pelo produto; se o
+   * produto também não tem peso, fica nulo — nunca zero.
+   */
+  private async vehiclePayload(
+    tx: Transaction,
+    workspaceId: string,
+    vehicleId: string,
+    product: Row,
+    body: { quantity: number; weightKg?: number | null },
+  ) {
+    const rows = await tx.execute<Row>(
+      sql`SELECT name FROM vehicles WHERE workspace_id = ${workspaceId} AND id = ${vehicleId} AND deleted_at IS NULL`,
+    );
+    const vehicle = rows.rows[0];
+    if (!vehicle) throw notFound('Caminhão não encontrado.');
+    const perUnit = unitWeightKg(product['unit'] as string | null, numOrNull(product['unit_weight_kg']));
+    const weightKg = body.weightKg ?? (perUnit === null ? null : Math.round(perUnit * body.quantity * 10_000) / 10_000);
+    return { vehicleId, vehicleName: vehicle['name'] as string, weightKg };
+  }
+
+  /**
+   * Devolução: uma entrada ligada à saída do empréstimo, inteira ou em parte.
+   * O nome vai copiado para o histórico dizer quem devolveu sem outra consulta.
+   */
+  async returnLoan(tx: Transaction, ctx: InventoryContext, loanId: string, body: ReturnLoanBody) {
+    const rows = await tx.execute<Row>(
+      sql`SELECT * FROM stock_movements WHERE workspace_id = ${ctx.workspaceId} AND id = ${loanId}`,
+    );
+    const loan = rows.rows[0];
+    if (!loan || !loan['loan_to'] || loan['loan_movement_id'] || num(loan['quantity']) >= 0) throw notFound('Empréstimo não encontrado.');
+    if (!loan['product_id']) throw new AppError(409, ErrorCode.CONFLICT, 'O produto deste empréstimo não existe mais.');
+    const productId = loan['product_id'] as string;
+    // O lock do produto põe duas devoluções simultâneas em fila.
+    const product = await this.lockProduct(tx, ctx.workspaceId, productId);
+
+    const movementId = body.id ?? randomUUID();
+    const repeated = await tx.execute(
+      sql`SELECT 1 FROM stock_movements WHERE workspace_id = ${ctx.workspaceId} AND id = ${movementId} AND loan_movement_id = ${loanId}`,
+    );
+    if (repeated.rows.length > 0) return { movementId, product: await this.getProduct(tx, ctx.workspaceId, productId) };
+
+    const state = await tx.execute<Row>(sql`
+      SELECT coalesce(sum(quantity) FILTER (WHERE loan_movement_id = ${loanId}), 0) AS returned,
+             bool_or(reverses_movement_id = ${loanId}) AS reversed
+      FROM stock_movements
+      WHERE workspace_id = ${ctx.workspaceId} AND (loan_movement_id = ${loanId} OR reverses_movement_id = ${loanId})
+    `);
+    if (state.rows[0]?.['reversed'] === true) throw new AppError(409, ErrorCode.CONFLICT, 'Este empréstimo foi estornado.');
+    const pending = Math.round((-num(loan['quantity']) - num(state.rows[0]?.['returned'])) * 10_000) / 10_000;
+    if (pending <= 0) throw new AppError(409, ErrorCode.CONFLICT, 'Este empréstimo já foi devolvido.');
+    const quantity = body.quantity ?? pending;
+    this.validateUnit(product['unit'] as string | null, quantity);
+    if (quantity > pending) {
+      throw new AppError(409, ErrorCode.CONFLICT, 'A devolução é maior do que falta devolver.', { extra: { pending } });
+    }
+
+    const now = Date.now();
+    const operation: Operation = {
+      opId: derivedUuid(`web:return:${movementId}`),
+      entity: 'movimentacao',
+      op: 'movement',
+      entityId: movementId,
+      payload: {
+        id: movementId,
+        productId,
+        productName: product['name'],
+        changeType: 'entrada',
+        quantity,
+        occurredAt: body.occurredAt ? Math.min(body.occurredAt.getTime(), now) : now,
+        note: body.note || null,
+        loanTo: loan['loan_to'],
+        loanMovementId: loanId,
+      },
+    };
+    const results = await this.push(tx, ctx, [operation]);
+    this.assertApplied(results.get(operation.opId));
+    return { movementId, product: await this.getProduct(tx, ctx.workspaceId, productId) };
   }
 
   /** Edição em massa: ajuste de quantidade, categoria ou fornecedor. */

@@ -28,6 +28,8 @@ export const productFieldsSchema = z.object({
   unitValue: quantity.nonnegative().max(999_999_999).default(0),
   /** Preço de custo por unidade; `null` = não informado (fica fora das contas de lucro). */
   unitCost: quantity.nonnegative('O custo não pode ser negativo.').max(999_999_999).nullish(),
+  /** Peso de uma unidade em kg, para a carga do caminhão; `null` = não informado. */
+  unitWeightKg: quantity.nonnegative('O peso não pode ser negativo.').max(999_999).nullish(),
   minStock: quantity.nonnegative().max(999_999_999).default(0),
   unit: optionalText(30),
   category: optionalText(120),
@@ -101,6 +103,8 @@ export const listMovementsQuerySchema = z
     direction: z.enum(['in', 'out', 'adjust']).optional(),
     /** Só as saídas (e estornos) ligadas a este cliente. */
     customerId: z.string().uuid().optional(),
+    /** Só as saídas (e estornos) deste caminhão. */
+    vehicleId: z.string().uuid().optional(),
     from: z.coerce.date().optional(),
     to: z.coerce.date().optional(),
     /**
@@ -127,6 +131,12 @@ export const createMovementBodySchema = z
     occurredAt: z.coerce.date().optional(),
     /** Cliente da saída (opcional; ignorado em entradas). */
     customerId: z.string().uuid().nullish(),
+    /** Empréstimo: quem está levando. Preenchido, a saída espera devolução. */
+    loanTo: optionalText(200),
+    loanDueOn: calendarDay.nullish(),
+    /** Caminhão da saída; o peso é calculado pelo produto se não vier. */
+    vehicleId: z.string().uuid().nullish(),
+    weightKg: quantity.nonnegative('O peso não pode ser negativo.').max(999_999_999).nullish(),
   })
   .merge(batchFieldsSchema)
   .strict();
@@ -217,6 +227,52 @@ export const customerReportQuerySchema = rangeQuery('30d');
 /** Ficha do cliente: os números do período (padrão: desde sempre). */
 export const customerDetailQuerySchema = rangeQuery('all');
 
+// ---------------------------------------------------------------------------
+// Empréstimos
+// ---------------------------------------------------------------------------
+
+export const listLoansQuerySchema = z
+  .object({
+    /** open = falta devolver; overdue = passou da data; closed = já voltou tudo. */
+    filter: z.enum(['open', 'overdue', 'closed']).default('open'),
+    /** Busca por quem levou ou pelo produto. */
+    q: z.string().trim().max(200).optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    pageSize: z.coerce.number().int().min(1).max(200).default(50),
+  })
+  .strict();
+
+export const returnLoanBodySchema = z
+  .object({
+    /** Gerado pelo cliente para que repetir o envio não devolva duas vezes. */
+    id: z.string().uuid().optional(),
+    /** Ausente = devolve tudo o que falta. */
+    quantity: quantity.positive('A quantidade deve ser maior que zero.').max(999_999_999).optional(),
+    note: z.string().trim().max(2000).optional(),
+    occurredAt: z.coerce.date().optional(),
+  })
+  .strict();
+
+// ---------------------------------------------------------------------------
+// Caminhões
+// ---------------------------------------------------------------------------
+
+export const vehicleParams = workspaceParams.extend({ vehicleId: z.string().uuid() });
+
+const vehicleFields = {
+  name: z.string().trim().min(1, 'Informe o nome do caminhão.').max(200),
+  plate: optionalText(20),
+  maxWeightKg: quantity.positive('O peso máximo deve ser maior que zero.').max(999_999_999).nullish(),
+  note: optionalText(2000),
+};
+
+export const createVehicleBodySchema = z.object({ id: z.string().uuid().optional(), ...vehicleFields }).strict();
+export const updateVehicleBodySchema = z.object(vehicleFields).partial().strict();
+
+export type ListLoansQuery = z.infer<typeof listLoansQuerySchema>;
+export type ReturnLoanBody = z.infer<typeof returnLoanBodySchema>;
+export type CreateVehicleBody = z.infer<typeof createVehicleBodySchema>;
+export type UpdateVehicleBody = z.infer<typeof updateVehicleBodySchema>;
 export type CreateCustomerBody = z.infer<typeof createCustomerBodySchema>;
 export type UpdateCustomerBody = z.infer<typeof updateCustomerBodySchema>;
 export type ListCustomersQuery = z.infer<typeof listCustomersQuerySchema>;

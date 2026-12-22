@@ -37,6 +37,8 @@ export const products = pgTable(
     unitValue: numeric('unit_value', quantity).notNull().default('0'),
     /** Preço de custo por unidade; nulo = custo não informado (fica fora das contas de lucro). */
     unitCost: numeric('unit_cost', quantity),
+    /** Peso de uma unidade em kg; nulo = não informado. Usado na carga do caminhão. */
+    unitWeightKg: numeric('unit_weight_kg', quantity),
     /** Projeção do saldo; a verdade é a soma de `stockMovements`. */
     quantityCache: numeric('quantity_cache', quantity).notNull().default('0'),
     minStock: numeric('min_stock', quantity).notNull().default('0'),
@@ -117,6 +119,19 @@ export const stockMovements = pgTable(
     customerName: text('customer_name'),
     /** Valor unitário do produto no lançamento (retrato para os relatórios). */
     unitValue: numeric('unit_value', quantity),
+
+    /**
+     * Empréstimo: quem levou e quando deve voltar. Na devolução (uma entrada),
+     * `loanMovementId` aponta para a saída original e o nome vai copiado.
+     */
+    loanTo: text('loan_to'),
+    loanDueOn: date('loan_due_on'),
+    loanMovementId: uuid('loan_movement_id'),
+
+    /** Caminhão da saída (id e cópia do nome) e o peso total dela, em kg. */
+    vehicleId: uuid('vehicle_id'),
+    vehicleName: text('vehicle_name'),
+    weightKg: numeric('weight_kg', quantity),
 
     reversesMovementId: uuid('reverses_movement_id'),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
@@ -368,5 +383,32 @@ export const customers = pgTable(
   (table) => ({
     syncIdx: index('customers_sync_idx').on(table.workspaceId, table.changeSeq),
     workspaceIdUnique: unique('customers_workspace_id_unique').on(table.workspaceId, table.id),
+  }),
+);
+
+/** Caminhões da empresa, com o peso que cada um aguenta (opcional). */
+export const vehicles = pgTable(
+  'vehicles',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    plate: text('plate'),
+    maxWeightKg: numeric('max_weight_kg', quantity),
+    note: text('note'),
+    /** Começo da carga em aberto (ver a migration 0045). */
+    loadStartedAt: timestamp('load_started_at', tz),
+    changeSeq: bigint('change_seq', { mode: 'number' }).notNull(),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', tz).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', tz).notNull().defaultNow(),
+    deletedAt: timestamp('deleted_at', tz),
+    deletedBy: uuid('deleted_by').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (table) => ({
+    syncIdx: index('vehicles_sync_idx').on(table.workspaceId, table.changeSeq),
+    workspaceIdUnique: unique('vehicles_workspace_id_unique').on(table.workspaceId, table.id),
   }),
 );

@@ -42,14 +42,14 @@ function formatValue(field: string | null, value: unknown, currency: string): Re
   if (isBlank(value)) return <span className="faint">(vazio)</span>;
   if (typeof value === 'object') return <span className="faint">—</span>;
   if (field === 'unitValue' || field === 'unitCost') return fmtMoney(Number(value), currency);
-  if (field === 'minStock') return fmtQuantity(Number(value));
+  if (field === 'minStock' || field === 'unitWeightKg') return fmtQuantity(Number(value));
   return String(value);
 }
 
 /** Dois valores são "o mesmo" para quem lê? (vazio = nulo; "3" = 3 nos campos numéricos) */
 function sameValue(field: string, a: unknown, b: unknown): boolean {
   if (isBlank(a) && isBlank(b)) return true;
-  if (field === 'unitValue' || field === 'unitCost' || field === 'minStock') return Number(a ?? 0) === Number(b ?? 0);
+  if (field === 'unitValue' || field === 'unitCost' || field === 'minStock' || field === 'unitWeightKg') return Number(a ?? 0) === Number(b ?? 0);
   return String(a ?? '') === String(b ?? '');
 }
 

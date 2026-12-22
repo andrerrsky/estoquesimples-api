@@ -12,6 +12,8 @@ export const inventoryKeys = {
   facets: (workspaceId: string) => ['inventory', workspaceId, 'facets'] as const,
   movements: (workspaceId: string) => ['inventory', workspaceId, 'movements'] as const,
   batches: (workspaceId: string) => ['inventory', workspaceId, 'batches'] as const,
+  loans: (workspaceId: string) => ['inventory', workspaceId, 'loans'] as const,
+  vehicles: (workspaceId: string) => ['inventory', workspaceId, 'vehicles'] as const,
   reports: (workspaceId: string) => ['inventory', workspaceId, 'reports'] as const,
   conflicts: (workspaceId: string) => ['inventory', workspaceId, 'conflicts'] as const,
   // Dentro de 'inventory': uma venda muda os totais do cliente, então a

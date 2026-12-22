@@ -66,6 +66,8 @@ export const productInputSchema = z
      * número = novo custo.
      */
     unitCost: quantidade.nonnegative().nullish(),
+    /** Peso de uma unidade em kg. Mesma regra do custo: ausente = "não mexi". */
+    unitWeightKg: quantidade.nonnegative().nullish(),
     // Milissegundos do relógio do aparelho. Informativo apenas.
     updatedAt: z.number().int().nonnegative().optional(),
     deletedAt: z.number().int().nonnegative().nullish(),
@@ -133,6 +135,17 @@ export const movementInputSchema = z
     customerName: texto(200).nullish(),
     /** Valor unitário do produto no momento da saída, para os relatórios. */
     unitValue: quantidade.nonnegative().nullish(),
+    /**
+     * Empréstimo (app 57+): quem levou e até quando. Na devolução, que é uma
+     * entrada, `loanMovementId` é a saída que está voltando.
+     */
+    loanTo: texto(200).nullish(),
+    loanDueOn: diaDoCalendario.nullish(),
+    loanMovementId: z.string().uuid().nullish(),
+    /** Caminhão da saída (app 57+) e o peso total dela, em kg. */
+    vehicleId: z.string().uuid().nullish(),
+    vehicleName: texto(200).nullish(),
+    weightKg: quantidade.nonnegative().nullish(),
   })
   .strict();
 
@@ -152,7 +165,21 @@ export const customerInputSchema = z
   })
   .strict();
 
-/** Lápide de cliente. */
+/** Cadastro de caminhão: como o cliente, a última gravação que chega vale. */
+export const vehicleInputSchema = z
+  .object({
+    id: z.string().uuid(),
+    name: textoObrigatorio(200),
+    plate: texto(20).nullish(),
+    maxWeightKg: quantidade.positive().max(999_999_999).nullish(),
+    note: texto(2000).nullish(),
+    /** Começo da carga em aberto (ms). Ausente = "não mexi na carga". */
+    loadStartedAt: z.number().int().nonnegative().nullish(),
+    updatedAt: z.number().int().nonnegative().optional(),
+  })
+  .strict();
+
+/** Lápide de cliente e de caminhão. */
 export const customerTombstoneSchema = z
   .object({
     id: z.string().uuid(),
@@ -219,6 +246,7 @@ export const completeUploadResponseSchema = z.object({
 export const ENTITY_PRODUTO = 'produto';
 export const ENTITY_MOVIMENTACAO = 'movimentacao';
 export const ENTITY_CLIENTE = 'cliente';
+export const ENTITY_VEICULO = 'veiculo';
 
 /**
  * Lápide de produto. Só o essencial: quem foi excluído não tem mais atributos
@@ -246,7 +274,7 @@ export const productTombstoneSchema = z
 export const operationSchema = z
   .object({
     opId: z.string().uuid(),
-    entity: z.enum([ENTITY_PRODUTO, ENTITY_MOVIMENTACAO, ENTITY_CLIENTE]),
+    entity: z.enum([ENTITY_PRODUTO, ENTITY_MOVIMENTACAO, ENTITY_CLIENTE, ENTITY_VEICULO]),
     op: z.enum(['upsert', 'delete', 'movement']),
     entityId: z.string().uuid(),
     baseRev: z.number().int().nonnegative().nullish(),
@@ -258,7 +286,7 @@ export const operationSchema = z
      * o mesmo lote, nunca mais conseguiria sincronizar nada. Foi assim que
      * uma empresa ficou com o estoque preso no celular desde 06/11/2026.
      */
-    payload: z.union([productLooseSchema, productTombstoneSchema, movementInputSchema, customerInputSchema, customerTombstoneSchema]),
+    payload: z.union([productLooseSchema, productTombstoneSchema, movementInputSchema, customerInputSchema, vehicleInputSchema, customerTombstoneSchema]),
   })
   .strict();
 
@@ -320,10 +348,10 @@ export const pullQuerySchema = z
   .strict();
 
 export const changeSchema = z.object({
-  // Versões do app anteriores à 54 ignoram `cliente` (RemoteChanges devolve
-  // IGNORADA para entidade desconhecida), então a terceira entidade não
-  // exigiu subir a versão do protocolo.
-  entity: z.enum([ENTITY_PRODUTO, ENTITY_MOVIMENTACAO, ENTITY_CLIENTE]),
+  // Versões do app anteriores à 54 ignoram `cliente`, e as anteriores à 57
+  // ignoram `veiculo` (RemoteChanges devolve IGNORADA para entidade
+  // desconhecida): entidade nova não exige subir a versão do protocolo.
+  entity: z.enum([ENTITY_PRODUTO, ENTITY_MOVIMENTACAO, ENTITY_CLIENTE, ENTITY_VEICULO]),
   changeSeq: z.string(),
   deleted: z.boolean(),
   data: z.record(z.unknown()),

@@ -1,10 +1,22 @@
 import { useMutation } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 
 import { api } from '../api/client';
+import { PlanTag } from '../components/FeatureOffer';
 import { Card, Notice, PageHeader, useToast } from '../components/ui';
 import { track } from '../lib/analytics';
 import { useCurrentWorkspace } from '../workspace/WorkspaceProvider';
+
+import '../styles/pages-stock.css';
+
+/** Chave em `settings` da empresa → evento e nome usado nos avisos. */
+const CONTROLS = {
+  trackBatches: { event: 'options.batches', label: 'Controle de lote e validade' },
+  trackLoans: { event: 'options.loans', label: 'Controle de empréstimos' },
+  trackVehicles: { event: 'options.vehicles', label: 'Controle de caminhões' },
+} as const;
+type Control = keyof typeof CONTROLS;
 
 /**
  * Opções da empresa.
@@ -15,32 +27,35 @@ import { useCurrentWorkspace } from '../workspace/WorkspaceProvider';
  * mundo da equipe) fica aqui; o que é de cada pessoa continua em Minha conta.
  */
 export function OptionsPage() {
-  const { workspaceId, workspace, tracksBatches, refresh, can } = useCurrentWorkspace();
+  const { workspaceId, workspace, loansEnabled, vehiclesEnabled, refresh, can } = useCurrentWorkspace();
   const toast = useToast();
-  const [batches, setBatches] = useState(tracksBatches);
+  /** Valor marcado enquanto a gravação não volta. */
+  const [pending, setPending] = useState<Partial<Record<Control, boolean>>>({});
   const pode = can('workspace.configurar');
 
   const save = useMutation({
-    mutationFn: (value: boolean) =>
+    mutationFn: ({ control, value }: { control: Control; value: boolean }) =>
       api.patch(`/v1/workspaces/${workspaceId}`, {
         // `settings` é substituído inteiro: o que já estava lá precisa voltar.
-        settings: { ...workspace.settings, trackBatches: value },
+        settings: { ...workspace.settings, [control]: value },
       }),
-    onSuccess: async (_result, value) => {
+    onSuccess: async (_result, { control, value }) => {
       await refresh();
-      track('options.batches', { enabled: value });
-      toast.push(value ? 'Controle de lote e validade ligado.' : 'Controle de lote e validade desligado.');
+      track(CONTROLS[control].event, { enabled: value });
+      toast.push(`${CONTROLS[control].label} ${value ? 'ligado' : 'desligado'}.`);
     },
-    onError: (caught) => {
-      setBatches(tracksBatches);
-      toast.error(caught);
-    },
+    onError: (caught) => toast.error(caught),
+    onSettled: () => setPending({}),
   });
 
-  const toggle = (value: boolean) => {
-    setBatches(value);
-    save.mutate(value);
-  };
+  const control = (key: Control) => ({
+    checked: pending[key] ?? workspace.settings?.[key] === true,
+    busy: !pode || save.isPending,
+    onChange: (value: boolean) => {
+      setPending({ [key]: value });
+      save.mutate({ control: key, value });
+    },
+  });
 
   return (
     <div className="page">
@@ -48,25 +63,91 @@ export function OptionsPage() {
 
       {!pode && <Notice tone="info">Seu papel não permite mudar as opções da empresa.</Notice>}
 
-      <Card title="Lote e validade" subtitle="Para quem trabalha com produto que vence">
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={batches}
-            disabled={!pode || save.isPending}
-            onChange={(event) => toggle(event.target.checked)}
-          />
-          <span>Perguntar lote, fabricação e validade nas entradas</span>
-        </label>
-        <p className="muted" style={{ marginTop: 12 }}>
+      <OptionCard
+        title="Lote e validade"
+        subtitle="Para quem trabalha com produto que vence"
+        label="Perguntar lote, fabricação e validade nas entradas"
+        {...control('trackBatches')}
+      >
+        <p className="muted">
           Ligado, cada entrada de estoque pode registrar o lote e a validade da mercadoria, e a tela
           <strong> Validades</strong> mostra o que vence primeiro. O que sai do estoque continua saindo sem escolher
           lote: a conta usa a regra da prateleira, o que vence antes sai antes.
         </p>
+      </OptionCard>
+
+      <OptionCard
+        title="Empréstimo e devolução"
+        subtitle="Para ferramentas e equipamentos que saem e voltam"
+        label="Permitir marcar uma saída como “Vai ser devolvido”"
+        planOnly
+        allowed={loansEnabled}
+        origin="opcoes_emprestimos"
+        {...control('trackLoans')}
+      >
         <p className="muted">
-          Desligado, os campos desaparecem e nada do que já foi registrado se perde.
+          Na saída, informe quem está levando e, se quiser, até quando. A tela <strong>Empréstimos</strong> mostra o que
+          falta devolver e o que atrasou, e a baixa é feita em um toque. Empréstimo não conta como venda nos relatórios.
         </p>
-      </Card>
+      </OptionCard>
+
+      <OptionCard
+        title="Caminhões"
+        subtitle="Para quem entrega e precisa respeitar o peso"
+        label="Escolher o caminhão na saída e somar o peso da carga"
+        planOnly
+        allowed={vehiclesEnabled}
+        origin="opcoes_caminhoes"
+        {...control('trackVehicles')}
+      >
+        <p className="muted">
+          Cadastre cada caminhão com o peso que ele aguenta. A cada saída, o sistema soma a carga e avisa se passar do
+          limite. O peso vem do cadastro do produto, então você não faz conta.
+        </p>
+      </OptionCard>
+
+      <p className="caption">Desligar qualquer controle só esconde os campos. Nada do que já foi registrado se perde.</p>
     </div>
+  );
+}
+
+function OptionCard({
+  title,
+  subtitle,
+  label,
+  checked,
+  busy,
+  onChange,
+  planOnly = false,
+  allowed = true,
+  origin,
+  children,
+}: {
+  title: string;
+  subtitle: string;
+  label: string;
+  checked: boolean;
+  busy: boolean;
+  onChange: (value: boolean) => void;
+  /** Recurso do plano Equipe: sem ele, dá para conhecer e desligar, não ligar. */
+  planOnly?: boolean;
+  allowed?: boolean;
+  origin?: string;
+  children: ReactNode;
+}) {
+  const locked = planOnly && !allowed;
+  return (
+    <Card title={title} subtitle={subtitle} actions={locked ? <PlanTag /> : undefined}>
+      <label className="checkbox option-check">
+        <input type="checkbox" checked={checked} disabled={busy || (locked && !checked)} onChange={(event) => onChange(event.target.checked)} />
+        <span>{label}</span>
+      </label>
+      <div style={{ marginTop: 12 }}>{children}</div>
+      {locked && (
+        <Link to={`/app/plano?origem=${origin}`} className="btn btn--secondary btn--sm" style={{ marginTop: 12 }}>
+          Conhecer o plano Equipe
+        </Link>
+      )}
+    </Card>
   );
 }
