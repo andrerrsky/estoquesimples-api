@@ -18,10 +18,20 @@ export const inviteSchema = z.object({
   expiresAt: z.string(),
   createdAt: z.string(),
   acceptedAt: z.string().nullable(),
+  /** Link para copiar ou mandar pelo WhatsApp. Só em convite pendente e para quem pode convidar. */
+  link: z.string().nullable(),
 });
 
 export const invitesResponseSchema = z.object({
   invites: z.array(inviteSchema),
+});
+
+export const myInvitesResponseSchema = z.object({
+  invites: z.array(
+    z.object({ id: z.string().uuid(), workspaceName: z.string(), roleKey: z.string(), expiresAt: z.string() }),
+  ),
+  /** Há convite, mas o e-mail da conta ainda não foi confirmado. */
+  needsEmailVerification: z.boolean(),
 });
 
 export const inviteTokenParamsSchema = z.object({

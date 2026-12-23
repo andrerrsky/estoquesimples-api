@@ -10,6 +10,7 @@ import { initials } from '../lib/format';
 import { ROLE_LABEL } from '../lib/labels';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { BrandMark } from './BrandMark';
+import { MyInvites, useMyInvites } from './MyInvites';
 import { PromoBar } from './PromoBar';
 import { Icon, type IconName } from './Icon';
 import { SyncButton } from './SyncButton';
@@ -77,6 +78,7 @@ export function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
   const unread = useUnreadNotifications();
+  const invitedUnverified = useMyInvites().data?.needsEmailVerification ?? false;
   const [moreOpen, setMoreOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const newVersion = useNewVersion();
@@ -244,7 +246,8 @@ export function AppShell() {
             </Notice>
           </div>
         )}
-        {user && !user.emailVerified && !location.pathname.startsWith('/app/conta') && emailReminderDue(user.createdAt) && (
+        <MyInvites />
+        {user && !user.emailVerified && !invitedUnverified && !location.pathname.startsWith('/app/conta') && emailReminderDue(user.createdAt) && (
           <div className="page page--banner">
             <Notice tone="warning" action={<Link to="/app/conta" className="btn btn--secondary btn--sm">Confirmar</Link>}>
               Confirme seu e-mail para poder convidar pessoas da equipe.

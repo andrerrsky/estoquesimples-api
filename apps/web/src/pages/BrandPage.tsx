@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { api, ApiError, errorMessage, uploadBinary } from '../api/client';
 import type { BrandConfig, BrandTheme, BrandingView } from '../api/types';
 import { Icon } from '../components/Icon';
+import { copyText } from '../lib/clipboard';
 import { Badge, Card, ConfirmDialog, Field, Notice, PageHeader, QueryState, useToast } from '../components/ui';
 import { track } from '../lib/analytics';
 import { previewBrand } from '../lib/brand';
@@ -339,37 +340,8 @@ function LinkBox({ url }: { url: string }) {
     return () => clearTimeout(timer);
   }, [copied]);
 
-  // Cópia pelo jeito antigo: serve quando a API da área de transferência não
-  // existe ou é recusada (página sem HTTPS, permissão negada, janela embutida).
-  const legacyCopy = (): boolean => {
-    const area = document.createElement('textarea');
-    area.value = url;
-    area.setAttribute('readonly', '');
-    area.style.position = 'fixed';
-    area.style.opacity = '0';
-    document.body.appendChild(area);
-    area.select();
-    let ok = false;
-    try {
-      ok = document.execCommand('copy');
-    } catch {
-      ok = false;
-    }
-    area.remove();
-    return ok;
-  };
-
   const copy = async () => {
-    let ok = false;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url);
-        ok = true;
-      }
-    } catch {
-      ok = false;
-    }
-    if (!ok) ok = legacyCopy();
+    const ok = await copyText(url);
     if (ok) {
       setCopied(true);
       toast.push('Endereço copiado. É só colar para a equipe.', { tone: 'success' });
