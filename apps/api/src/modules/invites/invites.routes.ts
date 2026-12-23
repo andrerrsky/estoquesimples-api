@@ -15,6 +15,7 @@ import {
   inviteTokenParamsSchema,
   invitePreviewSchema,
   invitesResponseSchema,
+  myInvitesResponseSchema,
 } from './invites.schemas.js';
 
 const commonErrors = {
@@ -90,7 +91,7 @@ export async function registerInviteRoutes(app: FastifyInstance): Promise<void> 
     async (request) => {
       const auth = requireAuth(request);
       const context = requireWorkspaceContext(request);
-      return { invites: await service.list(context.workspaceId, auth.userId) };
+      return { invites: await service.list(context.workspaceId, auth.userId, context.permissions.has('membros.convidar')) };
     },
   );
 
@@ -116,6 +117,50 @@ export async function registerInviteRoutes(app: FastifyInstance): Promise<void> 
         requestMeta(request),
       );
       return { message: 'Convite cancelado.' };
+    },
+  );
+
+  // ---------------------------------------------------------------------------
+  // Convites de quem já está na conta, sem precisar do link
+  // ---------------------------------------------------------------------------
+
+  routes.get(
+    '/me/invites',
+    {
+      preHandler: [app.authenticate],
+      schema: {
+        tags: ['equipe'],
+        summary: 'Convites abertos para o e-mail da conta',
+        security: [{ bearerAuth: [] }],
+        response: { 200: myInvitesResponseSchema, ...commonErrors },
+      },
+    },
+    async (request) => service.listMine(requireAuth(request)),
+  );
+
+  routes.post(
+    '/me/invites/:inviteId/accept',
+    {
+      preHandler: [app.authenticate],
+      schema: {
+        tags: ['equipe'],
+        summary: 'Aceita um convite aberto para o e-mail da conta',
+        description: 'Exige e-mail confirmado. As permissões mudam: renove o access token depois.',
+        security: [{ bearerAuth: [] }],
+        params: z.object({ inviteId: z.string().uuid() }),
+        response: { 200: z.object({ workspaceId: z.string().uuid(), roleKey: z.string() }), ...commonErrors },
+      },
+    },
+    async (request) => {
+      const auth = requireAuth(request);
+      const result = await service.acceptMine(request.params.inviteId, auth, requestMeta(request));
+      await trackServerEvent(app.services, {
+        name: 'invite.accepted',
+        userId: auth.userId,
+        workspaceId: result.workspaceId,
+        properties: { roleKey: result.roleKey, newAccount: false, origin: 'conta' },
+      });
+      return { workspaceId: result.workspaceId, roleKey: result.roleKey };
     },
   );
 

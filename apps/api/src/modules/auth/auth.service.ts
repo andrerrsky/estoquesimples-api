@@ -169,14 +169,16 @@ export class AuthService {
    * sem o vínculo deixaria a pessoa autenticada e sem acesso a nada, com o
    * convite já gasto e nenhuma forma de tentar de novo.
    *
-   * O e-mail já entra verificado. O token de convite chegou por ele, então
-   * pedir uma segunda confirmação pelo mesmo canal não prova nada de novo.
+   * Com o link do e-mail, o endereço já entra verificado: pedir uma segunda
+   * confirmação pelo mesmo canal não prova nada de novo. Com o link copiado
+   * pelo dono (`emailProven: false`), ele só mostra que o dono o repassou, e a
+   * confirmação vai por e-mail como em qualquer cadastro.
    */
   async createInvitedUser(
     tx: Transaction,
-    input: { email: string; password: string; name: string; device?: DeviceInfo },
+    input: { email: string; password: string; name: string; emailProven: boolean; device?: DeviceInfo },
     meta: RequestMeta,
-  ): Promise<AuthSuccess> {
+  ): Promise<{ auth: AuthSuccess; verificationToken: string | null }> {
     const policy = checkPasswordPolicy(input.password, input.email);
     if (!policy.valid) {
       throw new AppError(400, ErrorCode.AUTH_WEAK_PASSWORD, 'Senha não atende à política.', {
@@ -192,7 +194,7 @@ export class AuthService {
         email: input.email,
         name: input.name,
         passwordHash,
-        emailVerifiedAt: new Date(),
+        emailVerifiedAt: input.emailProven ? new Date() : null,
       })
       .returning();
 
@@ -213,7 +215,10 @@ export class AuthService {
       userAgent: meta.userAgent,
     });
 
-    return this.buildAuthSuccess(user, issued, deviceId);
+    return {
+      auth: await this.buildAuthSuccess(user, issued, deviceId),
+      verificationToken: input.emailProven ? null : await this.sendEmailVerification(tx, user.id, user.email),
+    };
   }
 
   async login(
@@ -1137,7 +1142,7 @@ export class AuthService {
    * o usuário reenvia pela conta. Sem timeout no fetch, um Resend mudo prendia
    * o POST /register até o cliente desistir.
    */
-  private async deliverVerificationEmail(email: string, token: string): Promise<void> {
+  async deliverVerificationEmail(email: string, token: string): Promise<void> {
     try {
       await this.services.mailer.send({
         to: email,

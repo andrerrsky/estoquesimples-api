@@ -56,6 +56,13 @@
   }
 }
 
+/* Convite recém-enviado: os dois jeitos de mandar o link, lado a lado. */
+.invite-share {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
 /* --------------------------------------------------------------------------
    Opções em cartão (papel, ciclo, forma de pagamento): um rádio com título
    e explicação, para a pessoa decidir sem abrir outra tela.

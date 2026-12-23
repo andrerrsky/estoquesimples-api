@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
 
 /**
  * Tokens opacos (refresh, convite, reset de senha, verificação de e-mail).
@@ -34,6 +34,33 @@ export function safeEquals(a: string, b: string): boolean {
  */
 export function generateInviteToken(): string {
   return `esinv_${randomBytes(TOKEN_BYTES).toString('base64url')}`;
+}
+
+/** Sem chave no ambiente (só desenvolvimento), os links valem até reiniciar. */
+const processKey = randomBytes(TOKEN_BYTES).toString('hex');
+
+/**
+ * Token do link que o dono copia ou manda pelo WhatsApp.
+ *
+ * O do e-mail existe só no e-mail (aqui fica o hash), então não dá para
+ * mostrá-lo de novo, e gerar outro derrubaria o que a pessoa já recebeu. Este
+ * é o id do convite assinado: calcula-se quando a tela pede, sem guardar nada
+ * no banco. O tamanho o distingue do token do e-mail.
+ */
+export function shareInviteToken(inviteId: string, secret: string | undefined): string {
+  const id = Buffer.from(inviteId.replaceAll('-', ''), 'hex');
+  const key = Buffer.from(hkdfSync('sha256', secret || processKey, 'estoquesimples', 'invite-share-link', 32));
+  return `esinv_${id.toString('base64url')}${createHmac('sha256', key).update(id).digest('base64url')}`;
+}
+
+/** Id do convite, se o token for um link copiado com assinatura válida. */
+export function readShareInviteToken(token: string, secret: string | undefined): string | null {
+  const match = /^esinv_([A-Za-z0-9_-]{22})[A-Za-z0-9_-]{43}$/.exec(token);
+  if (!match?.[1]) return null;
+  const inviteId = Buffer.from(match[1], 'base64url')
+    .toString('hex')
+    .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+  return safeEquals(token, shareInviteToken(inviteId, secret)) ? inviteId : null;
 }
 
 export function addSeconds(date: Date, seconds: number): Date {

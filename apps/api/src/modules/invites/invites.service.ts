@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
 
 import { withTenant } from '../../platform/db/client.js';
 import { invites, users, workspaceMembers, workspaces } from '../../platform/db/schema/index.js';
@@ -12,7 +12,7 @@ import {
   forbidden,
   notFound,
 } from '../../platform/http/errors.js';
-import { addDays, generateInviteToken, hashToken } from '../../platform/auth/tokens.js';
+import { addDays, generateInviteToken, hashToken, readShareInviteToken, shareInviteToken } from '../../platform/auth/tokens.js';
 import { AuditAction, recordAudit } from '../audit/audit.service.js';
 import { AuthService, bumpPermissionVersion, webLink, type RequestMeta } from '../auth/auth.service.js';
 import type { AuthSuccess } from '../auth/auth.schemas.js';
@@ -30,6 +30,7 @@ export interface InviteView {
   expiresAt: string;
   createdAt: string;
   acceptedAt: string | null;
+  link: string | null;
 }
 
 /**
@@ -197,7 +198,7 @@ export class InvitesService {
     return this.toView(convite);
   }
 
-  async list(workspaceId: string, userId: string): Promise<InviteView[]> {
+  async list(workspaceId: string, userId: string, canInvite: boolean): Promise<InviteView[]> {
     return withTenant(this.db, { workspaceId, userId }, async (tx) => {
       const linhas = await tx
         .select()
@@ -206,7 +207,7 @@ export class InvitesService {
         .orderBy(desc(invites.createdAt))
         .limit(100);
 
-      return linhas.map((linha) => this.toView(linha));
+      return linhas.map((linha) => this.toView(linha, canInvite));
     });
   }
 
@@ -258,7 +259,7 @@ export class InvitesService {
     expiresAt: string;
     hasAccount: boolean;
   }> {
-    const convite = await this.findValid(token);
+    const { convite } = await this.findValid(token);
 
     const [empresa] = await this.db
       .select({ name: workspaces.name })
@@ -294,7 +295,7 @@ export class InvitesService {
     autenticado: { userId: string; email: string } | null,
     meta: RequestMeta,
   ): Promise<{ workspaceId: string; roleKey: string; auth: AuthSuccess | null }> {
-    const convite = await this.findValid(token);
+    const { convite, emailProven } = await this.findValid(token);
 
     const [conta] = await this.db
       .select({ id: users.id, email: users.email })
@@ -322,16 +323,78 @@ export class InvitesService {
       );
     }
 
+    return this.join(convite, body, conta?.id ?? null, emailProven, meta);
+  }
+
+  /**
+   * Convites abertos para o e-mail da conta.
+   *
+   * Quem recebe o convite às vezes cria a conta por fora do link e cai numa
+   * empresa vazia, enquanto quem convidou vê "aguardando". Com isto a web
+   * oferece o aceite ali mesmo. Sem e-mail confirmado não dizemos de quem é o
+   * convite: qualquer um pode se cadastrar com o e-mail de outra pessoa.
+   */
+  async listMine(user: { userId: string; email: string; emailVerified: boolean }) {
+    const linhas = await this.openInvitesFor(user);
+    return {
+      invites: user.emailVerified
+        ? linhas.map(({ convite, workspaceName }) => ({
+            id: convite.id,
+            workspaceName,
+            roleKey: convite.roleKey,
+            expiresAt: convite.expiresAt.toISOString(),
+          }))
+        : [],
+      needsEmailVerification: !user.emailVerified && linhas.length > 0,
+    };
+  }
+
+  /** Aceita sem o link. O e-mail confirmado prova o mesmo que o link provaria. */
+  async acceptMine(inviteId: string, user: { userId: string; email: string; emailVerified: boolean }, meta: RequestMeta) {
+    if (!user.emailVerified) {
+      throw forbidden(ErrorCode.AUTH_EMAIL_NOT_VERIFIED, 'Confirme seu e-mail para aceitar o convite.');
+    }
+    const linha = (await this.openInvitesFor(user)).find(({ convite }) => convite.id === inviteId);
+    if (!linha) throw notFound('Convite não encontrado.');
+    return this.join(linha.convite, {}, user.userId, true, meta);
+  }
+
+  private async openInvitesFor(user: { userId: string; email: string }) {
+    return this.db
+      .select({ convite: invites, workspaceName: workspaces.name })
+      .from(invites)
+      .innerJoin(workspaces, eq(workspaces.id, invites.workspaceId))
+      .where(
+        and(
+          sql`lower(${invites.email}) = ${user.email.toLowerCase()}`,
+          isNull(invites.acceptedAt),
+          isNull(invites.cancelledAt),
+          gt(invites.expiresAt, new Date()),
+          isNull(workspaces.deletedAt),
+        ),
+      )
+      .orderBy(desc(invites.createdAt))
+      .limit(10);
+  }
+
+  /** Consome o convite e cria a participação; `accountId` nulo cria a conta junto. */
+  private async join(
+    convite: typeof invites.$inferSelect,
+    body: AcceptInviteBody,
+    accountId: string | null,
+    emailProven: boolean,
+    meta: RequestMeta,
+  ): Promise<{ workspaceId: string; roleKey: string; auth: AuthSuccess | null }> {
     // O plano é conferido de novo ao aceitar: o convite pode ter sido feito
     // enquanto a assinatura valia. Quem já é membro (readmissão) não conta.
-    const [jaMembro] = autenticado
+    const [jaMembro] = accountId
       ? await this.db
           .select({ id: workspaceMembers.id })
           .from(workspaceMembers)
           .where(
             and(
               eq(workspaceMembers.workspaceId, convite.workspaceId),
-              eq(workspaceMembers.userId, autenticado.userId),
+              eq(workspaceMembers.userId, accountId),
               eq(workspaceMembers.status, 'active'),
             ),
           )
@@ -363,21 +426,25 @@ export class InvitesService {
       }
 
       let sessao: AuthSuccess | null = null;
+      let verificationToken: string | null = null;
       let userId: string;
 
-      if (conta) {
-        userId = conta.id;
+      if (accountId) {
+        userId = accountId;
       } else {
-        sessao = await auth.createInvitedUser(
+        const criada = await auth.createInvitedUser(
           tx,
           {
             email: convite.email.toLowerCase(),
             password: body.password as string,
             name: body.name as string,
+            emailProven,
             ...(body.device ? { device: body.device } : {}),
           },
           meta,
         );
+        sessao = criada.auth;
+        verificationToken = criada.verificationToken;
         userId = sessao.user.id;
       }
 
@@ -403,7 +470,7 @@ export class InvitesService {
       // em circulação precisam ser trocados. Para a conta criada agora não há
       // token antigo a invalidar — e invalidar a versão nasceria derrubando a
       // sessão que acabamos de devolver na resposta.
-      if (conta) {
+      if (accountId) {
         await bumpPermissionVersion(tx, userId);
       }
 
@@ -418,8 +485,11 @@ export class InvitesService {
         userAgent: meta.userAgent,
       });
 
-      return { workspaceId: convite.workspaceId, roleKey: convite.roleKey, auth: sessao };
+      return { workspaceId: convite.workspaceId, roleKey: convite.roleKey, auth: sessao, verificationToken };
     });
+
+    const { verificationToken, ...result } = accepted;
+    if (verificationToken) await auth.deliverVerificationEmail(convite.email, verificationToken);
 
     // Quem convidou fica sabendo, no aparelho e na web. Fora da transação e
     // sem propagar erro: o aceite já valeu.
@@ -443,7 +513,7 @@ export class InvitesService {
       }
     }
 
-    return accepted;
+    return result;
   }
 
   // ---------------------------------------------------------------------------
@@ -451,7 +521,10 @@ export class InvitesService {
   // ---------------------------------------------------------------------------
 
   /**
-   * Busca o convite pelo hash do token.
+   * Busca o convite pelo token do e-mail ou pelo do link copiado.
+   *
+   * `emailProven` diz qual foi: só o do e-mail prova que quem abriu é o dono
+   * do endereço convidado.
    *
    * Convite inexistente, cancelado, já aceito e expirado devolvem respostas
    * distintas de propósito: cada um pede uma ação diferente de quem recebeu, e
@@ -459,10 +532,11 @@ export class InvitesService {
    * pede outro ou apenas entra na conta.
    */
   private async findValid(token: string) {
+    const sharedId = readShareInviteToken(token, this.services.env.JWT_PRIVATE_KEY);
     const [convite] = await this.db
       .select()
       .from(invites)
-      .where(eq(invites.tokenHash, hashToken(token)));
+      .where(sharedId ? eq(invites.id, sharedId) : eq(invites.tokenHash, hashToken(token)));
 
     if (!convite) {
       throw new AppError(404, ErrorCode.INVITE_INVALID, 'Convite não encontrado.');
@@ -476,14 +550,20 @@ export class InvitesService {
     if (convite.expiresAt.getTime() <= Date.now()) {
       throw new AppError(410, ErrorCode.INVITE_EXPIRED, 'Este convite expirou. Peça um novo.');
     }
-    return convite;
+    return { convite, emailProven: sharedId === null };
   }
 
-  private toView(convite: typeof invites.$inferSelect): InviteView {
+  private toView(convite: typeof invites.$inferSelect, withLink = true): InviteView {
     let status: InviteView['status'] = 'pendente';
     if (convite.acceptedAt) status = 'aceito';
     else if (convite.cancelledAt) status = 'cancelado';
     else if (convite.expiresAt.getTime() <= Date.now()) status = 'expirado';
+
+    const { WEB_APP_URL, JWT_PRIVATE_KEY } = this.services.env;
+    const link =
+      withLink && status === 'pendente' && WEB_APP_URL
+        ? `${WEB_APP_URL}/convite/${shareInviteToken(convite.id, JWT_PRIVATE_KEY)}`
+        : null;
 
     return {
       id: convite.id,
@@ -494,6 +574,7 @@ export class InvitesService {
       expiresAt: convite.expiresAt.toISOString(),
       createdAt: convite.createdAt.toISOString(),
       acceptedAt: convite.acceptedAt ? convite.acceptedAt.toISOString() : null,
+      link,
     };
   }
 }

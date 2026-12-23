@@ -500,6 +500,14 @@ export interface Invite {
   expiresAt: string;
   createdAt: string;
   acceptedAt: string | null;
+  /** Para copiar ou mandar pelo WhatsApp; só em convite pendente e para quem pode convidar. */
+  link: string | null;
+}
+
+/** Convites abertos para o e-mail de quem está na conta. */
+export interface MyInvites {
+  invites: Array<{ id: string; workspaceName: string; roleKey: RoleKey; expiresAt: string }>;
+  needsEmailVerification: boolean;
 }
 
 export interface InvitePreview {

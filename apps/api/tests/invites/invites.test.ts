@@ -648,3 +648,118 @@ describe('remoção e retorno', () => {
     expect(reentrada.json().roleKey).toBe('gerente');
   });
 });
+
+describe('link para copiar', () => {
+  const tokenDe = (link: string) => link.split('/convite/')[1]!;
+  const listar = async (user: RegisteredUser, workspaceId: string) =>
+    (await context.app.inject({ method: 'GET', url: `/v1/workspaces/${workspaceId}/invites`, headers: user.authHeader })).json().invites;
+
+  it('sai na criação e na lista, sem derrubar o link do e-mail', async () => {
+    const { owner, workspaceId, email, token } = await prepararConvite();
+    const [convite] = await listar(owner, workspaceId);
+    expect(convite.link).toMatch(/^https:\/\/web\.test\/convite\/esinv_/);
+
+    for (const valor of [token, tokenDe(convite.link)]) {
+      const preview = await context.app.inject({ method: 'GET', url: `/v1/invites/${valor}` });
+      expect(preview.statusCode).toBe(200);
+      expect(preview.json().email).toBe(email);
+    }
+  });
+
+  it('conta criada por ele nasce com o e-mail por confirmar', async () => {
+    const { owner, workspaceId, email } = await prepararConvite();
+    const [convite] = await listar(owner, workspaceId);
+    context.mailer.clear();
+
+    const aceite = await context.app.inject({
+      method: 'POST',
+      url: `/v1/invites/${tokenDe(convite.link)}/accept`,
+      payload: { name: 'Convidada', password: VALID_PASSWORD },
+    });
+    expect(aceite.statusCode).toBe(200);
+    expect(aceite.json().workspaceId).toBe(workspaceId);
+    expect(aceite.json().auth.user.emailVerified).toBe(false);
+    expect(context.mailer.lastOfKind('email_verification')?.to).toBe(email);
+
+    const [depois] = await listar(owner, workspaceId);
+    expect(depois.status).toBe('aceito');
+    expect(depois.link).toBeNull();
+    const denovo = await context.app.inject({ method: 'GET', url: `/v1/invites/${tokenDe(convite.link)}` });
+    expect(denovo.statusCode).toBe(410);
+  });
+
+  it('assinatura trocada não vale', async () => {
+    const { owner, workspaceId } = await prepararConvite();
+    const [convite] = await listar(owner, workspaceId);
+    const token = tokenDe(convite.link);
+    const falso = token.slice(0, 40) + (token[40] === 'A' ? 'B' : 'A') + token.slice(41);
+    const response = await context.app.inject({ method: 'GET', url: `/v1/invites/${falso}` });
+    expect(response.statusCode).toBe(404);
+  });
+
+  it('cancelar e reenviar derrubam o link copiado', async () => {
+    const { owner, workspaceId, email } = await prepararConvite();
+    const [convite] = await listar(owner, workspaceId);
+    await convidar(owner, workspaceId, email);
+    const response = await context.app.inject({ method: 'GET', url: `/v1/invites/${tokenDe(convite.link)}` });
+    expect(response.statusCode).toBe(410);
+  });
+
+  it('quem não pode convidar vê a lista sem o link', async () => {
+    const { owner, workspaceId, token } = await prepararConvite('gerente');
+    const aceite = await context.app.inject({ method: 'POST', url: `/v1/invites/${token}/accept`, payload: { name: 'Gerente', password: VALID_PASSWORD } });
+    await convidar(owner, workspaceId, uniqueEmail('outro'));
+    const lista = await context.app.inject({
+      method: 'GET',
+      url: `/v1/workspaces/${workspaceId}/invites`,
+      headers: { authorization: `Bearer ${aceite.json().auth.accessToken}` },
+    });
+    expect(lista.statusCode).toBe(200);
+    expect(lista.json().invites.some((item: { status: string }) => item.status === 'pendente')).toBe(true);
+    expect(lista.json().invites.every((item: { link: string | null }) => item.link === null)).toBe(true);
+  });
+});
+
+describe('convite para quem criou a conta por fora do link', () => {
+  async function convidadoComConta() {
+    const dono = await registerUser(context);
+    await confirmarEmail(dono);
+    const owner = await loginUser(context, dono.email, dono.password);
+    const workspaceId = await criarEmpresa(owner, 'Clínica');
+    const convidada = await registerUser(context);
+    const criado = await convidar(owner, workspaceId, convidada.email);
+    return { workspaceId, convidada, inviteId: criado.json().id as string };
+  }
+  const meus = (user: RegisteredUser) => context.app.inject({ method: 'GET', url: '/v1/me/invites', headers: user.authHeader });
+  const aceitar = (user: RegisteredUser, id: string) =>
+    context.app.inject({ method: 'POST', url: `/v1/me/invites/${id}/accept`, headers: user.authHeader, payload: {} });
+
+  it('sem e-mail confirmado, não diz de quem é nem deixa aceitar', async () => {
+    const { convidada, inviteId } = await convidadoComConta();
+    expect((await meus(convidada)).json()).toEqual({ invites: [], needsEmailVerification: true });
+    const response = await aceitar(convidada, inviteId);
+    expect(response.statusCode).toBe(403);
+    expect(response.json().error.code).toBe('AUTH_EMAIL_NOT_VERIFIED');
+  });
+
+  it('com e-mail confirmado, mostra e aceita', async () => {
+    const { workspaceId, convidada, inviteId } = await convidadoComConta();
+    await confirmarEmail(convidada);
+    expect((await meus(convidada)).json().invites).toMatchObject([{ id: inviteId, workspaceName: 'Clínica', roleKey: 'operador' }]);
+
+    const response = await aceitar(convidada, inviteId);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ workspaceId, roleKey: 'operador' });
+
+    const renovada = await loginUser(context, convidada.email, convidada.password);
+    expect((await meus(renovada)).json().invites).toEqual([]);
+  });
+
+  it('não aceita convite de outro e-mail', async () => {
+    const { inviteId } = await convidadoComConta();
+    const intruso = await registerUser(context);
+    await confirmarEmail(intruso);
+    expect((await meus(intruso)).json().invites).toEqual([]);
+    expect((await aceitar(intruso, inviteId)).statusCode).toBe(404);
+  });
+});

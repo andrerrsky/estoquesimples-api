@@ -6,6 +6,7 @@ import { api, ApiError, errorMessage, sessionApi } from '../api/client';
 import type { Invite, Member, RoleKey } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { Icon } from '../components/Icon';
+import { InviteShare } from '../components/InviteShare';
 import { Badge, Card, ConfirmDialog, Empty, Field, Menu, Meter, Modal, Notice, PageHeader, QueryState, useToast, type MenuItem } from '../components/ui';
 import { fmtDate, initials, plural } from '../lib/format';
 import { INVITABLE_ROLES, ROLE_DESCRIPTION, ROLE_LABEL } from '../lib/labels';
@@ -262,7 +263,7 @@ export function TeamPage() {
       </Card>
 
       {(teamEnabled || openInvites.length > 0) && (
-        <Card flush title="Convites pendentes" subtitle="A pessoa recebe um link por e-mail. Só existe um convite válido por e-mail.">
+        <Card flush title="Convites pendentes" subtitle="A pessoa recebe o convite por e-mail e entra na equipe quando toca em “Aceitar convite”. Se o e-mail não chegar, mande o link você mesmo.">
           {invites.isLoading || (invites.error && !invites.data) ? (
             <QueryState loading={invites.isLoading} error={invites.error} onRetry={() => void invites.refetch()} />
           ) : openInvites.length === 0 ? (
@@ -299,14 +300,26 @@ export function TeamPage() {
                   </div>
                   {canInvite && (
                     <div className="co-row__actions co-row__actions--wide">
-                      {teamEnabled && (
-                        <button type="button" className="btn btn--ghost btn--sm" disabled={resend.isPending} onClick={() => resend.mutate(invite)}>
+                      {teamEnabled && invite.link && (
+                        <InviteShare link={invite.link} workspaceName={workspace.name} expiresAt={invite.expiresAt} origin="lista" />
+                      )}
+                      {teamEnabled && !invite.link && (
+                        <button type="button" className="btn btn--secondary btn--sm" disabled={resend.isPending} onClick={() => resend.mutate(invite)}>
                           Reenviar
                         </button>
                       )}
-                      <button type="button" className="btn btn--ghost btn--sm" onClick={() => setCancelling(invite)}>
-                        Cancelar
-                      </button>
+                      <Menu
+                        label={`Mais ações do convite para ${invite.email}`}
+                        items={[
+                          ...(teamEnabled && invite.link ? [{ label: 'Reenviar por e-mail', icon: 'mail' as const, disabled: resend.isPending, onClick: () => resend.mutate(invite) }] : []),
+                          { label: 'Cancelar convite', icon: 'trash' as const, danger: true, onClick: () => setCancelling(invite) },
+                        ]}
+                        trigger={(props) => (
+                          <button type="button" className="icon-btn" aria-label={`Mais ações do convite para ${invite.email}`} {...props}>
+                            <Icon name="more" />
+                          </button>
+                        )}
+                      />
                     </div>
                   )}
                 </div>
@@ -446,9 +459,9 @@ function RoleOptions({ value, onChange, roles }: { value: RoleKey | null; onChan
 const grantableRoles = (actorRole: string): RoleKey[] => INVITABLE_ROLES.filter((role) => outranks(actorRole, role));
 
 function InviteDialog({ open, actorRole, onClose, onSent }: { open: boolean; actorRole: string; onClose: () => void; onSent: () => void }) {
-  const { base } = useCurrentWorkspace();
-  const toast = useToast();
+  const { base, workspace } = useCurrentWorkspace();
   const roles = grantableRoles(actorRole);
+  const [sent, setSent] = useState<TeamInvite | null>(null);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<RoleKey | null>(null);
   const [busy, setBusy] = useState(false);
@@ -456,6 +469,7 @@ function InviteDialog({ open, actorRole, onClose, onSent }: { open: boolean; act
 
   useEffect(() => {
     if (!open) return;
+    setSent(null);
     setEmail('');
     // Operador é o papel do dia a dia (cadastra e movimenta, sem excluir).
     setRole(roles.includes('operador') ? 'operador' : (roles[roles.length - 1] ?? null));
@@ -471,9 +485,8 @@ function InviteDialog({ open, actorRole, onClose, onSent }: { open: boolean; act
     setError(null);
     try {
       const invite = await api.post<TeamInvite>(`${base}/invites`, { email: email.trim(), roleKey: role });
-      toast.success(`Convite enviado para ${invite.email}. Vale até ${fmtDate(invite.expiresAt)}.`);
       onSent();
-      onClose();
+      setSent(invite);
     } catch (caught) {
       setError(caught);
     } finally {
@@ -483,6 +496,30 @@ function InviteDialog({ open, actorRole, onClose, onSent }: { open: boolean; act
 
   const apiError = error instanceof ApiError ? error : null;
   const emailError = apiError?.fieldError('email');
+
+  if (sent) {
+    return (
+      <Modal open={open} onClose={onClose} title="Convite enviado" description={`Mandamos o convite para ${sent.email}. Vale até ${fmtDate(sent.expiresAt)}.`}>
+        <div className="stack">
+          <p>
+            A pessoa só entra na equipe depois de abrir o link e tocar em <strong>Aceitar convite</strong>. Criar uma conta por fora não basta.
+          </p>
+          {sent.link && (
+            <>
+              <p className="muted">Para agilizar, mande o link você mesmo. Ele é pessoal: envie só para ela.</p>
+              <div className="invite-share">
+                <InviteShare link={sent.link} workspaceName={workspace.name} expiresAt={sent.expiresAt} origin="envio" large />
+              </div>
+            </>
+          )}
+          <div className="row row--end">
+            <button type="button" className="btn btn--ghost" onClick={() => { setSent(null); setEmail(''); }}>Convidar outra pessoa</button>
+            <button type="button" className="btn btn--primary" onClick={onClose}>Concluir</button>
+          </div>
+        </div>
+      </Modal>
+    );
+  }
 
   return (
     <Modal open={open} onClose={onClose} title="Convidar pessoa" description="Enviamos um link por e-mail. Quem ainda não tem conta cria a senha ao aceitar.">
