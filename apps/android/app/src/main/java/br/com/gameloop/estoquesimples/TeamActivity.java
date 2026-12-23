@@ -169,7 +169,8 @@ public final class TeamActivity extends BaseActivity {
         }
         for (TeamClient.Invite convite : convites) {
             adapter.add("Convite pendente\n" + convite.email
-                    + " · " + TeamClient.papelLegivel(convite.role));
+                    + " · " + TeamClient.papelLegivel(convite.role)
+                    + (convite.link != null ? "\nToque para mandar o link" : ""));
         }
         adapter.notifyDataSetChanged();
         atualizarAvisoDeEmail();
@@ -291,12 +292,16 @@ public final class TeamActivity extends BaseActivity {
         setBusy(true);
         executor.execute(() -> {
             try {
-                client.invite(email, papel);
+                TeamClient.Invite enviado = client.invite(email, papel);
                 main.post(() -> {
                     if (isFinishing()) {
                         return;
                     }
-                    Toast.makeText(this, "Convite enviado para " + email, Toast.LENGTH_LONG).show();
+                    if (enviado.link != null) {
+                        mostrarConviteEnviado(enviado);
+                    } else {
+                        Toast.makeText(this, "Convite enviado para " + email, Toast.LENGTH_LONG).show();
+                    }
                     carregar();
                 });
             } catch (ApiException e) {
@@ -331,6 +336,19 @@ public final class TeamActivity extends BaseActivity {
                 });
             }
         });
+    }
+
+    private void mostrarConviteEnviado(TeamClient.Invite convite) {
+        new AlertDialog.Builder(this)
+                .setTitle("Convite enviado")
+                .setMessage("Mandamos o convite para " + convite.email + ".\n\nA pessoa só entra na "
+                        + "equipe depois de abrir o link e tocar em \"Aceitar convite\". Criar uma "
+                        + "conta por fora não basta.\n\nPara agilizar, mande o link você mesmo.")
+                .setPositiveButton("WhatsApp", (d, w) ->
+                        InviteShare.whatsapp(this, convite, session.workspaceName(), "envio"))
+                .setNegativeButton("Copiar link", (d, w) -> InviteShare.copiar(this, convite, "envio"))
+                .setNeutralButton("Fechar", null)
+                .show();
     }
 
     // -------------------------------------------------------------------------
@@ -422,15 +440,33 @@ public final class TeamActivity extends BaseActivity {
     }
 
     private void acoesDoConvite(TeamClient.Invite convite) {
+        List<String> rotulos = new ArrayList<>();
+        List<Runnable> acoes = new ArrayList<>();
+        if (convite.link != null) {
+            rotulos.add("Mandar pelo WhatsApp");
+            acoes.add(() -> InviteShare.whatsapp(this, convite, session.workspaceName(), "lista"));
+            rotulos.add("Copiar link");
+            acoes.add(() -> InviteShare.copiar(this, convite, "lista"));
+        }
+        rotulos.add("Enviar o e-mail de novo");
+        acoes.add(() -> confirmarReenvio(convite));
+        rotulos.add("Cancelar convite");
+        acoes.add(() -> executar(() -> client.cancelInvite(convite.id), "Convite cancelado."));
+
         new AlertDialog.Builder(this)
                 .setTitle("Convite para " + convite.email)
-                .setMessage("Papel oferecido: " + TeamClient.papelLegivel(convite.role)
-                        + "\n\nEnviar de novo gera um código novo e invalida o anterior.")
-                .setNeutralButton("Voltar", null)
-                .setNegativeButton("Cancelar convite", (dialog, which) -> executar(
-                        () -> client.cancelInvite(convite.id), "Convite cancelado."))
-                .setPositiveButton("Enviar de novo", (dialog, which) ->
-                        convidar(convite.email, convite.role))
+                .setItems(rotulos.toArray(new String[0]), (dialog, which) -> acoes.get(which).run())
+                .setNegativeButton("Voltar", null)
+                .show();
+    }
+
+    private void confirmarReenvio(TeamClient.Invite convite) {
+        new AlertDialog.Builder(this)
+                .setTitle("Enviar o e-mail de novo?")
+                .setMessage("O convite é renovado. O link que você já mandou para "
+                        + convite.email + " deixa de valer.")
+                .setNegativeButton("Voltar", null)
+                .setPositiveButton("Enviar", (dialog, which) -> convidar(convite.email, convite.role))
                 .show();
     }
 

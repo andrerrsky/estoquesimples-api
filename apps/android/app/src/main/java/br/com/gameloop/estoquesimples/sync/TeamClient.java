@@ -60,13 +60,26 @@ public final class TeamClient {
         public final String role;
         public final String status;
         public final String expiraEm;
+        /** Link para copiar ou mandar no WhatsApp; nulo para quem não pode convidar. */
+        public final String link;
 
-        Invite(String id, String email, String role, String status, String expiraEm) {
+        Invite(String id, String email, String role, String status, String expiraEm, String link) {
             this.id = id;
             this.email = email;
             this.role = role;
             this.status = status;
             this.expiraEm = expiraEm;
+            this.link = link;
+        }
+
+        static Invite from(JSONObject item) {
+            return new Invite(
+                    item.optString("id", null),
+                    item.optString("email", ""),
+                    item.optString("roleKey", ""),
+                    item.optString("status", ""),
+                    item.optString("expiresAt", ""),
+                    item.isNull("link") ? null : item.optString("link", null));
         }
 
         public boolean isPendente() {
@@ -132,12 +145,7 @@ public final class TeamClient {
             if (item == null) {
                 continue;
             }
-            convites.add(new Invite(
-                    item.optString("id", null),
-                    item.optString("email", ""),
-                    item.optString("roleKey", ""),
-                    item.optString("status", ""),
-                    item.optString("expiresAt", "")));
+            convites.add(Invite.from(item));
         }
         return convites;
     }
@@ -145,16 +153,16 @@ public final class TeamClient {
     /**
      * Convida alguém.
      *
-     * O link em si nunca passa por aqui: ele existe uma única vez, no e-mail
-     * enviado ao convidado. Isso é o que impede que quem administra a empresa
-     * entre na conta de outra pessoa usando o próprio convite que emitiu.
+     * O link do e-mail nunca passa por aqui. O que volta em {@link Invite#link}
+     * é outro, para copiar ou mandar no WhatsApp: abre o mesmo convite, mas não
+     * confirma o e-mail de ninguém, porque quem convidou também o tem.
      */
-    public void invite(String email, String role) throws ApiException {
+    public Invite invite(String email, String role) throws ApiException {
         try {
             JSONObject corpo = new JSONObject();
             corpo.put("email", email);
             corpo.put("roleKey", role);
-            api.post(caminho("/invites"), corpo, session.accessToken());
+            return Invite.from(api.post(caminho("/invites"), corpo, session.accessToken()).body);
         } catch (JSONException e) {
             throw new ApiException(0, "PAYLOAD_INVALIDO", "Não foi possível montar o convite.", null);
         }
@@ -163,6 +171,58 @@ public final class TeamClient {
 
     public void cancelInvite(String inviteId) throws ApiException {
         api.delete(caminho("/invites/" + inviteId), session.accessToken());
+    }
+
+    // -------------------------------------------------------------------------
+    // Convites para esta conta (quem criou conta sem abrir o link)
+    // -------------------------------------------------------------------------
+
+    public static final class MyInvite {
+        public final String id;
+        public final String empresa;
+        public final String papel;
+
+        MyInvite(String id, String empresa, String papel) {
+            this.id = id;
+            this.empresa = empresa;
+            this.papel = papel;
+        }
+    }
+
+    public static final class MyInvites {
+        public final List<MyInvite> convites = new ArrayList<>();
+        /** Há convite, mas o servidor só diz de quem depois do e-mail confirmado. */
+        public boolean faltaConfirmarEmail;
+
+        public boolean isEmpty() {
+            return convites.isEmpty() && !faltaConfirmarEmail;
+        }
+    }
+
+    public MyInvites myInvites() throws ApiException {
+        JSONObject corpo = api.get("/v1/me/invites", session.accessToken()).body;
+        MyInvites meus = new MyInvites();
+        meus.faltaConfirmarEmail = corpo.optBoolean("needsEmailVerification", false);
+        JSONArray lista = corpo.optJSONArray("invites");
+        for (int i = 0; lista != null && i < lista.length(); i++) {
+            JSONObject item = lista.optJSONObject(i);
+            if (item != null) {
+                meus.convites.add(new MyInvite(
+                        item.optString("id", null),
+                        item.optString("workspaceName", "Empresa"),
+                        item.optString("roleKey", "")));
+            }
+        }
+        return meus;
+    }
+
+    /** @return o id da empresa em que a pessoa entrou. */
+    public String acceptMyInvite(String inviteId) throws ApiException {
+        JSONObject resposta = api.post("/v1/me/invites/" + inviteId + "/accept",
+                new JSONObject(), session.accessToken()).body;
+        // As permissões mudaram: o token guardado não conhece a empresa nova.
+        session.invalidateAccessToken();
+        return resposta.optString("workspaceId", null);
     }
 
     // -------------------------------------------------------------------------

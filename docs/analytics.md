@@ -114,7 +114,7 @@ caracteres no formato `dominio.acao` (`^[a-z0-9_]+(\.[a-z0-9_]+)*$`).
 | `help.searched` | app e web | busca na central de ajuda (após pausa na digitação) | `results`; `term` — o que foi buscado, em minúsculas, **quando é mesmo uma dúvida** |
 | `user.registered` / `user.logged_in` / `user.email_verified` / `user.deletion_requested` | API | ciclo de vida da conta | `origin` |
 | `workspace.created` / `invite.sent` / `invite.accepted` | API | empresa e equipe | `roleKey`, `newAccount`; `automatic` (empresa criada no cadastro web) |
-| `invite.link_shared` | web | dono copiou o link do convite ou abriu o WhatsApp | `method` (`copiar`, `whatsapp`), `origin` (`lista`, `envio`) |
+| `invite.link_shared` | web, app (58+) | dono copiou o link do convite ou abriu o WhatsApp | `method` (`copiar`, `whatsapp`), `origin` (`lista`, `envio`) |
 | `onboarding.viewed` / `onboarding.name_set` / `onboarding.name_skipped` | web | tela de boas-vindas pós-cadastro: exibida, nome dado, pulada (reversão: viewed sem passo seguinte em 24 h > 10% com ≥ 30 cadastros) | `segment` |
 | `onboarding.nudge_sent` | API | e-mail único de lembrete do primeiro produto (24 h sem produto) | — |
 | `sync.initial_upload_completed` / `sync.pushed` / `sync.pulled` / `sync.conflict_resolved` | API | sincronização | `products`, `movements`, `operations`, `rejected`, `conflicts`, `changes`, `choice` |
