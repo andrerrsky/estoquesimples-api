@@ -643,8 +643,8 @@
         "• abra **Equipe** e escolha **Convidar pessoa**;",
         "• informe o e-mail e o papel (o que ela vai poder fazer);",
         "• a pessoa recebe um e-mail com o convite. Na web, basta abrir o link; no aplicativo, ela toca em **Recebi um convite** e cola o código que veio no e-mail. Se ainda não tiver conta, cria na hora.",
-        "• se o e-mail não chegar, use **Copiar link** ou **WhatsApp** ao lado do convite, em **Equipe** na versão web. O link é pessoal: mande só para quem foi convidado.",
-        "• **quem criou a conta sem abrir o convite** precisa aceitar mesmo assim: entrando pela web com o e-mail convidado, aparece o aviso com o botão **Aceitar convite**.",
+        "• se o e-mail não chegar, use **Copiar link** ou **WhatsApp** ao lado do convite, em **Equipe** (no app, toque no convite pendente). O link é pessoal: mande só para quem foi convidado.",
+        "• **quem criou a conta sem abrir o convite** precisa aceitar mesmo assim: entrando com o e-mail convidado, na web ou no app, aparece o aviso com o botão **Aceitar convite**.",
         "Para convidar, o seu próprio e-mail precisa estar confirmado. O convite vale por alguns dias; se vencer, é só reenviar."
       ],
       "keywords": [

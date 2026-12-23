@@ -77,10 +77,52 @@
     </LinearLayout>
 
     <LinearLayout
-        android:id="@+id/conflictsBanner"
+        android:id="@+id/inviteBanner"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_below="@+id/filterBar"
+        android:layout_marginLeft="@dimen/screen_padding_horizontal"
+        android:layout_marginRight="@dimen/screen_padding_horizontal"
+        android:layout_marginBottom="@dimen/field_gap"
+        android:background="@drawable/bg_message_info"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:clickable="true"
+        android:focusable="true"
+        android:foreground="?attr/selectableItemBackground"
+        android:paddingLeft="@dimen/group_padding_compact"
+        android:paddingRight="@dimen/group_padding_compact"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/inviteBannerText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text=""
+            android:textColor="@color/color_accent"
+            android:textStyle="bold"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/inviteBannerAction"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/field_gap"
+            android:text="Ver convite"
+            android:textColor="@color/color_accent"
+            android:textStyle="bold"
+            android:textSize="14sp" />
+
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/conflictsBanner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_below="@+id/inviteBanner"
         android:layout_marginLeft="@dimen/screen_padding_horizontal"
         android:layout_marginRight="@dimen/screen_padding_horizontal"
         android:layout_marginBottom="@dimen/field_gap"

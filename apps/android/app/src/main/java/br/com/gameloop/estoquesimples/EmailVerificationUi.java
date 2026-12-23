@@ -36,6 +36,20 @@ final class EmailVerificationUi {
             Executor executor,
             Handler main,
             OnVerified onVerified) {
+        prompt(activity, accounts, executor, main, "Sem essa confirmação "
+                + "não é possível convidar outras pessoas, mesmo sendo o "
+                + "proprietário da empresa.", onVerified, null);
+    }
+
+    /** {@code onSkipped}: a pessoa deixou para depois e o fluxo precisa seguir por outro lado. */
+    static void prompt(
+            Activity activity,
+            AccountService accounts,
+            Executor executor,
+            Handler main,
+            String motivo,
+            OnVerified onVerified,
+            Runnable onSkipped) {
         String email = SessionManager.get(activity).userEmail();
         View caixa = LayoutInflater.from(activity).inflate(R.layout.dialog_verify_email, null);
         EditText campo = caixa.findViewById(R.id.verifyEmailCodeField);
@@ -43,11 +57,14 @@ final class EmailVerificationUi {
         AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle("Confirme seu e-mail")
                 .setMessage("Enviamos um código para " + (email != null ? email : "sua conta")
-                        + ". Cole o código inteiro da mensagem. Sem essa confirmação "
-                        + "não é possível convidar outras pessoas, mesmo sendo o "
-                        + "proprietário da empresa.")
+                        + ". Cole o código inteiro da mensagem. " + motivo)
                 .setView(caixa)
-                .setNegativeButton("Agora não", null)
+                .setCancelable(onSkipped == null)
+                .setNegativeButton("Agora não", (d, w) -> {
+                    if (onSkipped != null) {
+                        onSkipped.run();
+                    }
+                })
                 .setNeutralButton("Reenviar", null)
                 .setPositiveButton("Confirmar", null)
                 .create();

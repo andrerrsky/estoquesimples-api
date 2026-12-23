@@ -89,6 +89,8 @@ public class AccountActivity extends BaseActivity {
     public static final String EXTRA_RETURN_TO_PAYWALL = "br.com.gameloop.estoquesimples.RETURN_TO_PAYWALL";
     /** Abre a tela já na escolha de outra empresa (atalho do menu da tela inicial). */
     public static final String EXTRA_SWITCH_WORKSPACE = "br.com.gameloop.estoquesimples.SWITCH_WORKSPACE";
+    /** Abre a tela já mostrando os convites de equipe desta conta (aviso da tela inicial). */
+    public static final String EXTRA_MY_INVITES = "br.com.gameloop.estoquesimples.MY_INVITES";
     private TextView messageView;
     private ProgressBar progress;
     private TextInputLayout nameLayout;
@@ -137,6 +139,10 @@ public class AccountActivity extends BaseActivity {
         if (savedInstanceState == null && getIntent().getBooleanExtra(EXTRA_SWITCH_WORKSPACE, false)
                 && session.isSignedIn()) {
             main.post(this::startSwitch);
+        }
+        if (savedInstanceState == null && getIntent().getBooleanExtra(EXTRA_MY_INVITES, false)
+                && session.isSignedIn()) {
+            main.post(() -> checkMyInvites(() -> { }));
         }
     }
 
@@ -693,6 +699,65 @@ public class AccountActivity extends BaseActivity {
      * dados — por isso a tela não fica utilizável até que ela seja tomada.
      */
     private void onSignedIn(List<AccountService.Workspace> workspaces) {
+        checkMyInvites(() -> escolherEmpresa(workspaces));
+    }
+
+    /**
+     * Convite de equipe em aberto para o e-mail desta conta.
+     *
+     * Vem antes de "Criar empresa" porque era ali que o convidado se perdia:
+     * sem o link em mãos, criava uma empresa própria e via um estoque vazio
+     * (chamado #1026, 23/12/2026). {@code seguir} é o caminho de quem não tem
+     * convite ou preferiu deixar para depois; falha de rede também cai nele,
+     * porque a consulta é uma ajuda e não pode impedir a entrada.
+     */
+    private void checkMyInvites(Runnable seguir) {
+        setBusy(true);
+        executor.execute(() -> {
+            TeamClient.MyInvites meus = null;
+            try {
+                meus = new TeamClient(this).myInvites();
+            } catch (Exception e) {
+                Log.w(TAG, "não deu para consultar os convites da conta", e);
+            }
+            final TeamClient.MyInvites convites = meus;
+            main.post(() -> {
+                if (isFinishing()) {
+                    return;
+                }
+                setBusy(false);
+                if (convites == null || convites.isEmpty()) {
+                    seguir.run();
+                } else if (convites.convites.isEmpty()) {
+                    confirmarEmailParaVerConvite(seguir);
+                } else {
+                    mostrarMeuConvite(convites.convites.get(0), seguir);
+                }
+            });
+        });
+    }
+
+    private void confirmarEmailParaVerConvite(Runnable seguir) {
+        EmailVerificationUi.prompt(this, accounts, executor, main,
+                "Há um convite de equipe para este e-mail: confirme para ver e entrar "
+                        + "na empresa que convidou você.",
+                () -> checkMyInvites(seguir), seguir);
+    }
+
+    private void mostrarMeuConvite(TeamClient.MyInvite convite, Runnable seguir) {
+        new AlertDialog.Builder(this)
+                .setTitle("Você foi convidado")
+                .setMessage("Empresa: " + convite.empresa
+                        + "\nSeu papel: " + TeamClient.papelLegivel(convite.papel)
+                        + "\n\nAo aceitar, você passa a ver o estoque dessa empresa.")
+                .setCancelable(false)
+                .setNegativeButton("Agora não", (d, w) -> seguir.run())
+                .setPositiveButton("Aceitar convite", (d, w) -> aceitar(
+                        () -> new TeamClient(this).acceptMyInvite(convite.id)))
+                .show();
+    }
+
+    private void escolherEmpresa(List<AccountService.Workspace> workspaces) {
         if (workspaces.isEmpty()) {
             promptCreateWorkspace(false);
             return;
@@ -1122,7 +1187,7 @@ public class AccountActivity extends BaseActivity {
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Recebi um convite")
-                .setMessage("Cole aqui o código que chegou no seu e-mail.")
+                .setMessage("Cole aqui o código do e-mail ou o link que você recebeu.")
                 .setView(caixa)
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Continuar", null)
@@ -1132,7 +1197,7 @@ public class AccountActivity extends BaseActivity {
             if (!FormValidation.required(campoLayout, "Cole o código do convite.")) {
                 return;
             }
-            String codigo = campoLayout.getEditText().getText().toString().trim();
+            String codigo = InviteShare.codigo(campoLayout.getEditText().getText().toString());
             dialog.dismiss();
             previewInvite(codigo);
         });
@@ -1239,7 +1304,9 @@ public class AccountActivity extends BaseActivity {
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Criar sua conta")
-                .setMessage(resumo + "\n\nO e-mail do convite já fica confirmado.")
+                .setMessage(resumo + (InviteShare.confirmaEmail(codigo)
+                        ? "\n\nO e-mail do convite já fica confirmado."
+                        : "\n\nVamos mandar um código para confirmar este e-mail."))
                 .setView(caixa)
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Entrar na empresa", null)
@@ -1275,11 +1342,21 @@ public class AccountActivity extends BaseActivity {
         }
     }
 
+    private interface Aceite {
+        /** @return o id da empresa em que a pessoa entrou. */
+        String run() throws ApiException;
+    }
+
     private void acceptInvite(String codigo, String nome, String senha) {
+        aceitar(() -> new TeamClient(this).acceptInvite(codigo, nome, senha));
+    }
+
+    private void aceitar(Aceite aceite) {
         setBusy(true);
         executor.execute(() -> {
             try {
-                String workspaceId = new TeamClient(this).acceptInvite(codigo, nome, senha);
+                String workspaceId = aceite.run();
+                MainActivity.esquecerConvites();
                 List<AccountService.Workspace> workspaces = accounts.listWorkspaces();
 
                 AccountService.Workspace escolhida = null;
@@ -1292,9 +1369,12 @@ public class AccountActivity extends BaseActivity {
 
                 String atual = session.workspaceId();
                 main.post(() -> {
+                    if (isFinishing()) {
+                        return;
+                    }
                     setBusy(false);
                     if (destino == null) {
-                        onSignedIn(workspaces);
+                        escolherEmpresa(workspaces);
                     } else if (atual == null || atual.equals(destino.id)) {
                         selectWorkspace(destino);
                     } else {
@@ -1309,7 +1389,7 @@ public class AccountActivity extends BaseActivity {
                     }
                     setBusy(false);
                     if (!ConnectivityPrompt.report(this, e,
-                            () -> acceptInvite(codigo, nome, senha))) {
+                            () -> aceitar(aceite))) {
                         showMessage(friendlyMessage(e));
                     }
                 });
@@ -1331,17 +1411,17 @@ public class AccountActivity extends BaseActivity {
      *
      * Trocar a empresa aqui misturaria o estoque das duas: o que está na fila
      * de envio foi registrado pensando na empresa atual, e subiria para a
-     * errada. A troca continua possível saindo e entrando de novo, quando não
-     * há nada pendente.
+     * errada. "Trocar agora" passa pela mesma conferência de pendências.
      */
     private void avisarEmpresaAdicional(AccountService.Workspace nova) {
         new AlertDialog.Builder(this)
                 .setTitle("Você entrou em " + nova.name)
-                .setMessage("Este aparelho continua sincronizando com "
-                        + session.workspaceName() + ". Para usá-lo com "
-                        + nova.name + ", saia da conta e entre de novo escolhendo essa empresa.")
+                .setMessage("Este aparelho ainda mostra o estoque de "
+                        + session.workspaceName() + ". Troque agora para ver o de "
+                        + nova.name + ". O outro continua guardado na nuvem, e dá para "
+                        + "voltar em Trocar de empresa.")
                 .setNegativeButton("Agora não", null)
-                .setPositiveButton("Trocar agora", (d, w) -> startSwitch())
+                .setPositiveButton("Trocar agora", (d, w) -> startSwitch(nova))
                 .show();
         render();
     }
@@ -1357,6 +1437,11 @@ public class AccountActivity extends BaseActivity {
      * esvazia o banco local e traz o estoque da empresa escolhida.
      */
     private void startSwitch() {
+        startSwitch(null);
+    }
+
+    /** {@code destino} nulo: a pessoa escolhe numa lista. */
+    private void startSwitch(AccountService.Workspace destino) {
         if (SyncStatus.current().running) {
             showMessage("Aguarde a sincronização terminar para trocar de empresa.");
             return;
@@ -1372,6 +1457,10 @@ public class AccountActivity extends BaseActivity {
                     .setNegativeButton("Voltar", null)
                     .setPositiveButton("Sincronizar agora", (d, w) -> syncNow())
                     .show();
+            return;
+        }
+        if (destino != null) {
+            selectWorkspace(destino);
             return;
         }
         setBusy(true);

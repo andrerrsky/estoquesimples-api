@@ -3,6 +3,17 @@
   "updatedAt": "2026-12-22",
   "releases": [
     {
+      "version": 58,
+      "date": "2026-12-23",
+      "title": "Convite pelo WhatsApp",
+      "highlights": [
+        "Em Equipe, mande o convite pelo WhatsApp ou copie o link. Se o e-mail não chegar, você resolve na hora.",
+        "Foi convidado e criou a conta sem abrir o convite? O app avisa ao entrar e mostra o botão Aceitar convite.",
+        "Ao aceitar, dá para trocar para o estoque da empresa com um toque."
+      ],
+      "fixes": []
+    },
+    {
       "version": 57,
       "date": "2026-12-22",
       "title": "Empréstimos e caminhões",

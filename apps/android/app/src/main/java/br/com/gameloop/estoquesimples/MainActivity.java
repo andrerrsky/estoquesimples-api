@@ -743,6 +743,7 @@ public class MainActivity extends BaseActivity {
         updateCloudBanner();
         updatePromoCard();
         updateUpdateBanner();
+        updateInviteBanner();
 
         br.com.gameloop.estoquesimples.sync.SyncStatus.addListener(syncListener);
         onSyncChanged(br.com.gameloop.estoquesimples.sync.SyncStatus.current());
@@ -796,6 +797,71 @@ public class MainActivity extends BaseActivity {
                 startActivity(new Intent(this, AccountActivity.class));
             }
         });
+    }
+
+    /** De quanto em quanto tempo a tela inicial pergunta ao servidor por convites. */
+    private static final long CONVITES_INTERVALO_MS = 10 * 60 * 1000L;
+    private static volatile long convitesConsultadosEm;
+    private static volatile String convitesDaConta;
+    private static volatile br.com.gameloop.estoquesimples.sync.TeamClient.MyInvites convitesAbertos;
+
+    /** Um convite acabou de ser aceito: a próxima volta à tela pergunta de novo. */
+    static void esquecerConvites() {
+        convitesConsultadosEm = 0L;
+        convitesAbertos = null;
+    }
+
+    /**
+     * "Você foi convidado para a equipe de X", para quem criou conta sem abrir
+     * o convite e está olhando para um estoque vazio que não é o da empresa.
+     * Tudo fora da thread principal, inclusive abrir a sessão (Keystore lento).
+     */
+    private void updateInviteBanner() {
+        final android.content.Context app = getApplicationContext();
+        ENTITLEMENT_EXECUTOR.execute(() -> {
+            try {
+                br.com.gameloop.estoquesimples.sync.SessionManager sessao =
+                        br.com.gameloop.estoquesimples.sync.SessionManager.get(app);
+                String conta = sessao.isSignedIn() ? sessao.userEmail() : null;
+                if (conta == null || !conta.equals(convitesDaConta)) {
+                    esquecerConvites();
+                    convitesDaConta = conta;
+                }
+                long agora = System.currentTimeMillis();
+                if (conta != null && Math.abs(agora - convitesConsultadosEm) > CONVITES_INTERVALO_MS) {
+                    convitesConsultadosEm = agora;
+                    convitesAbertos = new br.com.gameloop.estoquesimples.sync.TeamClient(app).myInvites();
+                }
+            } catch (Exception e) {
+                // Sem rede ou sessão vencida: o aviso é uma ajuda, não uma pendência.
+                android.util.Log.w("MainActivity", "convites da conta não consultados", e);
+            }
+            final br.com.gameloop.estoquesimples.sync.TeamClient.MyInvites meus = convitesAbertos;
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    mostrarConvites(meus);
+                }
+            });
+        });
+    }
+
+    private void mostrarConvites(br.com.gameloop.estoquesimples.sync.TeamClient.MyInvites meus) {
+        View banner = findViewById(R.id.inviteBanner);
+        if (banner == null) {
+            return;
+        }
+        if (meus == null || meus.isEmpty()) {
+            banner.setVisibility(View.GONE);
+            return;
+        }
+        boolean falta = meus.convites.isEmpty();
+        ((TextView) findViewById(R.id.inviteBannerText)).setText(falta
+                ? "Há um convite de equipe para o seu e-mail. Confirme o e-mail para ver."
+                : "Você foi convidado para a equipe de " + meus.convites.get(0).empresa + ".");
+        ((TextView) findViewById(R.id.inviteBannerAction)).setText(falta ? "Confirmar" : "Ver convite");
+        banner.setOnClickListener(v -> startActivity(new Intent(this, AccountActivity.class)
+                .putExtra(AccountActivity.EXTRA_MY_INVITES, true)));
+        banner.setVisibility(View.VISIBLE);
     }
 
     /** O evento de exibição do cartão sai uma vez por processo, não a cada volta à tela. */
