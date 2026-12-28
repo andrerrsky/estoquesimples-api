@@ -145,6 +145,56 @@ export async function registerAsaasRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
+  routes.get(
+    '/workspaces/:workspaceId/billing/web/boleto',
+    {
+      ...strict,
+      preHandler: [app.authenticate, requireWorkspace('assinatura.ver')],
+      schema: {
+        tags: ['assinatura'],
+        summary: 'Boleto da cobrança em aberto (para pagar na própria página)',
+        description: 'Linha digitável, código de barras (44 dígitos) e PDF do boleto em aberto da assinatura.',
+        security: [{ bearerAuth: [] }],
+        params: z.object({ workspaceId: z.string().uuid() }),
+        response: {
+          200: z.object({
+            paymentId: z.string().uuid(),
+            valueCents: z.number().int(),
+            dueDate: z.string().nullable(),
+            identificationField: z.string(),
+            barCode: z.string().nullable(),
+            pdfUrl: z.string().nullable(),
+          }),
+          ...errors,
+        },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'no-store');
+      return service.boleto(requireWorkspaceContext(request).workspaceId);
+    },
+  );
+
+  routes.get(
+    '/workspaces/:workspaceId/billing/web/seller',
+    {
+      ...strict,
+      preHandler: [app.authenticate, requireWorkspace('assinatura.ver')],
+      schema: {
+        tags: ['assinatura'],
+        summary: 'Nome e documento de quem recebe o pagamento (o que o banco mostra)',
+        security: [{ bearerAuth: [] }],
+        params: z.object({ workspaceId: z.string().uuid() }),
+        response: { 200: z.object({ seller: z.object({ name: z.string(), document: z.string() }).nullable() }), ...errors },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'no-store');
+      requireWorkspaceContext(request);
+      return service.seller();
+    },
+  );
+
   routes.post(
     '/workspaces/:workspaceId/billing/web/refresh',
     {

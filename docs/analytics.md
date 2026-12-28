@@ -106,6 +106,8 @@ caracteres no formato `dominio.acao` (`^[a-z0-9_]+(\.[a-z0-9_]+)*$`).
 | `import.failed` | app | importação que não aplicou nada: arquivo recusado, ilegível ou sem linha aproveitável | `format`, `reason`, `failed` |
 | `backup.created` / `backup.restored` | app | backup local | — |
 | `paywall.viewed` | app | tela de assinatura exibida | `trigger` (de onde veio) |
+| `checkout.charge_viewed` | web | Pix ou boleto mostrado na página Plano | `method` (PIX, BOLETO) |
+| `checkout.code_copied` | web | copiou o código de pagamento ou abriu o PDF do boleto | `method`, `kind` (code, pdf) |
 | `upgrade_slot.viewed` / `upgrade_slot.clicked` | web | convite do plano Equipe no fim da tela, visto (metade na área visível) e tocado; ver [espaco-do-plano-equipe.md](espaco-do-plano-equipe.md) | `screen` (`estoque`, `historico`, `relatorios`) |
 | `purchase.started` / `purchase.failed` | app | fluxo do Play Billing | `reason` (código do Billing) |
 | `low_stock.notified` / `notification.opened` | app | notificação exibida/tocada | `count` |

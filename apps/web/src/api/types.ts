@@ -583,6 +583,24 @@ export interface PixCharge {
   expirationDate: string | null;
 }
 
+/** `GET /v1/workspaces/:id/billing/web/boleto`: boleto em aberto. */
+export interface BoletoCharge {
+  paymentId: string;
+  valueCents: number;
+  dueDate: string | null;
+  /** Linha digitável, só dígitos. */
+  identificationField: string;
+  /** 44 dígitos do código de barras. */
+  barCode: string | null;
+  pdfUrl: string | null;
+}
+
+export interface PaymentSeller {
+  name: string;
+  /** CPF ou CNPJ, só dígitos. */
+  document: string;
+}
+
 export interface BillingOverview {
   checkoutAvailable: boolean;
   pricing: WebPricing;

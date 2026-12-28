@@ -89,6 +89,22 @@ export interface AsaasPixQrCode {
   expirationDate: string | null;
 }
 
+/** O que a nossa página precisa para mostrar o boleto de uma cobrança. */
+export interface AsaasBoleto {
+  /** Linha digitável, só dígitos. */
+  identificationField: string;
+  /** Os 44 dígitos do código de barras; nulo se o Asaas não informar. */
+  barCode: string | null;
+  /** Boleto em PDF, hospedado pelo Asaas. */
+  pdfUrl: string | null;
+}
+
+/** Quem recebe: titular da conta do Asaas, como o banco do pagador mostra. */
+export interface AsaasSeller {
+  name: string;
+  document: string;
+}
+
 export interface AsaasClient {
   readonly configured: boolean;
   readonly environment: 'sandbox' | 'production';
@@ -102,6 +118,8 @@ export interface AsaasClient {
   deleteSubscription(id: string): Promise<void>;
   updateSubscription(id: string, input: UpdateSubscriptionInput): Promise<AsaasSubscription>;
   getPixQrCode(paymentId: string): Promise<AsaasPixQrCode>;
+  getBoleto(paymentId: string): Promise<AsaasBoleto>;
+  getSeller(): Promise<AsaasSeller | null>;
 }
 
 const BASE_URL = {
@@ -320,6 +338,27 @@ export class HttpAsaasClient implements AsaasClient {
     }
     return { encodedImage: qr.encodedImage, payload: qr.payload, expirationDate: qr.expirationDate ?? null };
   }
+
+  async getBoleto(paymentId: string): Promise<AsaasBoleto> {
+    const path = `/payments/${encodeURIComponent(paymentId)}`;
+    const [field, payment] = await Promise.all([
+      this.request<{ identificationField?: string; barCode?: string | null }>('GET', `${path}/identificationField`),
+      this.request<{ bankSlipUrl?: string | null }>('GET', path),
+    ]);
+    const digits = (field?.identificationField ?? '').replace(/\D+/g, '');
+    if (!digits) {
+      throw new AppError(503, ErrorCode.BILLING_UNAVAILABLE, 'O boleto ainda está sendo registrado. Tente de novo em instantes.');
+    }
+    const bars = (field?.barCode ?? '').replace(/\D+/g, '');
+    return { identificationField: digits, barCode: bars.length === 44 ? bars : null, pdfUrl: payment?.bankSlipUrl ?? null };
+  }
+
+  async getSeller(): Promise<AsaasSeller | null> {
+    const info = await this.request<{ name?: string | null; companyName?: string | null; cpfCnpj?: string | null }>('GET', '/myAccount/commercialInfo/');
+    const name = (info?.companyName || info?.name || '').trim();
+    const document = (info?.cpfCnpj ?? '').replace(/\D+/g, '');
+    return name && document ? { name, document } : null;
+  }
 }
 
 /**
@@ -496,5 +535,21 @@ export class FakeAsaasClient implements AsaasClient {
       payload: `00020126580014br.gov.bcb.pix0136${paymentId}5204000053039865406${payment.value.toFixed(2)}`,
       expirationDate: `${payment.dueDate ?? '2099-12-31'} 23:59:59`,
     };
+  }
+
+  async getBoleto(paymentId: string): Promise<AsaasBoleto> {
+    this.maybeFail();
+    const payment = this.payments.get(paymentId);
+    if (!payment || payment.deleted) throw new AppError(404, ErrorCode.NOT_FOUND, 'Registro não encontrado no provedor de pagamento.');
+    return {
+      identificationField: '00190000090275928800021932978170187890000005000',
+      barCode: '00191878900000050000000002759288002193297817',
+      pdfUrl: `https://sandbox.asaas.com/b/pdf/${paymentId.slice(4)}`,
+    };
+  }
+
+  async getSeller(): Promise<AsaasSeller | null> {
+    this.maybeFail();
+    return { name: 'Titular de Teste', document: '52998224725' };
   }
 }

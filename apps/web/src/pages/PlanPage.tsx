@@ -3,9 +3,10 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { Link, useSearchParams } from 'react-router-dom';
 
 import { api, ApiError, errorMessage } from '../api/client';
-import { checkout, getCoupon, getPix } from '../api/promo';
+import { checkout, getCoupon } from '../api/promo';
 import type { BillingCycle, BillingOverview, CheckoutResult, Entitlement, PaymentView, PromoPrices, SubscriptionState, WorkspacePromo } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
+import { ChargePanel, SellerLine, type ChargeMethod } from '../components/ChargePanel';
 import { Icon, type IconName } from '../components/Icon';
 import { Badge, Card, ConfirmDialog, Field, KeyValue, Meter, Modal, Notice, PageHeader, QueryState, useToast } from '../components/ui';
 import { track } from '../lib/analytics';
@@ -25,16 +26,13 @@ type Subscription = NonNullable<BillingOverview['subscription']>;
 type Offer = WorkspacePromo & PromoPrices;
 /** Ciclos aceitos com cupom (docs/black-friday-2026.md). */
 const COUPON_CYCLES: ReadonlySet<Cycle> = new Set(['MONTHLY', 'YEARLY']);
-/** Pix na página: reconsulta a cada 5 s por até 15 min. */
 /** Formas aceitas em cada ciclo (a API confere a mesma regra). */
 function methodsFor(cycle: Cycle): typeof METHODS {
   return cycle === 'MONTHLY' ? METHODS.filter((item) => item.key === 'CREDIT_CARD') : METHODS;
 }
 
-const PIX_POLL_MS = 5_000;
-/** A cada quantas conferências automáticas pedir reconsulta ao Asaas (~30 s). */
-const PIX_REFRESH_EVERY = 6;
-const PIX_TIMEOUT_MS = 15 * 60_000;
+/** Formas pagas nesta página; cartão continua na fatura do Asaas. */
+const chargeMethod = (type: string | null | undefined): ChargeMethod | null => (type === 'PIX' || type === 'BOLETO' ? type : null);
 
 const CYCLE_LABEL: Record<string, string> = { MONTHLY: 'Mensal', SEMIANNUALLY: 'Semestral', YEARLY: 'Anual' };
 const CYCLE_UNIT: Record<string, string> = { MONTHLY: 'por mês', SEMIANNUALLY: 'a cada 6 meses', YEARLY: 'por ano' };
@@ -49,7 +47,7 @@ const PROVIDER_LABEL: Record<string, string> = { asaas: 'Pela web', google_play:
 const METHODS: Array<{ key: BillingMethod; label: string; hint: string }> = [
   { key: 'PIX', label: 'Pix', hint: 'Liberado na hora, pagamento único. Ao pagar, seu banco pode oferecer o Pix Automático para a renovação.' },
   { key: 'CREDIT_CARD', label: 'Cartão de crédito', hint: 'Renova sozinho. Digitado na página segura do Asaas.' },
-  { key: 'BOLETO', label: 'Boleto', hint: 'A confirmação pode levar até 3 dias úteis.' },
+  { key: 'BOLETO', label: 'Boleto', hint: 'Vence em 3 dias. A confirmação pode levar até 3 dias úteis.' },
 ];
 
 const onlyDigits = (value: string): string => value.replace(/\D+/g, '');
@@ -162,9 +160,9 @@ const subscriptionState = (state: string): { label: string; tone: Tone } =>
 
 /**
  * Plano e assinatura da empresa. É a tela onde a pessoa decide pagar, então
- * tudo o que aparece vem da API: preço, limites, estado e cobranças. O
- * pagamento acontece na página do Asaas (fatura hospedada) — esta aplicação
- * nunca vê dados de cartão. Assinatura feita no Google Play aparece só para
+ * tudo o que aparece vem da API: preço, limites, estado e cobranças. Pix e
+ * boleto são pagos aqui mesmo (ChargePanel); o cartão, na fatura hospedada do
+ * Asaas — esta aplicação nunca vê dados de cartão. Assinatura feita no Google Play aparece só para
  * consulta: quem gerencia é a Play Store.
  */
 export function PlanPage() {
@@ -190,8 +188,11 @@ export function PlanPage() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   /** Ciclo já escolhido no cartão da campanha. */
   const [presetCycle, setPresetCycle] = useState<Cycle | null>(null);
-  /** QR Code do Pix aberto na página (`fallbackUrl`: fatura, se o Pix não carregar). */
-  const [pix, setPix] = useState<{ fallbackUrl: string | null } | null>(null);
+  /** Renovação em atraso: Pix ou boleto aberto a pedido (no pedido novo abre sozinho). */
+  const [lateChargeOpen, setLateChargeOpen] = useState(false);
+  /** Pedido feito agora: leva a pessoa até o pagamento. */
+  const [justOrdered, setJustOrdered] = useState(false);
+  const [justPaid, setJustPaid] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   /** Fatura recém-criada cuja aba o navegador não deixou abrir. */
   const [blockedInvoice, setBlockedInvoice] = useState<string | null>(null);
@@ -217,6 +218,10 @@ export function PlanPage() {
       if (previous.state === 'pendente' && current === 'ativa' && paid?.provider === 'asaas') trackPurchaseOnce(paid);
       // Pago: o cupom guardado já cumpriu o papel.
       if (current === 'ativa') clearCoupon();
+      if (current === 'ativa' && paid?.provider === 'asaas' && previous.state !== null) {
+        setJustPaid(true);
+        setLateChargeOpen(false);
+      }
     }
   }, [data, workspaceId, refresh]);
 
@@ -293,14 +298,10 @@ export function PlanPage() {
   const onCheckoutDone = async (result: CheckoutResult, opened: boolean, method: BillingMethod) => {
     setCheckoutOpen(false);
     const url = safeUrl(result.payment?.invoiceUrl);
-    // Pix: o QR Code aparece aqui mesmo; cartão e boleto seguem na fatura do Asaas.
-    if (method === 'PIX' && result.payment) {
-      setBlockedInvoice(null);
-      setPix({ fallbackUrl: url });
-    } else {
-      setPix(null);
-      setBlockedInvoice(!opened && url ? url : null);
-    }
+    // Pix e boleto aparecem nesta página; o cartão segue na fatura do Asaas.
+    const here = chargeMethod(method) !== null;
+    setBlockedInvoice(!here && !opened && url ? url : null);
+    setJustOrdered(here);
     await afterChange();
     if (!result.payment) toast.success('Assinatura registrada. A primeira cobrança aparece aqui quando for gerada.');
     else if (opened) toast.push('A fatura abriu em outra aba. Depois de pagar, volte para esta página.');
@@ -346,11 +347,15 @@ export function PlanPage() {
 
   const loadingOverview = canView && (overview.isLoading || (overview.error !== null && !data));
 
+  const lateState = sub?.state === 'carencia' || sub?.state === 'suspensa';
+  const payHere = sub && !byGoogle && openPayment && (sub.state === 'pendente' || lateState) ? chargeMethod(openPayment.billingType) : null;
+  const charge = payHere && (sub?.state === 'pendente' || lateChargeOpen) ? payHere : null;
+
   // Campanha (Black Friday): só para quem pode contratar agora e com a empresa elegível.
   const promo = data?.promo ?? null;
   const offer: Offer | null =
     promo && promo.active && promo.eligible && hasPrices(promo) && promoPhase(promo) === 'active' && (canSubscribe || canChangePending) ? (promo as Offer) : null;
-  const offerCode = offer?.code ?? null;
+  const offerCode = charge ? null : (offer?.code ?? null);
   const offerSeen = useRef<string | null>(null);
   useEffect(() => {
     if (!offerCode || offerSeen.current === offerCode) return;
@@ -363,7 +368,6 @@ export function PlanPage() {
     track('promo.banner_clicked', { surface: 'web_plano', campaign: offer.code, cycle });
     openCheckout(cycle);
   };
-  const showPix = pix !== null;
 
   return (
     <div className="page">
@@ -398,17 +402,38 @@ export function PlanPage() {
         </Notice>
       )}
 
-      {offer && <PromoCard offer={offer} onPick={pickOffer} freeLimits={onFreePlan ? entitlement?.limits ?? null : null} />}
+      {justPaid && sub?.state === 'ativa' && (
+        <Notice tone="success" title="Pagamento confirmado" action={<button type="button" className="btn btn--secondary btn--sm" onClick={() => setJustPaid(false)}>Fechar</button>}>
+          O plano Equipe já está ativo para toda a empresa, no celular e no computador.
+        </Notice>
+      )}
 
-      {showPix && (
-        <PixPanel
+      {charge && openPayment && (
+        <ChargePanel
+          key={openPayment.id}
+          method={charge}
+          paymentId={openPayment.id}
           workspaceId={workspaceId}
           base={base}
-          fallbackUrl={pix?.fallbackUrl ?? safeUrl(openPayment?.invoiceUrl)}
-          onPaid={(fresh) => void afterChange(fresh)}
-          onClose={() => setPix(null)}
+          cycle={sub?.billingCycle ?? null}
+          valueCents={openPayment.valueCents}
+          dueDate={openPayment.dueDate}
+          overdue={openPayment.status === 'OVERDUE'}
+          invoiceUrl={safeUrl(openPayment.invoiceUrl)}
+          scrollOnOpen={justOrdered || lateChargeOpen}
+          onFresh={(fresh) => void afterChange(fresh)}
+          actions={
+            canChangePending && (
+              <>
+                <button type="button" className="link-button" onClick={() => openCheckout()}>Trocar plano ou forma de pagamento</button>
+                <button type="button" className="link-button" onClick={() => setCancelOpen(true)}>Cancelar pedido</button>
+              </>
+            )
+          }
         />
       )}
+
+      {offer && !charge && <PromoCard offer={offer} onPick={pickOffer} freeLimits={onFreePlan ? entitlement?.limits ?? null : null} />}
 
       {!offer && <Card>
         <div className="plan-current">
@@ -428,7 +453,7 @@ export function PlanPage() {
               )}
             </div>
             {details.length > 0 && <KeyValue items={details} />}
-            {(canCancel || canChangePending) && (
+            {(canCancel || canChangePending) && !(charge && canChangePending) && (
               <div className="row row--wrap">
                 {canChangePending && (
                   <button type="button" className="btn btn--secondary btn--sm" onClick={() => openCheckout()}>
@@ -486,7 +511,7 @@ export function PlanPage() {
         </Card>
       ) : (
         <>
-          {sub && (
+          {sub && !(charge && sub.state === 'pendente') && (
             <StateNotice
               sub={sub}
               byGoogle={byGoogle}
@@ -507,13 +532,14 @@ export function PlanPage() {
             </Notice>
           )}
 
-          {sub && !byGoogle && openPayment && !showPix && (
+          {sub && !byGoogle && openPayment && !charge && (
             <PaymentPanel
               payment={openPayment}
               sub={sub}
               refreshing={sync.isPending}
               onRefresh={() => sync.mutate()}
-              onShowPix={openPayment.billingType === 'PIX' && sub.state === 'pendente' ? () => setPix({ fallbackUrl: safeUrl(openPayment.invoiceUrl) }) : undefined}
+              payHere={payHere}
+              onPayHere={() => setLateChargeOpen(true)}
             />
           )}
 
@@ -678,14 +704,16 @@ function PaymentPanel({
   sub,
   refreshing,
   onRefresh,
-  onShowPix,
+  payHere,
+  onPayHere,
 }: {
   payment: PaymentView;
   sub: Subscription;
   refreshing: boolean;
   onRefresh: () => void;
-  /** Cobrança Pix do pedido: mostra o QR Code aqui mesmo. */
-  onShowPix?: () => void;
+  /** Pix ou boleto em atraso: pago nesta página. */
+  payHere: ChargeMethod | null;
+  onPayHere: () => void;
 }) {
   const url = safeUrl(payment.invoiceUrl);
   const late = payment.status === 'OVERDUE' || sub.state === 'carencia' || sub.state === 'suspensa';
@@ -705,13 +733,13 @@ function PaymentPanel({
         </div>
       </div>
       <div className="pay-panel__actions">
-        {onShowPix && (
-          <button type="button" className="btn btn--primary" onClick={onShowPix}>
-            Mostrar QR Code do Pix
+        {payHere && (
+          <button type="button" className="btn btn--primary" onClick={onPayHere}>
+            {payHere === 'PIX' ? 'Pagar com Pix' : 'Ver o boleto'}
           </button>
         )}
         {url ? (
-          <a className={`btn ${onShowPix ? 'btn--secondary' : 'btn--primary'}`} href={url} target="_blank" rel="noopener noreferrer">
+          <a className={`btn ${payHere ? 'btn--secondary' : 'btn--primary'}`} href={url} target="_blank" rel="noopener noreferrer">
             <Icon name="external" size={16} /> Abrir fatura
           </a>
         ) : (
@@ -832,175 +860,6 @@ function PromoCard({ offer, onPick, freeLimits }: { offer: Offer; onPick: (cycle
 }
 
 /**
- * Pix na própria página: QR Code e "copia e cola" da cobrança em aberto. A
- * cada 5 s (aba visível, até 15 min) reconsulta o provedor; "Já paguei"
- * confere na hora. Se o Pix não carregar, cai no link da fatura do Asaas.
- */
-function PixPanel({
-  workspaceId,
-  base,
-  fallbackUrl,
-  onPaid,
-  onClose,
-}: {
-  workspaceId: string;
-  base: string;
-  fallbackUrl: string | null;
-  onPaid: (fresh: BillingOverview) => void;
-  onClose: () => void;
-}) {
-  const toast = useToast();
-  const pix = useQuery({ queryKey: ['billing', workspaceId, 'pix'], queryFn: () => getPix(workspaceId), retry: 1, staleTime: 5 * 60_000 });
-  const [paid, setPaid] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [startedAt, setStartedAt] = useState(() => Date.now());
-  const [timedOut, setTimedOut] = useState(false);
-  const inFlight = useRef(false);
-  const onPaidRef = useRef(onPaid);
-  onPaidRef.current = onPaid;
-
-  // A conferência automática lê a visão da empresa (atualizada pelo webhook
-  // do Asaas, sem o limite estrito por minuto) e só a cada ~30 s pede ao
-  // servidor que reconsulte o Asaas, para o caso de o webhook atrasar.
-  const ticks = useRef(0);
-  const check = async (manual: boolean): Promise<void> => {
-    if (inFlight.current || paid) return;
-    inFlight.current = true;
-    if (manual) setChecking(true);
-    try {
-      ticks.current += 1;
-      const askProvider = manual || ticks.current % PIX_REFRESH_EVERY === 0;
-      const fresh = askProvider
-        ? await api.post<BillingOverview>(`${base}/billing/web/refresh`)
-        : await api.get<BillingOverview>(`${base}/billing/web`);
-      const state = fresh.subscription?.state;
-      if (state === 'ativa' || state === 'cancelada_mas_ativa') {
-        setPaid(true);
-        onPaidRef.current(fresh);
-      } else if (manual) {
-        toast.push('Ainda não recebemos a confirmação do Pix. Pode levar alguns segundos; esta página confere sozinha.');
-      }
-    } catch (error) {
-      // Na conferência automática, falha (limite por minuto, rede) só espera a próxima.
-      if (manual) toast.error(error);
-    } finally {
-      inFlight.current = false;
-      if (manual) setChecking(false);
-    }
-  };
-
-  const hasPix = pix.data !== undefined;
-  useEffect(() => {
-    if (!hasPix || paid || timedOut) return;
-    const timer = setInterval(() => {
-      if (Date.now() - startedAt > PIX_TIMEOUT_MS) {
-        setTimedOut(true);
-        return;
-      }
-      if (document.visibilityState === 'hidden') return;
-      void check(false);
-    }, PIX_POLL_MS);
-    return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasPix, paid, timedOut, startedAt]);
-
-  const copy = async () => {
-    const payload = pix.data?.payload;
-    if (!payload) return;
-    try {
-      await navigator.clipboard.writeText(payload);
-      toast.success('Código Pix copiado. Cole no app do seu banco, em Pix › Copia e cola.');
-    } catch {
-      const field = document.getElementById('pix-copia-e-cola') as HTMLTextAreaElement | null;
-      field?.select();
-      toast.push('Selecionamos o código: copie com Ctrl+C (ou toque e segure, no celular).');
-    }
-  };
-
-  if (paid) {
-    return (
-      <Notice tone="success" title="Pagamento confirmado" action={<button type="button" className="btn btn--secondary btn--sm" onClick={onClose}>Fechar</button>}>
-        O Pix foi recebido e o plano Equipe já está ativo para toda a empresa.
-      </Notice>
-    );
-  }
-
-  if (pix.isLoading) {
-    return (
-      <Card title="Pague com Pix">
-        <p className="muted">Gerando o QR Code…</p>
-      </Card>
-    );
-  }
-
-  if (pix.error || !pix.data) {
-    return (
-      <Notice
-        tone="warning"
-        title="Não foi possível mostrar o QR Code aqui"
-        action={
-          fallbackUrl ? (
-            <a className="btn btn--primary btn--sm" href={fallbackUrl} target="_blank" rel="noopener noreferrer">
-              <Icon name="external" size={15} /> Abrir fatura
-            </a>
-          ) : undefined
-        }
-      >
-        {fallbackUrl ? 'Abra a fatura para pagar com Pix na página segura do Asaas. Depois de pagar, volte para esta página.' : 'A fatura aparece nesta página em instantes. Atualize se ela não aparecer.'}
-      </Notice>
-    );
-  }
-
-  const charge = pix.data;
-  const src = charge.encodedImage.startsWith('data:') ? charge.encodedImage : `data:image/png;base64,${charge.encodedImage}`;
-  return (
-    <Card title="Pague com Pix" subtitle={`${fmtCents(charge.valueCents)}${charge.expirationDate ? ` · vence em ${fmtDate(charge.expirationDate)}` : ''}`}>
-      <div className="pix-panel">
-        <img className="pix-panel__qr" src={src} alt="QR Code do Pix" width={220} height={220} />
-        <div className="pix-panel__body">
-          <p style={{ margin: 0 }}>Abra o app do seu banco, escolha Pix e leia o QR Code, ou copie o código abaixo.</p>
-          <label className="field__label" htmlFor="pix-copia-e-cola">Pix copia e cola</label>
-          <textarea id="pix-copia-e-cola" className="input pix-panel__code" readOnly value={charge.payload} onFocus={(event) => event.currentTarget.select()} />
-          <div className="pix-panel__actions">
-            <button type="button" className="btn btn--primary" onClick={() => void copy()}>
-              <Icon name="copy" size={16} /> Copiar código
-            </button>
-            <button type="button" className="btn btn--secondary" onClick={() => void check(true)} disabled={checking}>
-              {checking ? 'Conferindo…' : 'Já paguei'}
-            </button>
-          </div>
-          {timedOut ? (
-            <p className="caption">
-              Paramos de conferir sozinhos depois de 15 minutos. Se já pagou, toque em "Já paguei".{' '}
-              <button
-                type="button"
-                className="link-button"
-                onClick={() => {
-                  setStartedAt(Date.now());
-                  setTimedOut(false);
-                }}
-              >
-                Voltar a conferir
-              </button>
-            </p>
-          ) : (
-            <p className="caption">Esta página confere o pagamento sozinha. O plano é liberado assim que o Pix cair.</p>
-          )}
-          {fallbackUrl && (
-            <p className="caption">
-              Prefere outra forma?{' '}
-              <a href={fallbackUrl} target="_blank" rel="noopener noreferrer">
-                Abrir a fatura no Asaas
-              </a>
-            </p>
-          )}
-        </div>
-      </div>
-    </Card>
-  );
-}
-
-/**
  * Os dois planos lado a lado. Números (teto de produtos, preços) só aparecem
  * quando a API os informa; sem preço cadastrado ou sem venda pela web, o
  * cartão não inventa valor.
@@ -1090,7 +949,7 @@ function PlanComparison({
         <div className="plan-card__foot">
           {action}
           {options.length > 0 && current !== 'paid' && (
-            <p className="caption">Mensal no cartão, que renova sozinho. Semestral e anual também no Pix (aqui mesmo) ou boleto. Sem fidelidade: cancele por aqui e use até o fim do período pago. Nada é apagado.</p>
+            <p className="caption">Mensal no cartão, que renova sozinho. Semestral e anual também no Pix ou boleto, pagos aqui mesmo. Sem fidelidade: cancele por aqui e use até o fim do período pago. Nada é apagado.</p>
           )}
         </div>
       </section>
@@ -1202,8 +1061,8 @@ interface AppliedCoupon {
 
 /**
  * Contratação: ciclo, forma de pagamento e dados do pagador (o Asaas exige
- * CPF ou CNPJ). A API cria a assinatura; cartão e boleto abrem a fatura
- * hospedada em outra aba, e o Pix mostra o QR Code na própria página.
+ * CPF ou CNPJ). A API cria a assinatura; o cartão abre a fatura hospedada
+ * em outra aba, e Pix e boleto são pagos na própria página.
  *
  * Cupom: o guardado neste navegador (link `?cupom=`) já vem aplicado; há
  * também o campo "Tenho um cupom". Os preços com cupom são só exibição: quem
@@ -1347,13 +1206,13 @@ function CheckoutDialog({
       return;
     }
 
-    // Cartão e boleto: a aba da fatura é aberta já no clique, antes da
+    // Cartão: a aba da fatura é aberta já no clique, antes da
     // chamada: depois de uma espera de rede o navegador trataria a abertura
     // como pop-up e bloquearia (e com `noopener` o `window.open` não devolve
     // nada que permita saber). Ela nasce em branco, sem vínculo com esta
     // página (`opener = null`), e recebe o endereço da fatura quando a API
-    // responde. No Pix não há aba: o QR Code aparece na página.
-    const tab = method === 'PIX' ? null : window.open('', '_blank');
+    // responde. Pix e boleto não têm aba: aparecem na página.
+    const tab = chargeMethod(method) ? null : window.open('', '_blank');
     if (tab) {
       try {
         tab.opener = null;
@@ -1406,7 +1265,7 @@ function CheckoutDialog({
       open={open}
       onClose={onClose}
       title="Assinar o plano Equipe"
-      description="Escolha o plano e a forma de pagamento. No Pix, o QR Code aparece aqui mesmo; cartão e boleto abrem na página segura do Asaas."
+      description="Escolha o plano e a forma de pagamento. Pix e boleto são pagos aqui mesmo; o cartão abre na página segura do Asaas."
       wide
     >
       <form className="stack" onSubmit={submit} noValidate>
@@ -1557,12 +1416,12 @@ function CheckoutDialog({
           <li><Icon name="check" /> Pix liberado na hora; o plano entra assim que o pagamento é confirmado.</li>
           <li><Icon name="check" /> Sem fidelidade: cancele quando quiser e use até o fim do período pago.</li>
         </ul>
-        {method === 'PIX' && <p className="caption">O QR Code do Pix aparece nesta página, e o plano é liberado sozinho assim que o pagamento cai.</p>}
+        <SellerLine workspaceId={workspaceId} />
 
         <div className="row row--end" style={{ flexWrap: 'wrap' }}>
           <button type="button" className="btn btn--ghost" onClick={onClose} disabled={busy}>Cancelar</button>
           <button type="submit" className="btn btn--primary" disabled={busy || price === null}>
-            {busy ? (method === 'PIX' ? 'Gerando o Pix…' : 'Gerando fatura…') : `${method === 'PIX' ? 'Gerar Pix' : 'Ir para o pagamento'}${price !== null ? ` · ${fmtCents(price)}` : ''}`}
+            {busy ? (method === 'PIX' ? 'Gerando o Pix…' : method === 'BOLETO' ? 'Gerando o boleto…' : 'Gerando fatura…') : `${method === 'PIX' ? 'Gerar Pix' : method === 'BOLETO' ? 'Gerar boleto' : 'Ir para o pagamento'}${price !== null ? ` · ${fmtCents(price)}` : ''}`}
           </button>
         </div>
       </form>

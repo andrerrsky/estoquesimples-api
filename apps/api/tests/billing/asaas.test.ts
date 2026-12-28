@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { AsaasBillingService } from '../../src/modules/billing/asaas/asaas-billing.service.js';
 import { addCycle, deriveAsaasState, todayBrazil } from '../../src/modules/billing/asaas/asaas-state.js';
 import { documentType } from '../../src/modules/billing/asaas/document.js';
 import { SUBSCRIPTION_ADMIN_ALERT_JOB, sendSubscriptionAlert, subscriptionAlertKind } from '../../src/modules/billing/subscription-alerts.js';
@@ -105,6 +106,68 @@ describe('estado derivado do Asaas (função pura)', () => {
 });
 
 describe('assinatura pela web (Asaas)', () => {
+  it('boleto: vence em 3 dias e aparece na própria página; Pix e boleto não se misturam', async () => {
+    const owner = await registerUser(context);
+    const ws = await criarEmpresa(owner);
+    const get = (path: string) => context.app.inject({ method: 'GET', url: `/v1/workspaces/${ws}/billing/web/${path}`, headers: owner.authHeader });
+    expect((await get('boleto')).statusCode).toBe(404);
+
+    const created = await checkout(owner, ws, { ...checkoutBody, cycle: 'YEARLY', billingType: 'BOLETO' });
+    expect(created.statusCode).toBe(200);
+    const due = todayBrazil(new Date(Date.now() + 3 * 86_400_000));
+    expect(created.json().payment.dueDate).toBe(due);
+    const boleto = await get('boleto');
+    expect(boleto.statusCode).toBe(200);
+    expect(boleto.headers['cache-control']).toBe('no-store');
+    expect(boleto.json()).toMatchObject({ valueCents: 29900, dueDate: due });
+    expect(boleto.json().identificationField).toMatch(/^\d{47}$/);
+    expect(boleto.json().barCode).toMatch(/^\d{44}$/);
+    expect((await get('pix')).statusCode).toBe(404);
+
+    // Troca para Pix: o boleto sai e a cobrança nova vence no dia.
+    const changed = await checkout(owner, ws, { ...checkoutBody, cycle: 'YEARLY', billingType: 'PIX' });
+    expect(changed.json().payment.dueDate).toBe(todayBrazil());
+    expect((await get('boleto')).statusCode).toBe(404);
+    expect((await get('pix')).statusCode).toBe(200);
+
+    const outsider = await registerUser(context);
+    for (const path of ['boleto', 'seller']) {
+      const denied = await context.app.inject({ method: 'GET', url: `/v1/workspaces/${ws}/billing/web/${path}`, headers: outsider.authHeader });
+      expect([403, 404]).toContain(denied.statusCode);
+    }
+  });
+
+  it('sobra no Asaas com outra forma de pagamento não é reaproveitada', async () => {
+    const owner = await registerUser(context);
+    const ws = await criarEmpresa(owner);
+    const customer = await context.asaas.createCustomer({ name: 'Maria', cpfCnpj: '52998224725', externalReference: ws });
+    const leftover = await context.asaas.createSubscription({ customer: customer.id, billingType: 'PIX', value: 299, nextDueDate: todayBrazil(), cycle: 'YEARLY', description: 'x', externalReference: ws });
+    const created = await checkout(owner, ws, { ...checkoutBody, cycle: 'YEARLY', billingType: 'BOLETO' });
+    expect(created.json().payment.billingType).toBe('BOLETO');
+    expect(context.asaas.subscriptions.get(leftover.id)?.deleted).toBe(true);
+  });
+
+  it('boleto pago no vencimento tem tempo de compensar: o pedido expira depois do prazo do Pix', async () => {
+    const owner = await registerUser(context);
+    const ws = await criarEmpresa(owner);
+    await checkout(owner, ws, { ...checkoutBody, cycle: 'YEARLY', billingType: 'BOLETO' });
+    const service = new AsaasBillingService(context.services);
+    const age = (days: number) => context.services.db.execute(sql`UPDATE subscriptions SET created_at = now() - make_interval(days => ${days}) WHERE workspace_id = ${ws}`);
+    await age(10);
+    expect((await service.reconcile()).cancelled).toBe(0);
+    await age(16);
+    expect((await service.reconcile()).cancelled).toBe(1);
+  });
+
+  it('diz quem recebe; se o Asaas falhar, responde nulo sem atrapalhar', async () => {
+    const owner = await registerUser(context);
+    const ws = await criarEmpresa(owner);
+    const seller = () => context.app.inject({ method: 'GET', url: `/v1/workspaces/${ws}/billing/web/seller`, headers: owner.authHeader });
+    context.asaas.failNext = new AppError(503, ErrorCode.BILLING_UNAVAILABLE, 'fora do ar');
+    expect((await seller()).json()).toEqual({ seller: null });
+    expect((await seller()).json()).toEqual({ seller: { name: 'Titular de Teste', document: '52998224725' } });
+  });
+
   it('mensal só no cartão: Pix e boleto mensais são recusados; no anual o Pix segue valendo', async () => {
     const owner = await registerUser(context);
     const ws = await criarEmpresa(owner);
