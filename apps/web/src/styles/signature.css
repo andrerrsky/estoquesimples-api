@@ -1,0 +1,62 @@
+/* Papel branco nos dois temas: a tinta escura precisa aparecer sempre. */
+.signature {
+  display: block;
+  width: 100%;
+  aspect-ratio: 600 / 240;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: #fff;
+}
+.signature__ink {
+  fill: none;
+  stroke: #14263a;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.signature__line {
+  stroke: #c3ccd6;
+  stroke-width: 1.5;
+}
+.signature-pad {
+  position: relative;
+}
+.signature-pad .signature {
+  cursor: crosshair;
+  /* Sem isto, assinar no celular rola a tela em vez de riscar. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.signature-pad__hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 16px;
+  color: #5b6b7c;
+  font-size: var(--fs-caption);
+  text-align: center;
+  pointer-events: none;
+}
+.signature-pad__clear {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  color: #14263a;
+  background: #fff;
+}
+.signature-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  text-decoration: underline;
+  white-space: nowrap;
+  cursor: pointer;
+}

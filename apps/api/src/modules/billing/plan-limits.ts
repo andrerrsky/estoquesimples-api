@@ -21,6 +21,8 @@ export const Feature = {
   CUSTOMERS: 'clientes.cadastrados',
   /** Empréstimo com devolução (liga/desliga). */
   LOANS: 'emprestimos.controle',
+  /** Nome e assinatura de quem retira (liga/desliga). */
+  SIGNATURES: 'retirada.assinatura',
   /** Caminhões com limite de peso (liga/desliga). */
   VEHICLES: 'veiculos.controle',
 } as const;

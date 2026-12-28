@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 
 import { ApiError, api, errorMessage } from '../../api/client';
@@ -10,12 +10,16 @@ import { fmtDayMonth, fmtStock, parseNumber } from '../../lib/format';
 import { useCustomers } from '../../lib/customers';
 import { useInvalidateInventory } from '../../lib/inventory';
 import { overBy, useVehicles } from '../../lib/vehicles';
+import { isSigned, type Strokes } from '../../lib/signature';
 import { fractionMessage, hasFraction, isWholeUnit } from '../../lib/units';
 import { useCurrentWorkspace } from '../../workspace/WorkspaceProvider';
+import { useBorrowers } from '../../lib/loans';
+import { SuggestInput } from '../SuggestInput';
 import { Field, Modal, Notice, useToast } from '../ui';
 import { BatchFields, batchPayload, EMPTY_BATCH, type BatchInput } from './BatchFields';
 import { CustomerPicker } from './CustomerPicker';
 import { EMPTY_LOAN, LoanFields, type LoanInput } from './LoanFields';
+import { SignaturePad } from './Signature';
 import { EMPTY_VEHICLE, exitWeight, VehicleFields, type VehicleInput } from './VehicleFields';
 
 import '../../styles/pages-stock.css';
@@ -25,7 +29,7 @@ import '../../styles/pages-stock.css';
  * por 15 segundos — que grava o estorno, como no app, em vez de apagar.
  */
 export function MovementDialog({ product, type, onClose }: { product: Product | null; type: 'entrada' | 'saida'; onClose: () => void }) {
-  const { workspaceId, base, tracksBatches, tracksLoans, tracksVehicles, loansEnabled, vehiclesEnabled } = useCurrentWorkspace();
+  const { workspaceId, base, tracksBatches, tracksLoans, tracksVehicles, tracksSignatures, signaturesEnabled, loansEnabled, vehiclesEnabled } = useCurrentWorkspace();
   const toast = useToast();
   const invalidate = useInvalidateInventory(workspaceId);
   const [quantity, setQuantity] = useState('');
@@ -52,6 +56,13 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
   const [vehicle, setVehicle] = useState<VehicleInput>(EMPTY_VEHICLE);
   const vehicles = useVehicles(workspaceId, base, open && showVehicle);
   const lending = showLoan && loan.enabled;
+  const showSignature = type === 'saida' && tracksSignatures && signaturesEnabled;
+  const [takenBy, setTakenBy] = useState('');
+  const [strokes, setStrokes] = useState<Strokes>([]);
+  const takers = useBorrowers(workspaceId, base, open && showSignature && !lending);
+  // No empréstimo o nome já é "Quem está levando": não se pergunta duas vezes.
+  const person = lending ? loan.to.trim() : showSignature ? takenBy.trim() : '';
+  const signed = showSignature && isSigned(strokes);
   const chosenVehicle = showVehicle ? (vehicles.data?.items.find((item) => item.id === vehicle.vehicleId) ?? null) : null;
   const typed = parseNumber(quantity);
   const weight = product && chosenVehicle ? exitWeight(product, typed, vehicle.weight) : null;
@@ -73,7 +84,16 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
     setLoan(EMPTY_LOAN);
     setLoanError(undefined);
     setVehicle(EMPTY_VEHICLE);
+    setTakenBy('');
+    setStrokes([]);
   }, [open, type, product?.id]);
+
+  // A assinatura fica no fim do formulário: no celular, o campo com erro estaria
+  // fora da tela e o botão pareceria não funcionar.
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (error || loanError) form.current?.querySelector('.notice, .field__error')?.scrollIntoView({ block: 'center' });
+  }, [error, loanError]);
 
   // "Cadastrar “nome”" no seletor: cria só com o nome e já escolhe. Os outros
   // dados ficam para a ficha do cliente, sem travar a venda.
@@ -115,6 +135,8 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
         ...(type === 'entrada' && tracksBatches ? batchPayload(batch) : {}),
         ...(showCustomer && customer ? { customerId: customer.id } : {}),
         ...(lending ? { loanTo: loan.to.trim(), ...(loan.dueOn ? { loanDueOn: loan.dueOn } : {}) } : {}),
+        ...(!lending && person ? { takenBy: person } : {}),
+        ...(signed ? { signature: strokes } : {}),
         ...(chosenVehicle ? { vehicleId: chosenVehicle.id, ...(weight !== null ? { weightKg: Math.round(weight * 10_000) / 10_000 } : {}) } : {}),
       }),
     onSuccess: (result, amount) => {
@@ -122,9 +144,10 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
       track('movement.created', { type });
       if (showCustomer && customer) track('customer.selected_on_sale');
       if (lending) track('loan.created', { has_due: loan.dueOn !== '' });
+      if (showSignature && person) track('withdrawal.identified', { signed, loan: lending });
       if (chosenVehicle) track('vehicle.selected_on_sale', { overweight });
       const when = date && date !== today ? ` em ${fmtDayMonth(date)}` : '';
-      const forWhom = lending ? ` para ${loan.to.trim()}` : showCustomer && customer ? ` para ${customer.name}` : '';
+      const forWhom = person ? ` para ${person}` : showCustomer && customer ? ` para ${customer.name}` : '';
       const what = lending ? 'Empréstimo' : type === 'entrada' ? 'Entrada' : 'Saída';
       toast.push(`${what} de ${fmtStock(amount, result.product.unit)}${forWhom}${when} ${lending ? 'registrado' : 'registrada'}. Estoque agora: ${fmtStock(result.product.quantity, result.product.unit)}.`, {
         action: { label: 'Desfazer', onClick: () => undo.mutate(result.movementId) },
@@ -141,7 +164,9 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
     if (amount === null || Number.isNaN(amount) || amount <= 0) return setError('A quantidade deve ser maior que zero.');
     if (isWholeUnit(product.unit) && hasFraction(amount)) return setError(fractionMessage(product.unit));
     if (type === 'saida' && amount > product.quantity) return setError('Quantidade insuficiente em estoque.');
-    if (lending && !loan.to.trim()) return setLoanError('Informe quem está levando.');
+    if (lending && !person) return setLoanError('Informe quem está levando.');
+    if (showSignature && strokes.length > 0 && !signed) return setError('A assinatura ficou curta demais. Assine de novo ou toque em Limpar.');
+    if (signed && !person) return setLoanError('Informe quem está retirando.');
     setError(null);
     setLoanError(undefined);
     save.mutate(amount);
@@ -154,7 +179,7 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
       title={type === 'entrada' ? 'Entrada de estoque' : 'Saída de estoque'}
       description={product ? <><strong>{product.name}</strong> · em estoque: {fmtStock(product.quantity, product.unit)}</> : undefined}
     >
-      <form className="stack" onSubmit={submit}>
+      <form className="stack" onSubmit={submit} ref={form}>
         {error && <Notice tone="error">{error}</Notice>}
         <Field label="Quantidade">
           <input className="input num" value={quantity} onChange={(event) => setQuantity(event.target.value)} inputMode="decimal" autoFocus placeholder="0" style={{ fontSize: 20, fontWeight: 700 }} />
@@ -169,6 +194,21 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
             today={today}
             error={loanError}
           />
+        )}
+        {showSignature && !lending && (
+          <Field label="Quem está retirando" error={loanError} optional>
+            <SuggestInput
+              value={takenBy}
+              onChange={(next) => {
+                setTakenBy(next);
+                setLoanError(undefined);
+              }}
+              options={takers.data?.items ?? []}
+              maxLength={200}
+              placeholder="Nome da pessoa"
+              invalid={!!loanError}
+            />
+          </Field>
         )}
         {showVehicle && product && vehicles.data && (
           <VehicleFields vehicles={vehicles.data.items} product={product} amount={typed} value={vehicle} onChange={setVehicle} countsToday={countsToday} onLeave={onClose} />
@@ -196,6 +236,12 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
         <Field label="Data" hint="Em branco registra agora. Escolha um dia para lançar depois do fato." optional>
           <input className="input" type="date" value={date} max={today} onChange={(event) => setDate(event.target.value)} />
         </Field>
+        {showSignature && (
+          <div className="field">
+            <span className="field__label">Assinatura <span className="field__optional">(opcional)</span></span>
+            <SignaturePad value={strokes} onChange={setStrokes} />
+          </div>
+        )}
         <div className="row row--end">
           <button type="button" className="btn btn--ghost" onClick={onClose}>Cancelar</button>
           <button type="submit" className="btn btn--primary" disabled={save.isPending}>

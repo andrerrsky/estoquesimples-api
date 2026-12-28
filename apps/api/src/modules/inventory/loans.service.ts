@@ -30,7 +30,8 @@ function loansCte(workspaceId: string): SQL {
              -m.quantity AS quantity,
              coalesce(d.returned, 0) AS returned,
              greatest(-m.quantity - coalesce(d.returned, 0), 0) AS pending,
-             d.last_return_at
+             d.last_return_at,
+             EXISTS (SELECT 1 FROM movement_signatures g WHERE g.workspace_id = m.workspace_id AND g.movement_id = m.id) AS signed
       FROM stock_movements m
       LEFT JOIN products p ON p.workspace_id = m.workspace_id AND p.id = m.product_id
       LEFT JOIN users u ON u.id = m.created_by
@@ -66,6 +67,7 @@ function loanView(row: Row) {
     overdue: pending > 0 && daysLeft !== null && daysLeft < 0,
     occurredAt: new Date(row['occurred_at'] as string).toISOString(),
     note: text(row['note']),
+    signed: row['signed'] === true,
     createdByName: text(row['created_by_name']),
     quantity: num(row['quantity']),
     returned: num(row['returned']),
@@ -119,13 +121,13 @@ export class LoansService {
     };
   }
 
-  /** Quem já levou algo, para sugerir o nome na próxima saída (mais recente primeiro). */
+  /** Quem já levou ou retirou algo, para sugerir o nome na próxima saída (mais recente primeiro). */
   async borrowers(tx: Transaction, workspaceId: string) {
     const rows = await tx.execute<{ name: string }>(sql`
-      SELECT (array_agg(btrim(loan_to) ORDER BY occurred_at DESC))[1] AS name
+      SELECT (array_agg(btrim(coalesce(loan_to, taken_by)) ORDER BY occurred_at DESC))[1] AS name
       FROM stock_movements
-      WHERE workspace_id = ${workspaceId} AND loan_to IS NOT NULL
-      GROUP BY lower(btrim(loan_to))
+      WHERE workspace_id = ${workspaceId} AND (loan_to IS NOT NULL OR taken_by IS NOT NULL)
+      GROUP BY lower(btrim(coalesce(loan_to, taken_by)))
       ORDER BY max(occurred_at) DESC LIMIT 300
     `);
     return { items: rows.rows.map((row) => row.name) };

@@ -142,6 +142,8 @@ export const movementInputSchema = z
     loanTo: texto(200).nullish(),
     loanDueOn: diaDoCalendario.nullish(),
     loanMovementId: z.string().uuid().nullish(),
+    /** Quem retirou o que não volta. No empréstimo, o nome vai em `loanTo`. */
+    takenBy: texto(200).nullish(),
     /** Caminhão da saída (app 57+) e o peso total dela, em kg. */
     vehicleId: z.string().uuid().nullish(),
     vehicleName: texto(200).nullish(),

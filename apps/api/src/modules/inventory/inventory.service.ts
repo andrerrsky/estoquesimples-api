@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-import { sql, type SQL } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 
 import type { Transaction } from '../../platform/db/client.js';
+import { movementSignatures } from '../../platform/db/schema/index.js';
 import { AppError, ErrorCode, conflict, notFound } from '../../platform/http/errors.js';
 import { Feature, countLiveProducts, planLimitReached, productLimitMessage } from '../billing/plan-limits.js';
 import { nextChangeSeq } from '../sync/change-seq.js';
@@ -201,7 +202,8 @@ function movementFilters(query: MovementsCsvQuery): SQL {
   if (query.to) filters.push(sql`m.occurred_at <= ${query.to}`);
   if (query.q) {
     const term = `%${foldText(query.q)}%`;
-    filters.push(sql`${fold(sql`coalesce(m.current_name, m.product_name)`)} LIKE ${term}`);
+    // Também por quem retirou ou levou: "o que o João pegou?" é a pergunta do almoxarifado.
+    filters.push(sql`(${fold(sql`coalesce(m.current_name, m.product_name)`)} LIKE ${term} OR ${fold(sql`coalesce(m.loan_to, m.taken_by, '')`)} LIKE ${term})`);
   }
   return sql.join(filters, sql` AND `);
 }
@@ -222,7 +224,7 @@ function movementsCte(workspaceId: string, productId?: string): SQL {
                sm.reverses_movement_id, sm.change_seq,
                sm.batch_code, sm.manufactured_on, sm.expires_on,
                sm.customer_id, sm.customer_name, sm.unit_value AS movement_unit_value,
-               sm.loan_to, sm.loan_due_on, sm.loan_movement_id, sm.vehicle_id, sm.vehicle_name, sm.weight_kg,
+               sm.loan_to, sm.loan_due_on, sm.loan_movement_id, sm.taken_by, sm.vehicle_id, sm.vehicle_name, sm.weight_kg,
                p.name AS current_name, p.unit, p.deleted_at AS product_deleted_at, p.unit_value AS product_unit_value,
                CASE WHEN sm.product_id IS NULL OR p.id IS NULL THEN NULL ELSE
                  p.quantity_cache - coalesce(sum(sm.quantity) OVER (
@@ -231,6 +233,7 @@ function movementsCte(workspaceId: string, productId?: string): SQL {
                END AS balance_after,
                (SELECT r.id FROM stock_movements r
                  WHERE r.workspace_id = sm.workspace_id AND r.reverses_movement_id = sm.id LIMIT 1) AS reversed_by,
+               EXISTS (SELECT 1 FROM movement_signatures g WHERE g.workspace_id = sm.workspace_id AND g.movement_id = sm.id) AS signed,
                u.name AS created_by_name
         FROM stock_movements sm
         LEFT JOIN products p ON p.workspace_id = sm.workspace_id AND p.id = sm.product_id
@@ -269,6 +272,8 @@ function movementView(row: Row) {
     loanTo: text(row['loan_to']),
     loanDueOn: (row['loan_due_on'] as string | null) ?? null,
     loanMovementId: (row['loan_movement_id'] as string | null) ?? null,
+    takenBy: text(row['taken_by']),
+    signed: row['signed'] === true,
     vehicleId: (row['vehicle_id'] as string | null) ?? null,
     vehicleName: text(row['vehicle_name']),
     weightKg: numOrNull(row['weight_kg']),
@@ -418,8 +423,12 @@ export class InventoryService {
     // Colunas dos controles opcionais só para quem os usa: a planilha dos
     // outros continua idêntica.
     const withLoans = views.some(({ view }) => view.loanTo !== null);
+    const withTakers = views.some(({ view }) => view.takenBy !== null);
+    const withSignatures = views.some(({ view }) => view.signed);
     const withVehicles = views.some(({ view }) => view.vehicleId !== null);
     if (withLoans) header.push('Emprestado para', 'Devolver até');
+    if (withTakers) header.push('Retirado por');
+    if (withSignatures) header.push('Assinado');
     if (withVehicles) header.push('Caminhão', 'Peso (kg)');
     const lines = [header.map(csvCell).join(';')];
     for (const { row, view } of views) {
@@ -442,6 +451,8 @@ export class InventoryService {
           view.note ?? '',
           view.createdByName ?? '',
           ...(withLoans ? [view.loanTo ?? '', view.loanDueOn ? view.loanDueOn.split('-').reverse().join('/') : ''] : []),
+          ...(withTakers ? [view.takenBy ?? ''] : []),
+          ...(withSignatures ? [view.signed ? 'Sim' : ''] : []),
           ...(withVehicles ? [view.vehicleName ?? '', view.weightKg === null ? '' : decimal(view.weightKg)] : []),
         ]
           .map(csvCell)
@@ -1150,6 +1161,10 @@ export class InventoryService {
       });
     }
 
+    const taker = body.type === 'saida' ? body.loanTo || body.takenBy || null : null;
+    const signature = body.type === 'saida' ? (body.signature ?? null) : null;
+    if (signature && !taker) throw new AppError(400, ErrorCode.VALIDATION_FAILED, 'Informe quem está retirando para guardar a assinatura.');
+
     const now = Date.now();
     const occurredAt = body.occurredAt ? Math.min(body.occurredAt.getTime(), now) : now;
     const movementId = body.id ?? randomUUID();
@@ -1168,15 +1183,35 @@ export class InventoryService {
         note: body.note || null,
         ...(body.type === 'saida' && body.customerId ? await this.customerPayload(tx, ctx.workspaceId, body.customerId) : {}),
         ...(body.type === 'saida' && body.loanTo ? { loanTo: body.loanTo, loanDueOn: body.loanDueOn ?? null } : {}),
+        ...(taker && !body.loanTo ? { takenBy: taker } : {}),
         ...(body.type === 'saida' && body.vehicleId ? await this.vehiclePayload(tx, ctx.workspaceId, body.vehicleId, product, body) : {}),
         // Saída não escolhe lote: o que sai é decidido pela validade (FEFO),
         // então guardar lote numa saída só criaria um segundo saldo possível.
         ...(body.type === 'entrada' ? this.batchPayload(body) : {}),
       },
     };
+    // Reenvio do mesmo id devolve o resultado já guardado. Sem esta conferência,
+    // ele também poderia pôr uma assinatura numa saída antiga.
+    const existed = signature
+      ? (await tx.execute(sql`SELECT 1 FROM stock_movements WHERE workspace_id = ${ctx.workspaceId} AND id = ${movementId}`)).rows.length > 0
+      : false;
     const results = await this.push(tx, ctx, [operation]);
     this.assertApplied(results.get(operation.opId));
+    // Na mesma transação: ou ficam a saída e a assinatura, ou nenhuma das duas.
+    if (signature && !existed) {
+      await tx.insert(movementSignatures).values({ workspaceId: ctx.workspaceId, movementId, strokes: signature });
+    }
     return { movementId, product: await this.getProduct(tx, ctx.workspaceId, body.productId) };
+  }
+
+  /** A assinatura de uma saída. Fora das listas para não pesar nelas. */
+  async getSignature(tx: Transaction, workspaceId: string, movementId: string) {
+    const [row] = await tx
+      .select({ strokes: movementSignatures.strokes, createdAt: movementSignatures.createdAt })
+      .from(movementSignatures)
+      .where(and(eq(movementSignatures.workspaceId, workspaceId), eq(movementSignatures.movementId, movementId)));
+    if (!row) throw notFound('Assinatura não encontrada.');
+    return { movementId, strokes: row.strokes, createdAt: row.createdAt.toISOString() };
   }
 
   /**
@@ -1246,6 +1281,7 @@ export class InventoryService {
         loanTo: (original['loan_to'] as string | null) ?? null,
         loanDueOn: (original['loan_due_on'] as string | null) ?? null,
         loanMovementId: (original['loan_movement_id'] as string | null) ?? null,
+        takenBy: (original['taken_by'] as string | null) ?? null,
         vehicleId: (original['vehicle_id'] as string | null) ?? null,
         vehicleName: (original['vehicle_name'] as string | null) ?? null,
         weightKg: numOrNull(original['weight_kg']),

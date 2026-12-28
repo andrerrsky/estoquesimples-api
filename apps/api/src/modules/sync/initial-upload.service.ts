@@ -470,6 +470,7 @@ export class InitialUploadService {
           loanTo: entry.loanTo?.trim() || null,
           loanDueOn: entry.loanDueOn ?? null,
           loanMovementId: entry.loanMovementId ?? null,
+          takenBy: entry.takenBy?.trim() || null,
           vehicleId: entry.vehicleId ?? null,
           vehicleName: entry.vehicleId ? (entry.vehicleName?.trim() || null) : null,
           weightKg: entry.weightKg != null ? String(entry.weightKg) : null,

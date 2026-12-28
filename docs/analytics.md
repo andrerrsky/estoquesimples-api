@@ -95,6 +95,8 @@ caracteres no formato `dominio.acao` (`^[a-z0-9_]+(\.[a-z0-9_]+)*$`).
 | `loan.created` | web e app | saída marcada como "Vai ser devolvido" | `has_due` |
 | `loan.returned` | web e app | devolução registrada | `partial` |
 | `loans.viewed` | web e app | tela Empréstimos aberta | `open`, `overdue` |
+| `options.signatures` | web | assinatura na retirada ligada ou desligada em Opções | `enabled` |
+| `withdrawal.identified` | web | saída registrada com o nome de quem retirou (nunca o nome) | `signed`, `loan` |
 | `vehicle.created` | web e app | caminhão cadastrado | `has_limit` |
 | `vehicle.selected_on_sale` | web e app | saída com caminhão | `overweight` |
 | `vehicle.load_started` | web e app | "Começar nova carga" | |

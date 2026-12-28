@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import type { Loan, LoanPage, Product } from '../api/types';
 import { FeatureOff } from '../components/FeatureOffer';
+import { SignatureLink } from '../components/stock/Signature';
 import { Badge, Card, Chips, ConfirmDialog, Empty, Field, Notice, PageHeader, Pagination, QueryState, SearchInput, Tile, useToast } from '../components/ui';
 import { track } from '../lib/analytics';
 import { newId } from '../lib/device';
@@ -157,7 +158,10 @@ export function LoansPage() {
                     <tbody>
                       {items.map((loan) => (
                         <tr key={loan.id}>
-                          <td className="strong">{loan.loanTo}</td>
+                          <td>
+                            <div className="strong">{loan.loanTo}</div>
+                            {loan.signed && <div className="caption"><SignatureLink movement={{ id: loan.id, productName: loan.productName, amount: fmtStock(loan.quantity, loan.unit), person: loan.loanTo, occurredAt: loan.occurredAt }} /></div>}
+                          </td>
                           <td style={{ maxWidth: 320 }}>
                             {loan.productId ? <Link to={`/app/historico?produto=${loan.productId}`}>{loan.productName}</Link> : loan.productName}
                             {loan.note && <div className="caption">{loan.note}</div>}
@@ -191,6 +195,7 @@ export function LoansPage() {
                         <div className="list__title">{loan.productName}</div>
                         <div className="list__sub"><strong>{loan.loanTo}</strong> · saiu em {fmtDate(loan.occurredAt)}</div>
                         {loan.note && <div className="list__sub">{loan.note}</div>}
+                        {loan.signed && <div className="list__sub"><SignatureLink movement={{ id: loan.id, productName: loan.productName, amount: fmtStock(loan.quantity, loan.unit), person: loan.loanTo, occurredAt: loan.occurredAt }} /></div>}
                         <div className="row row--wrap" style={{ gap: 6, marginTop: 6 }}>
                           <Badge tone={dueLabel(loan).tone}>{filter === 'closed' ? `Voltou em ${fmtDate(loan.lastReturnAt)}` : dueLabel(loan).label}</Badge>
                         </div>

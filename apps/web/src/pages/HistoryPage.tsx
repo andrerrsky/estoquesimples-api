@@ -51,7 +51,7 @@ function dayBoundary(day: string, end: boolean): Date | undefined {
  * para que lado o número vai andar, antes de confirmar.
  */
 export function HistoryPage() {
-  const { workspaceId, base, can } = useCurrentWorkspace();
+  const { workspaceId, base, can, tracksLoans, tracksSignatures } = useCurrentWorkspace();
   const [params, setParams] = useSearchParams();
   const toast = useToast();
   const invalidate = useInvalidateInventory(workspaceId);
@@ -291,7 +291,7 @@ export function HistoryPage() {
       )}
 
       <div className="toolbar no-print">
-        <SearchInput value={search} onChange={setSearch} placeholder="Buscar pelo nome do produto" />
+        <SearchInput value={search} onChange={setSearch} placeholder={tracksLoans || tracksSignatures ? 'Buscar por produto ou por quem retirou' : 'Buscar pelo nome do produto'} />
         {customerItems.length > 0 && (
           <select className="input history-customer" value={customerId} onChange={(event) => update({ cliente: event.target.value || null })} aria-label="Filtrar por cliente">
             <option value="">Todos os clientes</option>

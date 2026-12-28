@@ -90,6 +90,7 @@ export async function registerInventoryRoutes(app: FastifyInstance): Promise<voi
     }
   }
   const LOANS_MESSAGE = 'O controle de empréstimos faz parte do plano Equipe.';
+  const SIGNATURES_MESSAGE = 'A assinatura de quem retira faz parte do plano Equipe.';
   const VEHICLES_MESSAGE = 'O controle de caminhões faz parte do plano Equipe.';
 
   const read = (permission: string) => [app.authenticate, requireWorkspace(permission)];
@@ -391,9 +392,30 @@ export async function registerInventoryRoutes(app: FastifyInstance): Promise<voi
     async (request, reply) => {
       const ctx = await context(request);
       if (request.body.type === 'saida' && request.body.loanTo) await requireFeature(request, Feature.LOANS, LOANS_MESSAGE);
+      if (request.body.type === 'saida' && (request.body.takenBy || request.body.signature)) await requireFeature(request, Feature.SIGNATURES, SIGNATURES_MESSAGE);
       if (request.body.type === 'saida' && request.body.vehicleId) await requireFeature(request, Feature.VEHICLES, VEHICLES_MESSAGE);
       const result = await inWorkspace(request, (tx) => service.createMovement(tx, ctx, request.body));
       return reply.code(201).send(result);
+    },
+  );
+
+  // Ver não exige o plano: quem deixou de assinar não perde o que já colheu.
+  routes.get(
+    '/workspaces/:workspaceId/movements/:movementId/signature',
+    {
+      preHandler: read('movimentacoes.ver'),
+      schema: {
+        tags: ['estoque'],
+        summary: 'Assinatura de quem retirou',
+        description: 'Traços `[x, y, x, y, ...]` num quadro de 600 x 240.',
+        security,
+        params: movementParams,
+        response: { 200: z.any(), ...errors },
+      },
+    },
+    async (request) => {
+      const ctx = await context(request);
+      return inWorkspace(request, (tx) => service.getSignature(tx, ctx.workspaceId, request.params.movementId));
     },
   );
 
