@@ -344,15 +344,13 @@ export function HistoryPage() {
         ) : (
           <>
             <div className="table-wrap hide-mobile" style={{ opacity: list.isPlaceholderData ? 0.6 : 1 }}>
-              <table className="table">
+              <table className="table history-table">
                 <thead>
                   <tr>
                     <th>Data</th>
                     <th>Tipo</th>
-                    <th>Produto</th>
+                    <th className="col-main">Produto</th>
                     <th className="num">Quantidade</th>
-                    <th className="num">Estoque depois</th>
-                    <th>Quem</th>
                     <th aria-label="Ações" />
                   </tr>
                 </thead>
@@ -360,13 +358,14 @@ export function HistoryPage() {
                   {items.map((movement) => (
                     <tr key={movement.id} className={movement.reversedBy ? 'is-reversed' : undefined}>
                       <td className="nowrap">
-                        <div>{fmtDateTime(movement.occurredAt)}</div>
+                        <div className="history-table__when">{fmtDateTime(movement.occurredAt)}</div>
+                        {movement.createdByName && <div className="caption history-table__by" title={`Registrada por ${movement.createdByName}`}>por {movement.createdByName}</div>}
                         {lateEntry(movement)}
                       </td>
                       <td>
                         <TypeBadge movement={movement} />
                       </td>
-                      <td style={{ maxWidth: 340 }}>
+                      <td className="col-main">
                         <div className="row row--wrap" style={{ gap: 6 }}>
                           <span className="product-row__name">{movement.productName}</span>
                           {flags(movement)}
@@ -375,11 +374,10 @@ export function HistoryPage() {
                         <MovementExtras movement={movement} className="product-row__meta" />
                         {movement.note && <div className="product-row__meta">{movement.note}</div>}
                       </td>
-                      <td className="num">
+                      <td className="num nowrap">
                         <MovementAmount movement={movement} />
+                        {movement.balanceAfter !== null && <div className="caption">ficou {fmtStock(movement.balanceAfter, movement.unit)}</div>}
                       </td>
-                      <td className="num nowrap">{movement.balanceAfter === null ? <span className="faint">—</span> : fmtStock(movement.balanceAfter, movement.unit)}</td>
-                      <td className="muted">{movement.createdByName ?? '—'}</td>
                       <td>
                         <div className="row-actions">{cancelButton(movement, false)}</div>
                       </td>

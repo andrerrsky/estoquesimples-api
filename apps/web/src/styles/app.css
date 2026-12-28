@@ -1325,6 +1325,10 @@ button {
 .table tr:last-child td {
   border-bottom: none;
 }
+/* A coluna do texto fica com toda a sobra; as outras, só com o que precisam. */
+.table .col-main {
+  width: 100%;
+}
 .table .num,
 .table th.num {
   text-align: right;
