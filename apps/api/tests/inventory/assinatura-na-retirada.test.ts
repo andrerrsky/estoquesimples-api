@@ -124,4 +124,37 @@ describe('nome e assinatura de quem retira', () => {
     const outra = await empresa();
     expect((await outra.call('GET', `/movements/${saida.body.movementId}/signature`)).status).toBe(404);
   });
+
+  it('o aparelho manda a assinatura na fila e os outros sabem que ela existe', async () => {
+    const { call, produto } = await empresa();
+    const luva = await produto({ name: 'Luva', quantity: 10, unit: 'un' });
+    const saida = (extra: object) => {
+      const id = randomUUID();
+      const payload = { id, productId: luva, changeType: 'saida', quantity: -1, occurredAt: Date.now(), ...extra };
+      return { opId: randomUUID(), entity: 'movimentacao', op: 'movement', entityId: id, payload };
+    };
+    const enviar = (operations: object[]) => call('POST', '/sync/push', { operations }, { 'x-sync-protocol': '1' });
+    const assinada = saida({ takenBy: 'José', signature: RISCO });
+    const emprestada = saida({ loanTo: 'Ana', signature: RISCO });
+    const semNome = saida({ signature: RISCO });
+    // Desenho estragado não pode prender a saída nem o resto do lote.
+    const estragada = saida({ takenBy: 'Rui', signature: [[1, 1, 9999, 2]] });
+    const resposta = await enviar([assinada, emprestada, semNome, estragada]);
+    expect(resposta.status).toBe(200);
+    expect(resposta.body.results.map((r: { status: string }) => r.status)).toEqual(Array(4).fill('aplicada'));
+
+    expect((await call('GET', `/movements/${assinada.entityId}/signature`)).body.strokes).toEqual(RISCO);
+    // Reenvio com outra operação e outro desenho: fica o primeiro.
+    const repetida = await enviar([{ ...assinada, opId: randomUUID(), payload: { ...assinada.payload, signature: [[1, 1, 2, 2, 3, 3, 4, 4, 5, 5]] } }]);
+    expect(repetida.body.results[0].status).toBe('duplicada');
+    expect((await call('GET', `/movements/${assinada.entityId}/signature`)).body.strokes).toEqual(RISCO);
+
+    const lidas = (await call('GET', '/sync/pull?cursor=0', undefined, { 'x-sync-protocol': '1' })).body.changes as { data: Record<string, unknown> }[];
+    const de = (id: string) => lidas.find((change) => change.data['id'] === id)?.data;
+    expect(de(assinada.entityId)).toMatchObject({ takenBy: 'José', signed: true });
+    expect(de(assinada.entityId)).not.toHaveProperty('signature');
+    expect(de(emprestada.entityId)).toMatchObject({ loanTo: 'Ana', signed: true });
+    expect(de(semNome.entityId)).toMatchObject({ signed: false });
+    expect(de(estragada.entityId)).toMatchObject({ takenBy: 'Rui', signed: false });
+  });
 });

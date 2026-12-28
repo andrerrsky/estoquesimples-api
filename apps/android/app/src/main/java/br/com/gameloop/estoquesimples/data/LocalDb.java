@@ -54,7 +54,7 @@ public final class LocalDb extends SQLiteOpenHelper {
      *     comum, que já sobe pela outbox (ver docs/conferencia-de-estoque.md).
      * 13 — empréstimo com devolução e caminhões (versão 57 do app).
      */
-    public static final int VERSION = 13;
+    public static final int VERSION = 14;
 
     public static final String TABLE_PRODUCTS = "Estoque";
     public static final String TABLE_MOVEMENTS = "EstoqueHistorico";
@@ -153,6 +153,7 @@ public final class LocalDb extends SQLiteOpenHelper {
         upgradeToV11(db);
         upgradeToV12(db);
         upgradeToV13(db);
+        upgradeToV14(db);
     }
 
     @Override
@@ -194,6 +195,9 @@ public final class LocalDb extends SQLiteOpenHelper {
         }
         if (oldVersion < 13) {
             upgradeToV13(db);
+        }
+        if (oldVersion < 14) {
+            upgradeToV14(db);
             markForReread(db);
         }
     }
@@ -580,6 +584,17 @@ public final class LocalDb extends SQLiteOpenHelper {
         // estornada; sem índice cada pergunta varreria o histórico.
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_historico_estorno "
                 + "ON " + TABLE_MOVEMENTS + " (reverses_uuid) WHERE reverses_uuid IS NOT NULL");
+    }
+
+    /**
+     * Quem retirou e a assinatura (versão 59 do app). {@code signed} diz que ela
+     * existe, mesmo quando o desenho está só na nuvem; {@code signature} guarda
+     * os traços feitos ou já vistos neste aparelho.
+     */
+    private void upgradeToV14(SQLiteDatabase db) {
+        addColumnIfMissing(db, TABLE_MOVEMENTS, "taken_by", "TEXT");
+        addColumnIfMissing(db, TABLE_MOVEMENTS, "signed", "INTEGER");
+        addColumnIfMissing(db, TABLE_MOVEMENTS, "signature", "TEXT");
     }
 
     /**

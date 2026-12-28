@@ -103,8 +103,8 @@ export function OptionsPage() {
       >
         <p className="muted">
           Na saída, informe quem está retirando e a pessoa assina na tela, com o dedo ou o mouse. O <strong>Histórico</strong> mostra
-          o nome e a assinatura de cada retirada. Os dois são opcionais em cada saída. Por enquanto, só na versão web, que também
-          abre no navegador do celular.
+          o nome e a assinatura de cada retirada. Os dois são opcionais em cada saída. No app Android, a partir da
+          versão 59.
         </p>
       </OptionCard>
 

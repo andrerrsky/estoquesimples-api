@@ -65,6 +65,15 @@ public class HistoryAdapter extends BaseAdapter {
                     : Loan.historyLine(type, extras.loanTo, extras.loanMovementUuid, extras.loanDueOn);
         }
 
+        /** "Retirado por José", ou nulo. */
+        public String getTakerLine() {
+            return extras == null ? null : extras.takerLine(type);
+        }
+
+        public boolean isSigned() {
+            return extras != null && extras.signed;
+        }
+
         /** "Mercedes azul · 1.200 kg", ou nulo. */
         public String getVehicleLine() {
             if (extras == null || extras.vehicleName == null) return null;
@@ -255,7 +264,10 @@ public class HistoryAdapter extends BaseAdapter {
             linhaData += " · Cliente: " + item.getCustomerName();
         }
         if (item.getLoanLine() != null) {
-            linhaData += "\n" + item.getLoanLine();
+            linhaData += "\n" + item.getLoanLine() + (item.isSigned() ? " · assinado" : "");
+        }
+        if (item.getTakerLine() != null) {
+            linhaData += "\n" + item.getTakerLine() + (item.isSigned() ? " · assinado" : "");
         }
         if (item.getVehicleLine() != null) {
             linhaData += "\n" + item.getVehicleLine();

@@ -125,7 +125,7 @@ export const movementsCsvQuerySchema = listMovementsQuerySchema.omit({ page: tru
  * Os tetos cobrem com folga uma assinatura demorada; o mínimo descarta toque
  * acidental, que não prova nada.
  */
-const signatureSchema = z
+export const signatureSchema = z
   .array(
     z
       .array(z.number().int().min(0).max(600))

@@ -63,7 +63,7 @@ public class SettingsActivity extends BaseActivity {
     }
 
     /**
-     * Controles opcionais (lote, empréstimo, caminhões): opção da
+     * Controles opcionais (lote, empréstimo, caminhões, assinatura): opção da
      * <b>empresa</b>, não do aparelho — quem liga aqui vê os campos também na
      * web, e vice-versa. Por isso os interruptores refletem o que vier da
      * nuvem assim que ela responder, e sem conta vale só a escolha local (o
@@ -74,6 +74,8 @@ public class SettingsActivity extends BaseActivity {
         ligarOpcao(CompanyOptions.Option.BATCHES, R.id.switchBatchTracking);
         ligarOpcao(CompanyOptions.Option.LOANS, R.id.switchLoans);
         ligarOpcao(CompanyOptions.Option.VEHICLES, R.id.switchVehicles);
+        ligarOpcao(CompanyOptions.Option.SIGNATURES, R.id.switchSignatures);
+        prepararOferta(R.id.signaturesCard, R.id.signaturesPlanTag, R.id.switchSignatures, "signatures");
         prepararOferta(R.id.loansCard, R.id.loansPlanTag, R.id.switchLoans, "loans");
         prepararOferta(R.id.vehiclesCard, R.id.vehiclesPlanTag, R.id.switchVehicles, "vehicles");
         pintarOpcoes();
@@ -132,6 +134,8 @@ public class SettingsActivity extends BaseActivity {
         pintarOpcao(CompanyOptions.Option.LOANS, R.id.switchLoans, R.id.loansPlanTag, plano.loansEnabled());
         pintarOpcao(CompanyOptions.Option.VEHICLES, R.id.switchVehicles, R.id.vehiclesPlanTag,
                 plano.vehiclesEnabled());
+        pintarOpcao(CompanyOptions.Option.SIGNATURES, R.id.switchSignatures, R.id.signaturesPlanTag,
+                plano.signaturesEnabled());
         pintando = false;
     }
 

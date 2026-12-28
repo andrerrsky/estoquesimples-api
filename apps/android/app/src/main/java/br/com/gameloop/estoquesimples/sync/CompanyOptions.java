@@ -8,8 +8,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Opções da empresa que o app respeita: lote e validade, empréstimos e
- * caminhões.
+ * Opções da empresa que o app respeita: lote e validade, empréstimos,
+ * caminhões e assinatura na retirada.
  *
  * Fica guardada no aparelho para a tela funcionar offline, mas a verdade é a
  * empresa na nuvem: quem liga na web vê os campos no app, e vice-versa. Sem
@@ -30,7 +30,8 @@ public final class CompanyOptions {
     public enum Option {
         BATCHES("lotes", "trackBatches", "options.batches"),
         LOANS("emprestimos", "trackLoans", "options.loans"),
-        VEHICLES("caminhoes", "trackVehicles", "options.vehicles");
+        VEHICLES("caminhoes", "trackVehicles", "options.vehicles"),
+        SIGNATURES("assinaturas", "trackSignatures", "options.signatures");
 
         final String local;
         final String cloud;
@@ -76,6 +77,12 @@ public final class CompanyOptions {
     /** Opção ligada e no plano: caminhão na saída e peso no produto. */
     public static boolean canUseVehicles(Context context) {
         return vehiclesEnabled(context) && new EntitlementManager(context).vehiclesEnabled();
+    }
+
+    /** Opção ligada e no plano: nome e assinatura de quem retira, na saída. */
+    public static boolean canSign(Context context) {
+        return new CompanyOptions(context).enabled(Option.SIGNATURES)
+                && new EntitlementManager(context).signaturesEnabled();
     }
 
     public boolean enabled(Option option) {
@@ -187,7 +194,7 @@ public final class CompanyOptions {
                 editor.remove(PENDENTE + option.local);
             }
             // Lote pode ter sido ligado antes de existir conta: sem a chave na
-            // nuvem, vale o aparelho. Os outros dois são do plano e só existem
+            // nuvem, vale o aparelho. Os outros são do plano e só existem
             // com conta, então ausente é desligado.
             if (settings.has(option.cloud) || option != Option.BATCHES || mesmoPendente) {
                 editor.putBoolean(option.local, settings.optBoolean(option.cloud, false));

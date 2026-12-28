@@ -5,6 +5,7 @@ import {
   initialUploadBatches,
   initialUploads,
   products,
+  movementSignatures,
   stockMovements,
   workspaces,
 } from '../../platform/db/schema/index.js';
@@ -480,6 +481,9 @@ export class InitialUploadService {
 
       if (inserted.length > 0) {
         gravados += 1;
+        if (entry.signature && (entry.loanTo?.trim() || entry.takenBy?.trim())) {
+          await tx.insert(movementSignatures).values({ workspaceId, movementId: entry.id, strokes: entry.signature });
+        }
       }
     }
 

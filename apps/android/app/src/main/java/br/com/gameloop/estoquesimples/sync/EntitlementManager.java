@@ -43,6 +43,7 @@ public final class EntitlementManager {
     private static final String CHAVE_ANALISE = "analise_liberada";
     private static final String CHAVE_EMPRESTIMOS = "emprestimos_liberado";
     private static final String CHAVE_CAMINHOES = "caminhoes_liberado";
+    private static final String CHAVE_ASSINATURAS = "assinaturas_liberado";
     private static final String CHAVE_LIMITE_PRODUTOS = "limite_produtos";
     private static final String CHAVE_USO_PRODUTOS = "uso_produtos";
     private static final String CHAVE_LIMITE_MEMBROS = "limite_membros";
@@ -114,6 +115,11 @@ public final class EntitlementManager {
     /** Controle de caminhões liberado pelo plano. */
     public boolean vehiclesEnabled() {
         return planFeature(CHAVE_CAMINHOES);
+    }
+
+    /** Nome e assinatura de quem retira, liberados pelo plano. */
+    public boolean signaturesEnabled() {
+        return planFeature(CHAVE_ASSINATURAS);
     }
 
     /** Retrato guardado por versão anterior não tem a chave: vale a assinatura. */
@@ -317,6 +323,7 @@ public final class EntitlementManager {
                 .putBoolean(CHAVE_ANALISE, featureEnabled(features, "analise.avancada", ativo))
                 .putBoolean(CHAVE_EMPRESTIMOS, featureEnabled(features, "emprestimos.controle", ativo))
                 .putBoolean(CHAVE_CAMINHOES, featureEnabled(features, "veiculos.controle", ativo))
+                .putBoolean(CHAVE_ASSINATURAS, featureEnabled(features, "retirada.assinatura", ativo))
                 .putInt(CHAVE_LIMITE_PRODUTOS, limitOf(limits, "products"))
                 .putInt(CHAVE_USO_PRODUTOS, usage == null ? 0 : usage.optInt("products", 0))
                 .putInt(CHAVE_LIMITE_MEMBROS, limitOf(limits, "members"))

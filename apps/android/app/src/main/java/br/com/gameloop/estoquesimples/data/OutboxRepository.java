@@ -370,6 +370,20 @@ public final class OutboxRepository {
     // Leitura
     // -------------------------------------------------------------------------
 
+    /**
+     * Caracteres de payload por lote. A API aceita 5 MB por envio; sem este
+     * corte, um dia de retiradas assinadas sem internet poderia passar disso e
+     * o lote, reenviado igual, nunca mais sairia.
+     */
+    static final int MAX_BATCH_CHARS = 1_500_000;
+
+    /** O lote parou pelo tamanho, então pode haver mais na fila. */
+    public static boolean cutBySize(List<Operation> batch) {
+        int total = 0;
+        for (Operation op : batch) total += op.payload == null ? 0 : op.payload.length();
+        return total >= MAX_BATCH_CHARS;
+    }
+
     /** Próximo lote pronto para envio, na ordem em que foi gerado. */
     public List<Operation> nextBatch(int limit) {
         List<Operation> batch = new ArrayList<>();
@@ -381,7 +395,8 @@ public final class OutboxRepository {
                             + " WHERE status=? AND next_attempt_at <= ? "
                             + "ORDER BY id LIMIT " + limit,
                     new String[]{STATUS_PENDENTE, String.valueOf(System.currentTimeMillis())});
-            while (cursor.moveToNext()) {
+            int total = 0;
+            while (total < MAX_BATCH_CHARS && cursor.moveToNext()) {
                 batch.add(new Operation(
                         cursor.getLong(0),
                         cursor.getString(1),
@@ -392,6 +407,7 @@ public final class OutboxRepository {
                         cursor.getString(6),
                         cursor.getInt(7),
                         cursor.getString(8)));
+                total += cursor.isNull(6) ? 0 : cursor.getString(6).length();
             }
         } catch (Exception e) {
             Log.e(TAG, "falha ao ler a fila de saída", e);

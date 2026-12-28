@@ -3,8 +3,8 @@
 Controle **opcional por empresa** (Opções › Assinatura na retirada,
 `settings.trackSignatures`) e **do plano Equipe** (`retirada.assinatura`).
 Segunda parte da solicitação #1025: o almoxarifado quer saber quem levou o
-material de consumo e ter a assinatura de quem pegou a ferramenta. Só na web
-desde 28/12/2026; o app Android ainda não pede nem mostra.
+material de consumo e ter a assinatura de quem pegou a ferramenta. Na web
+desde 28/12/2026; no app Android, a partir da versão 59.
 
 Desligado, a tela de saída é exatamente a de antes.
 
@@ -39,10 +39,18 @@ Criar com nome ou assinatura sem o plano responde 403 `SUBSCRIPTION_REQUIRED`.
 - Web: `components/stock/Signature.tsx`, `lib/signature.ts`,
   `MovementDialog.tsx`; aparece no Histórico, na ficha do produto e em
   Empréstimos. A busca do Histórico também acha pelo nome.
+- Sincronização: `takenBy` e `signature` vão no payload da movimentação
+  (`sync.schemas.ts`), e é `registrarMovimento` que grava, também para a web.
+  Desenho fora do formato é descartado sem recusar a saída, para não prender a
+  fila do aparelho. A leitura leva só `signed`; o desenho é buscado ao abrir.
+- App: `data/Signature.java` (regra pura), `SignatureView`,
+  `AssinaturaNaSaida` e `AssinaturaDialog`. Banco local na versão 14
+  (`taken_by`, `signed`, `signature`), com releitura única ao atualizar. O
+  lote de envio é cortado também por tamanho (`OutboxRepository.MAX_BATCH_CHARS`).
 - Planilha do histórico: "Retirado por" e "Assinado", só para quem usa.
-- Extração completa (JSON): leva `takenBy`, não leva o desenho.
-- Testes: `apps/api/tests/inventory/assinatura-na-retirada.test.ts` e
-  `apps/web/tests/signature.test.ts`.
+- Extração completa (JSON) e cópia feita no app: levam `takenBy`, não levam o desenho.
+- Testes: `apps/api/tests/inventory/assinatura-na-retirada.test.ts` 
+  `apps/web/tests/signature.test.ts` e `SignatureTest.java`.
 
 ## Limite conhecido
 

@@ -264,6 +264,20 @@ public class LoansActivity extends BaseActivity {
         if (e.note != null && !e.note.isEmpty() && !"null".equals(e.note)) {
             card.addView(CustomerUi.text(this, e.note, R.style.TextAppearance_Estoque_Caption));
         }
+        if (e.signed) {
+            TextView ver = new TextView(this);
+            ver.setText("Ver assinatura");
+            ver.setContentDescription("Ver assinatura de " + e.loanTo);
+            ver.setTextColor(BrandStore.color(this, R.color.color_accent));
+            ver.setTypeface(null, Typeface.BOLD);
+            ver.setGravity(Gravity.CENTER_VERTICAL);
+            ver.setMinHeight(dp(48));
+            ver.setOnClickListener(v -> AssinaturaDialog.abrir(this, e.uuid, e.loanTo,
+                    e.productName + " · " + quantidade(e.quantity, e.unit) + " · "
+                            + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault())
+                            .format(new java.util.Date(e.when))));
+            card.addView(ver);
+        }
         if (devolvido) return card;
 
         LinearLayout rodape = new LinearLayout(this);

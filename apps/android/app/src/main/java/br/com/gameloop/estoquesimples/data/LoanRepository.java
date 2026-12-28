@@ -33,7 +33,7 @@ public final class LoanRepository {
         try {
             c = db.rawQuery("SELECT h.uuid, COALESCE(e.name, h.product_name), e.unit, h.loan_to, "
                     + "h.loan_due_on, h.timestamp, h.note, ABS(h.quantity), "
-                    + "CASE WHEN e.uuid IS NOT NULL AND e.deleted_at IS NULL THEN 1 ELSE 0 END "
+                    + "CASE WHEN e.uuid IS NOT NULL AND e.deleted_at IS NULL THEN 1 ELSE 0 END, h.signed "
                     + "FROM " + LocalDb.TABLE_MOVEMENTS + " h " + LocalDb.JOIN_MOVEMENT_PRODUCT
                     + " WHERE h.loan_to IS NOT NULL AND h.loan_movement_id IS NULL "
                     + "AND LOWER(h.change_type) IN ('saida', 'venda') "
@@ -46,7 +46,8 @@ public final class LoanRepository {
                 lista.add(new Loan(c.getString(0), nome == null ? "(produto removido)" : nome,
                         c.getString(2), c.getString(3), c.getString(4), c.getLong(5),
                         c.getString(6), c.getDouble(7), volta == null ? 0d : volta[0],
-                        volta == null ? 0L : (long) volta[1], c.getInt(8) == 1));
+                        volta == null ? 0L : (long) volta[1], c.getInt(8) == 1,
+                        c.getInt(9) == 1));
             }
         } finally {
             LocalDb.closeQuietly(c);
@@ -78,13 +79,14 @@ public final class LoanRepository {
         return mapa;
     }
 
-    /** Quem já levou algo, do mais recente ao mais antigo, sem repetir grafias. */
+    /** Quem já levou ou retirou algo, do mais recente ao mais antigo, sem repetir grafias. */
     public List<String> borrowers() {
         Map<String, String> nomes = new LinkedHashMap<>();
         Cursor c = null;
         try {
-            c = db.rawQuery("SELECT loan_to FROM " + LocalDb.TABLE_MOVEMENTS
-                    + " WHERE loan_to IS NOT NULL ORDER BY timestamp DESC LIMIT 2000", null);
+            c = db.rawQuery("SELECT COALESCE(loan_to, taken_by) FROM " + LocalDb.TABLE_MOVEMENTS
+                    + " WHERE loan_to IS NOT NULL OR taken_by IS NOT NULL "
+                    + "ORDER BY timestamp DESC LIMIT 2000", null);
             while (c.moveToNext()) {
                 String nome = c.getString(0).trim();
                 String chave = CustomerRepository.fold(nome);

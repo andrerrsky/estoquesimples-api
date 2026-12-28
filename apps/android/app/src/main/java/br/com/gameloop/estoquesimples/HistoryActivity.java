@@ -132,8 +132,8 @@ public class HistoryActivity extends BaseActivity {
                     || MainActivity.fold(item.getProductName()).contains(buscaLower)
                     || (item.getCustomerName() != null
                             && MainActivity.fold(item.getCustomerName()).contains(buscaLower))
-                    || (item.getExtras() != null && item.getExtras().loanTo != null
-                            && MainActivity.fold(item.getExtras().loanTo).contains(buscaLower))
+                    || (item.getExtras() != null && item.getExtras().person() != null
+                            && MainActivity.fold(item.getExtras().person()).contains(buscaLower))
                     || (item.getExtras() != null && item.getExtras().vehicleName != null
                             && MainActivity.fold(item.getExtras().vehicleName).contains(buscaLower));
             if (casaTipo && casaBusca) {
@@ -321,6 +321,9 @@ public class HistoryActivity extends BaseActivity {
         if (item.getLoanLine() != null) {
             sb.append("<br><br><b>Empréstimo</b><br>").append(esc(item.getLoanLine()));
         }
+        if (item.getTakerLine() != null) {
+            sb.append("<br><br><b>Quem retirou</b><br>").append(esc(item.getTakerLine()));
+        }
         if (item.getVehicleLine() != null) {
             sb.append("<br><br><b>Caminhão</b><br>").append(esc(item.getVehicleLine()));
         }
@@ -351,7 +354,12 @@ public class HistoryActivity extends BaseActivity {
                     (dialog, which) -> confirmCancellation(item));
         }
         final List<HistoryAdapter.HistoryItem> lote = loteDoMesmoAjuste(item);
-        if (lote.size() > 1) {
+        if (item.isSigned()) {
+            builder.setNeutralButton("Ver assinatura", (dialog, which) -> AssinaturaDialog.abrir(this,
+                    item.getUuid(), item.getExtras().person(), item.getProductName() + " · "
+                            + CurrencyHelper.formatQuantity(Math.abs(item.getQuantity())) + unidade
+                            + " · " + dateStr));
+        } else if (lote.size() > 1) {
             builder.setNeutralButton("Estornar todos (" + lote.size() + ")",
                     (dialog, which) -> confirmBatchCancellation(lote));
         }
