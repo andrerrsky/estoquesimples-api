@@ -11,14 +11,11 @@ import android.widget.TextView;
 
 import com.google.android.material.textfield.TextInputLayout;
 
-import java.util.ArrayList;
 import java.util.Calendar;
-import java.util.List;
 import java.util.Locale;
 
 import br.com.gameloop.estoquesimples.branding.BrandStore;
 import br.com.gameloop.estoquesimples.data.Dias;
-import br.com.gameloop.estoquesimples.data.LoanRepository;
 import br.com.gameloop.estoquesimples.data.MovementExtras;
 
 /**
@@ -50,15 +47,6 @@ final class EmprestimoNaSaida {
         campos.addView(CustomerUi.text(activity, "Empréstimo: sai do estoque, mas não conta como venda.",
                 R.style.TextAppearance_Estoque_Caption));
 
-        List<String> nomes = new ArrayList<>();
-        try {
-            synchronized (MainActivity.DB_LOCK) {
-                nomes = new LoanRepository(MainActivity.stock).borrowers();
-            }
-        } catch (RuntimeException e) {
-            // Sem as sugestões o campo continua funcionando.
-            android.util.Log.w("EmprestimoNaSaida", "nomes não lidos", e);
-        }
         layout = new TextInputLayout(activity);
         layout.setHint("Quem está levando");
         quem = new AutoCompleteTextView(layout.getContext());
@@ -68,7 +56,7 @@ final class EmprestimoNaSaida {
         quem.setSingleLine(true);
         int p = CustomerUi.dp(activity, 16);
         quem.setPadding(p, p, p, p);
-        quem.setAdapter(new ClienteNaSaida.SemAcentoAdapter(activity, nomes));
+        quem.setAdapter(new ClienteNaSaida.SemAcentoAdapter(activity, AssinaturaNaSaida.nomes()));
         layout.addView(quem);
         campos.addView(CustomerUi.topo(activity, layout, 8));
 

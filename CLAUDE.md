@@ -61,7 +61,7 @@ costumam dizer "plano pró" querendo dizer Equipe.
 | **Lote, fabricação e validade** | sim (opcional, liga por empresa) | sim |
 | **Clientes** (cadastro, ficha, relatório) | **até 5 clientes** | **sem limite** |
 | **Empréstimo e devolução** (ferramentas) | não | sim (opcional, liga por empresa) |
-| **Nome e assinatura de quem retira** (só web) | não | sim (opcional, liga por empresa) |
+| **Nome e assinatura de quem retira** (web e app 59+) | não | sim (opcional, liga por empresa) |
 | **Caminhões com limite de peso** | não | sim (opcional, liga por empresa) |
 | Fotos (por empresa) | 100 MB | 5.000 MB |
 | Identidade visual | não | sim |
@@ -128,7 +128,7 @@ sem campanha.
 | Conferência de estoque (contagem física, limite do gratuito) | [docs/conferencia-de-estoque.md](docs/conferencia-de-estoque.md) |
 | Lote, fabricação e validade (opcional, por empresa; web e app) | [docs/lote-e-validade.md](docs/lote-e-validade.md) |
 | Empréstimo e devolução de ferramentas (opcional, plano Equipe; web e app 57) | [docs/emprestimos.md](docs/emprestimos.md) |
-| Nome e assinatura de quem retira (opcional, plano Equipe; só web) | [docs/assinatura-na-retirada.md](docs/assinatura-na-retirada.md) |
+| Nome e assinatura de quem retira (opcional, plano Equipe; web e app 59+) | [docs/assinatura-na-retirada.md](docs/assinatura-na-retirada.md) |
 | Caminhões, peso da carga e limite (opcional, plano Equipe; web e app 57) | [docs/caminhoes.md](docs/caminhoes.md) |
 | Clientes: cadastro, cliente na saída, ficha, relatório, período por datas (web; app 54/55) | [docs/clientes.md](docs/clientes.md) |
 | Novidades do app, aviso de versão nova, versões no painel | [docs/novidades-do-app.md](docs/novidades-do-app.md) |

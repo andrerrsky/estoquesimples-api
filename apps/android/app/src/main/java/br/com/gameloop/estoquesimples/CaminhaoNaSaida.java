@@ -183,7 +183,7 @@ final class CaminhaoNaSaida {
 
     MovementExtras juntar(MovementExtras base) {
         if (escolhido == null) return base;
-        MovementExtras extras = base == null ? new MovementExtras(null, null, null, null, null, null) : base;
+        MovementExtras extras = base == null ? MovementExtras.EMPTY : base;
         return extras.withVehicle(escolhido.uuid, escolhido.name, peso());
     }
 }

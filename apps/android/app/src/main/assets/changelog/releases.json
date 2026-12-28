@@ -1,7 +1,18 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-22",
+  "updatedAt": "2026-12-28",
   "releases": [
+    {
+      "version": 59,
+      "date": "2026-12-28",
+      "title": "Assinatura na retirada",
+      "highlights": [
+        "Na saída, informe quem está retirando e a pessoa assina na tela com o dedo. Vale para ferramentas e para material de consumo.",
+        "O Histórico mostra quem retirou, a data, a hora e a assinatura. Em Empréstimos, toque em Ver assinatura.",
+        "É opcional e faz parte do plano Equipe. Ligue em Configurações › Assinatura na retirada. Funciona sem internet."
+      ],
+      "fixes": []
+    },
     {
       "version": 58,
       "date": "2026-12-23",

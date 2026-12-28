@@ -253,9 +253,9 @@
       "category": "estoque",
       "question": "Como registrar quem retirou e colher a assinatura?",
       "answer": [
-        "Na versão web, ligue em **Opções › Assinatura na retirada**. Vale para ferramentas e para material de consumo.",
-        "Ao dar **saída**, preencha **Quem está retirando** e peça para a pessoa assinar no quadro, com o dedo ou o mouse. Dá para fazer no navegador do celular. Se marcar **Vai ser devolvido**, o nome é o de quem está levando.",
-        "O **Histórico** mostra o nome e o botão **Ver assinatura**. Na busca, digite o nome da pessoa para ver tudo o que ela retirou. Nos itens emprestados, a assinatura também aparece em **Empréstimos**.",
+        "Ligue em **Opções › Assinatura na retirada**, na web, ou em **Configurações › Assinatura na retirada**, no app Android (versão 59 ou mais nova). Vale para ferramentas e para material de consumo.",
+        "Ao dar **saída**, preencha **Quem está retirando** e peça para a pessoa assinar no quadro, com o dedo ou o mouse. No app, funciona também sem internet. Se marcar **Vai ser devolvido**, o nome é o de quem está levando.",
+        "O **Histórico** mostra o nome e a opção **Ver assinatura** (no app, toque na movimentação). Na busca, digite o nome da pessoa para ver tudo o que ela retirou. Nos itens emprestados, a assinatura também aparece em **Empréstimos**.",
         "Nome e assinatura são opcionais em cada saída. Depois de registrada, a assinatura não pode ser trocada. Se a saída estava errada, estorne e registre outra.",
         "O sistema guarda o desenho da assinatura. Não usa biometria e não é uma assinatura com certificado digital.",
         "Faz parte do plano **Equipe**. Se o plano terminar, você continua vendo as assinaturas já feitas."

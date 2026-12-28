@@ -192,7 +192,7 @@ public final class SyncPayloads {
                     "SELECT uuid, product_uuid, change_type, quantity, timestamp, note, "
                             + "reverses_uuid, batch_code, manufactured_on, expires_on, "
                             + "customer_uuid, customer_name, unit_value, "
-                            + MovementColumns.EXTRAS + " "
+                            + MovementColumns.EXTRAS_WITH_SIGNATURE + " "
                             + "FROM " + LocalDb.TABLE_MOVEMENTS + " WHERE uuid=?",
                     new String[]{uuid});
             if (!cursor.moveToFirst()) {
@@ -241,7 +241,7 @@ public final class SyncPayloads {
             if (!cursor.isNull(12)) {
                 json.put("unitValue", cursor.getDouble(12));
             }
-            MovementColumns.read(cursor, 13).putInto(json);
+            MovementColumns.readWithSignature(cursor, 13).putInto(json);
             return json;
 
         } catch (JSONException e) {

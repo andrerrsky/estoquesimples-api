@@ -342,7 +342,7 @@ public final class SyncEngine {
                 return envio;
             }
 
-            if (lote.size() < tamanhoLote) {
+            if (lote.size() < tamanhoLote && !OutboxRepository.cutBySize(lote)) {
                 return envio;
             }
         }

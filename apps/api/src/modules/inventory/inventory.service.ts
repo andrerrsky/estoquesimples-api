@@ -1184,23 +1184,15 @@ export class InventoryService {
         ...(body.type === 'saida' && body.customerId ? await this.customerPayload(tx, ctx.workspaceId, body.customerId) : {}),
         ...(body.type === 'saida' && body.loanTo ? { loanTo: body.loanTo, loanDueOn: body.loanDueOn ?? null } : {}),
         ...(taker && !body.loanTo ? { takenBy: taker } : {}),
+        ...(signature ? { signature } : {}),
         ...(body.type === 'saida' && body.vehicleId ? await this.vehiclePayload(tx, ctx.workspaceId, body.vehicleId, product, body) : {}),
         // Saída não escolhe lote: o que sai é decidido pela validade (FEFO),
         // então guardar lote numa saída só criaria um segundo saldo possível.
         ...(body.type === 'entrada' ? this.batchPayload(body) : {}),
       },
     };
-    // Reenvio do mesmo id devolve o resultado já guardado. Sem esta conferência,
-    // ele também poderia pôr uma assinatura numa saída antiga.
-    const existed = signature
-      ? (await tx.execute(sql`SELECT 1 FROM stock_movements WHERE workspace_id = ${ctx.workspaceId} AND id = ${movementId}`)).rows.length > 0
-      : false;
     const results = await this.push(tx, ctx, [operation]);
     this.assertApplied(results.get(operation.opId));
-    // Na mesma transação: ou ficam a saída e a assinatura, ou nenhuma das duas.
-    if (signature && !existed) {
-      await tx.insert(movementSignatures).values({ workspaceId: ctx.workspaceId, movementId, strokes: signature });
-    }
     return { movementId, product: await this.getProduct(tx, ctx.workspaceId, body.productId) };
   }
 

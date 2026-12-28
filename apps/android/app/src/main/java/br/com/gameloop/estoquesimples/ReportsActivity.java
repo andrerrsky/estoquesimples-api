@@ -1530,7 +1530,7 @@ public class ReportsActivity extends BaseActivity {
         try {
             c = MainActivity.stock.rawQuery(
                     "SELECT h.product_name, h.change_type, h.quantity, h.timestamp, h.note, e.value, e.unit, h.uuid, " +
-                            "h.loan_to, h.loan_movement_id " +
+                            "h.loan_to, h.loan_movement_id, h.taken_by " +
                             "FROM EstoqueHistorico h " + LocalDb.JOIN_MOVEMENT_PRODUCT + " " +
                             "WHERE h.timestamp >= ? AND h.deleted_at IS NULL ORDER BY h.timestamp DESC",
                     new String[]{String.valueOf(period.cutoffMillis())});
@@ -1551,6 +1551,10 @@ public class ReportsActivity extends BaseActivity {
                     String product = c.getString(0);
                     long ts = c.getLong(3);
                     String note = c.getString(4);
+                    if (!c.isNull(10)) {
+                        String retirou = "Retirado por " + c.getString(10);
+                        note = present(note) ? retirou + " · " + note : retirou;
+                    }
                     double val = CurrencyHelper.parseCurrency(c.getString(5), 0.0);
                     String unit = unitSuffix(c.getString(6));
                     double absQty = Math.abs(qty);

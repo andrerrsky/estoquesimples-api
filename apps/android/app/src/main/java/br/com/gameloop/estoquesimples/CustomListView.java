@@ -455,7 +455,7 @@ public class CustomListView extends ArrayAdapter<String> {
         // não usa clientes continua com o mesmo diálogo de sempre.
         final ClienteNaSaida cliente = isEntrada ? null : ClienteNaSaida.montar(context, container);
 
-        // Empréstimo e caminhão: só para quem ligou em Opções. Desligados, o
+        // Empréstimo, caminhão e assinatura: só para quem ligou em Opções. Desligados, o
         // diálogo é o de sempre, sem nem a rolagem em volta.
         final Runnable[] aoMudarExtras = {null};
         final Runnable extrasMudaram = () -> {
@@ -468,6 +468,10 @@ public class CustomListView extends ArrayAdapter<String> {
                 && br.com.gameloop.estoquesimples.sync.CompanyOptions.canUseVehicles(context)
                 ? new CaminhaoNaSaida(context, container, productName, qtyLayout.getEditText(),
                         extrasMudaram) : null;
+        final AssinaturaNaSaida assinatura = !isEntrada
+                && br.com.gameloop.estoquesimples.sync.CompanyOptions.canSign(context)
+                ? new AssinaturaNaSaida(context, container) : null;
+        final boolean dialogoAlto = emprestimo != null || caminhao != null || assinatura != null;
 
         String noteHint = "Observação (opcional)";
         int noteInputType = android.text.InputType.TYPE_CLASS_TEXT
@@ -534,7 +538,9 @@ public class CustomListView extends ArrayAdapter<String> {
         });
         container.addView(dataView);
 
-        if (emprestimo != null || caminhao != null) {
+        if (assinatura != null) assinatura.montarQuadro(container);
+
+        if (dialogoAlto) {
             // A mensagem rola junto: com mensagem e conteúdo separados, o
             // AlertDialog empurra os botões para fora quando falta altura.
             builder.setMessage(null);
@@ -554,6 +560,8 @@ public class CustomListView extends ArrayAdapter<String> {
         builder.setPositiveButton("Confirmar", null);
 
         AlertDialog dialog = builder.create();
+        // Um toque fora do quadro não pode jogar fora a assinatura.
+        if (assinatura != null) dialog.setCanceledOnTouchOutside(false);
         // Quantidade já em foco, com teclado: é o único campo obrigatório e
         // cada movimentação exigia um toque a mais. STATE_VISIBLE depois do
         // show() não bastava; o modo precisa estar na janela antes de ela
@@ -561,15 +569,16 @@ public class CustomListView extends ArrayAdapter<String> {
         if (dialog.getWindow() != null) {
             dialog.getWindow().setSoftInputMode(
                     android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
-                            // Com empréstimo ou caminhão o diálogo é alto: encolhe acima do
-                            // teclado e rola, em vez de esconder o Confirmar atrás dele.
-                            | (emprestimo != null || caminhao != null
+                            // Com empréstimo, caminhão ou assinatura o diálogo é alto: encolhe
+                            // acima do teclado e rola, em vez de esconder o Confirmar atrás dele.
+                            | (dialogoAlto
                                     ? android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE : 0));
         }
         dialog.show();
         aoMudarExtras[0] = () -> {
             boolean emprestando = emprestimo != null && emprestimo.marcado();
             if (cliente != null) cliente.mostrar(!emprestando);
+            if (assinatura != null) assinatura.emprestando(emprestando);
             // O aviso não bloqueia, mas o botão diz que a pessoa viu.
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText(
                     caminhao != null && caminhao.passaDoLimite() ? "Registrar mesmo assim" : "Confirmar");
@@ -644,6 +653,13 @@ public class CustomListView extends ArrayAdapter<String> {
                 extras = caminhao.juntar(extras);
             }
 
+            if (assinatura != null) {
+                if (!assinatura.valido(emprestando)) {
+                    return;
+                }
+                extras = assinatura.juntar(extras);
+            }
+
             MovementRepository.Result result;
             synchronized (MainActivity.DB_LOCK) {
                 result = movements.apply(
@@ -677,6 +693,10 @@ public class CustomListView extends ArrayAdapter<String> {
             if (emprestando) {
                 Analytics.track(getContext(), "loan.created",
                         Analytics.props("has_due", extras.loanDueOn != null));
+            }
+            if (assinatura != null && extras != null && extras.person() != null) {
+                Analytics.track(getContext(), "withdrawal.identified",
+                        Analytics.props("signed", assinatura.assinado(), "loan", emprestando));
             }
             if (caminhao != null && caminhao.temCaminhao()) {
                 Analytics.track(getContext(), "vehicle.selected_on_sale",

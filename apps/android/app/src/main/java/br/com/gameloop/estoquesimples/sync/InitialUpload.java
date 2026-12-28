@@ -310,7 +310,7 @@ public final class InitialUpload {
                             + MovementRepository.SIGNED_QUANTITY_SQL + ", timestamp, "
                             + "note, reverses_uuid, batch_code, manufactured_on, expires_on, "
                             + "customer_uuid, customer_name, unit_value, "
-                            + MovementColumns.EXTRAS + " FROM " + LocalDb.TABLE_MOVEMENTS
+                            + MovementColumns.EXTRAS_WITH_SIGNATURE + " FROM " + LocalDb.TABLE_MOVEMENTS
                             + " WHERE id > ? ORDER BY id LIMIT ?",
                     new String[]{String.valueOf(aposId), String.valueOf(limite)});
             while (cursor.moveToNext()) {
@@ -340,7 +340,7 @@ public final class InitialUpload {
                             cursor.isNull(12) ? JSONObject.NULL : cursor.getString(12));
                 }
                 if (!cursor.isNull(13)) movimentacao.put("unitValue", cursor.getDouble(13));
-                MovementColumns.read(cursor, 14).putInto(movimentacao);
+                MovementColumns.readWithSignature(cursor, 14).putInto(movimentacao);
                 destino.put(movimentacao);
             }
         } catch (JSONException e) {

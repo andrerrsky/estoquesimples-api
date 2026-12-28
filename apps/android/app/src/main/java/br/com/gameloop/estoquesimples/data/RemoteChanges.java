@@ -253,6 +253,13 @@ public final class RemoteChanges {
         MovementColumns.write(values, extras);
         db.update(LocalDb.TABLE_MOVEMENTS, values,
                 "uuid=? AND loan_to IS NULL AND vehicle_id IS NULL", new String[]{uuid});
+        // À parte: um empréstimo que a versão 57 já guardou pode ter sido
+        // assinado na web, e a condição de cima não o alcança.
+        ContentValues quem = new ContentValues();
+        MovementColumns.writeTaker(quem, extras);
+        if (quem.size() > 0) {
+            db.update(LocalDb.TABLE_MOVEMENTS, quem, "uuid=? AND signed IS NULL", new String[]{uuid});
+        }
     }
 
     private Efeito applyProduct(JSONObject data, boolean excluido) {

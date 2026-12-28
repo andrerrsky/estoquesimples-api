@@ -31,10 +31,19 @@ public final class Loan {
     public final long lastReturnAt;
     /** O produto ainda existe, então a devolução tem para onde voltar. */
     public final boolean productAlive;
+    /** Quem levou assinou. */
+    public final boolean signed;
 
     public Loan(String uuid, String productName, String unit, String loanTo, String dueOn,
                 long when, String note, double quantity, double returned, long lastReturnAt,
                 boolean productAlive) {
+        this(uuid, productName, unit, loanTo, dueOn, when, note, quantity, returned,
+                lastReturnAt, productAlive, false);
+    }
+
+    public Loan(String uuid, String productName, String unit, String loanTo, String dueOn,
+                long when, String note, double quantity, double returned, long lastReturnAt,
+                boolean productAlive, boolean signed) {
         this.uuid = uuid;
         this.productName = productName;
         this.unit = unit;
@@ -46,6 +55,7 @@ public final class Loan {
         this.returned = returned;
         this.lastReturnAt = lastReturnAt;
         this.productAlive = productAlive;
+        this.signed = signed;
     }
 
     /** Falta devolver, sem o ruído do ponto flutuante e nunca abaixo de zero. */

@@ -563,7 +563,7 @@ public final class MovementRepository {
                     movementUuid, loteOriginal,
                     cursor.isNull(7) ? null : cursor.getString(7),
                     cursor.isNull(8) ? null : cursor.getString(8),
-                    cursor.isNull(9) ? null : cursor.getDouble(9), extras);
+                    cursor.isNull(9) ? null : cursor.getDouble(9), extras.withoutSignature());
             if (compensationUuid == null) {
                 return Result.fail("Não foi possível registrar o cancelamento.");
             }

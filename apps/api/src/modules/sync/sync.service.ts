@@ -4,6 +4,7 @@ import { pgErrorCode, type Transaction } from '../../platform/db/client.js';
 import {
   conflictLog,
   customers,
+  movementSignatures,
   products,
   stockMovements,
   syncCursors,
@@ -1017,6 +1018,12 @@ export class SyncService {
       weightKg: payload.weightKg != null ? String(payload.weightKg) : null,
     });
 
+    // Na mesma transação: ou ficam a saída e a assinatura, ou nenhuma das duas.
+    // Reenvio não chega aqui (é `duplicada`), então não se assina uma saída antiga.
+    if (payload.signature && (payload.loanTo?.trim() || payload.takenBy?.trim())) {
+      await tx.insert(movementSignatures).values({ workspaceId, movementId: payload.id, strokes: payload.signature });
+    }
+
     return {
       opId: operation.opId,
       entityId: payload.id,
@@ -1446,6 +1453,19 @@ export class SyncService {
       .orderBy(asc(stockMovements.changeSeq))
       .limit(limite + 1);
 
+    // Só se há assinatura; o desenho é buscado quando alguém quer ver.
+    const comNome = movimentos.filter((row) => row.takenBy || row.loanTo).map((row) => row.id);
+    const assinadas = new Set(
+      comNome.length === 0
+        ? []
+        : (
+            await tx
+              .select({ id: movementSignatures.movementId })
+              .from(movementSignatures)
+              .where(and(eq(movementSignatures.workspaceId, workspaceId), inArray(movementSignatures.movementId, comNome)))
+          ).map((row) => row.id),
+    );
+
     const clientes = await tx
       .select()
       .from(customers)
@@ -1474,7 +1494,7 @@ export class SyncService {
 
     const todas: Change[] = [
       ...produtos.map(({ row, posteriores }) => this.produtoComoAlteracao(row, Number(posteriores))),
-      ...movimentos.map((row) => this.movimentoComoAlteracao(row)),
+      ...movimentos.map((row) => this.movimentoComoAlteracao(row, assinadas.has(row.id))),
       ...clientes.map((row) => this.clienteComoAlteracao(row)),
       ...veiculos.map((row) => this.veiculoComoAlteracao(row)),
     ].sort((a, b) => Number(a.changeSeq) - Number(b.changeSeq));
@@ -1528,7 +1548,7 @@ export class SyncService {
     };
   }
 
-  private movimentoComoAlteracao(row: MovimentoRow): Change {
+  private movimentoComoAlteracao(row: MovimentoRow, signed: boolean): Change {
     return {
       entity: ENTITY_MOVIMENTACAO,
       changeSeq: String(row.changeSeq),
@@ -1553,6 +1573,7 @@ export class SyncService {
         loanDueOn: row.loanDueOn,
         loanMovementId: row.loanMovementId,
         takenBy: row.takenBy,
+        signed,
         vehicleId: row.vehicleId,
         vehicleName: row.vehicleName,
         weightKg: row.weightKg === null ? null : Number(row.weightKg),

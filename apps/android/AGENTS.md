@@ -302,3 +302,13 @@ Camada de tema, nunca layout (docs/branding.md). A API manda `entitlement.brandi
   `VehicleLoad`, com teste.
 - Campo numérico que reabre preenchido usa `VehicleLoad.editable`, nunca
   `formatQuantity`: o ponto de milhar é relido como decimal ("8.950" → 8,95).
+
+## Assinatura na retirada (versão 59, dezembro de 2026)
+
+- Opcional, do plano Equipe (`CompanyOptions.canSign`, `settings.trackSignatures`,
+  recurso `retirada.assinatura`). Regras em
+  [docs/assinatura-na-retirada.md](../../docs/assinatura-na-retirada.md).
+- `MovementColumns.EXTRAS` não traz o desenho, de propósito: um histórico grande
+  levaria megabytes para a memória. Só quem monta o envio usa
+  `EXTRAS_WITH_SIGNATURE`.
+- O estorno copia o nome, nunca a assinatura (`withoutSignature`).
