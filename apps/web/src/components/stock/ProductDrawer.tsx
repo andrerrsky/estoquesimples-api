@@ -160,7 +160,7 @@ export function ProductDrawer({
                           <TypeBadge movement={movement} />
                           <span className="list__sub">{fmtDateTime(movement.occurredAt)}</span>
                         </div>
-                        <MovementExtras movement={movement} className="list__sub truncate" />
+                        <MovementExtras movement={movement} className="list__sub" />
                         {movement.note && <div className="list__sub truncate">{movement.note}</div>}
                       </div>
                       <div className="list__meta">

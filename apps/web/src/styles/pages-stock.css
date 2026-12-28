@@ -37,6 +37,13 @@
   color: var(--text-muted);
 }
 
+/* Nome comprido de quem registrou não alarga a coluna da data. */
+.history-table__by {
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .history-item {
   align-items: flex-start;
 }
@@ -733,4 +740,30 @@ a.list__item {
 .vehicle-card__load strong {
   font-size: 20px;
   letter-spacing: -0.01em;
+}
+
+/* Janela estreita ou tablet: o espaço é do produto. A hora desce para a linha
+   de baixo e o valor unitário vai para baixo do total. */
+@media (min-width: 1181px) {
+  .stock-table .narrow-only {
+    display: none;
+  }
+}
+@media (max-width: 1180px) {
+  .history-table th,
+  .history-table td,
+  .stock-table th,
+  .stock-table td {
+    padding-inline: 9px;
+  }
+  .history-table__when {
+    max-width: 92px;
+    white-space: normal;
+  }
+  .history-table__by {
+    max-width: 92px;
+  }
+  .stock-table .wide-only {
+    display: none;
+  }
 }

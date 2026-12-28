@@ -28,32 +28,28 @@ export function MovementAmount({ movement }: { movement: Pick<Movement, 'type' |
 
 /** Linhas de empréstimo, de quem retirou e de caminhão de uma movimentação; nada para quem não usa. */
 export function MovementExtras({ movement, className }: { movement: Movement; className: string }) {
+  const person = movement.loanTo ?? movement.takenBy ?? null;
   return (
     <>
-      {movement.loanTo && (
+      {person && (
         <div className={className} style={{ display: 'block' }}>
-          <Icon name="tool" size={13} style={{ verticalAlign: -2, marginRight: 4 }} />
-          {movement.loanMovementId ? 'Devolvido por' : 'Emprestado para'} {movement.loanTo}
+          <Icon name={movement.loanTo ? 'tool' : 'user'} size={13} style={{ verticalAlign: -2, marginRight: 4 }} />
+          {movement.loanTo ? (movement.loanMovementId ? 'Devolvido por' : 'Emprestado para') : 'Retirado por'} {person}
           {movement.loanDueOn && !movement.loanMovementId && ` · até ${fmtDate(movement.loanDueOn)}`}
-        </div>
-      )}
-      {movement.takenBy && (
-        <div className={className} style={{ display: 'block' }}>
-          <Icon name="user" size={13} style={{ verticalAlign: -2, marginRight: 4 }} />
-          Retirado por {movement.takenBy}
-        </div>
-      )}
-      {movement.signed && (
-        <div className={className} style={{ display: 'block' }}>
-          <SignatureLink
-            movement={{
-              id: movement.id,
-              productName: movement.productName,
-              amount: fmtStock(Math.abs(movement.quantity), movement.unit),
-              person: movement.takenBy ?? movement.loanTo ?? '',
-              occurredAt: movement.occurredAt,
-            }}
-          />
+          {movement.signed && (
+            <>
+              {' · '}
+              <SignatureLink
+                movement={{
+                  id: movement.id,
+                  productName: movement.productName,
+                  amount: fmtStock(Math.abs(movement.quantity), movement.unit),
+                  person,
+                  occurredAt: movement.occurredAt,
+                }}
+              />
+            </>
+          )}
         </div>
       )}
       {movement.vehicleName && (

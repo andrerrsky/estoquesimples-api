@@ -98,7 +98,7 @@ export function SignatureLink({ movement }: { movement: SignedMovement }) {
   return (
     <>
       <button type="button" className="signature-link" onClick={() => setOpen(true)} aria-label={`Ver assinatura de ${movement.person}`}>
-        <Icon name="edit" size={13} /> Ver assinatura
+        Ver assinatura
       </button>
       <Modal
         open={open}

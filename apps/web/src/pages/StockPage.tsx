@@ -456,7 +456,7 @@ export function StockPage() {
         ) : (
           <>
             <div className="table-wrap product-table" style={{ opacity: list.isPlaceholderData ? 0.6 : 1 }}>
-              <table className="table">
+              <table className="table stock-table">
                 <thead>
                   <tr>
                     {canSelect && (
@@ -469,9 +469,9 @@ export function StockPage() {
                         />
                       </th>
                     )}
-                    <th>{sortHeader('Produto', 'name')}</th>
+                    <th className="col-main">{sortHeader('Produto', 'name')}</th>
                     <th className="num">{sortHeader('Quantidade', 'quantity')}</th>
-                    <th className="num">Valor unitário</th>
+                    <th className="num wide-only">Valor unitário</th>
                     <th className="num">{sortHeader('Total', 'value')}</th>
                     <th aria-label="Ações" />
                   </tr>
@@ -484,7 +484,7 @@ export function StockPage() {
                           <input type="checkbox" aria-label={`Selecionar ${product.name}`} checked={selected.has(product.id)} onChange={() => toggle(product.id)} />
                         </td>
                       )}
-                      <td style={{ maxWidth: 380 }}>
+                      <td className="col-main">
                         <div className="product-cell">
                           {anyPhoto && <ProductImage workspaceId={workspaceId} hash={product.photoHash} name={product.name} />}
                           <div style={{ minWidth: 0 }}>
@@ -493,9 +493,9 @@ export function StockPage() {
                           </div>
                         </div>
                       </td>
-                      <td className="num">{quantityCell(product)}</td>
-                      <td className="num nowrap">{product.unitValue > 0 ? fmtMoney(product.unitValue, currency) : <span className="faint">—</span>}</td>
-                      <td className="num nowrap">{product.unitValue > 0 ? fmtMoney(product.unitValue * product.quantity, currency) : <span className="faint">—</span>}</td>
+                      <td className="num nowrap">{quantityCell(product)}</td>
+                      <td className="num nowrap wide-only">{product.unitValue > 0 ? fmtMoney(product.unitValue, currency) : <span className="faint">—</span>}</td>
+                      <td className="num nowrap">{product.unitValue > 0 ? <>{fmtMoney(product.unitValue * product.quantity, currency)}<div className="caption narrow-only">{fmtMoney(product.unitValue, currency)} cada</div></> : <span className="faint">—</span>}</td>
                       <td onClick={(event) => event.stopPropagation()}>
                         <div className="row-actions">
                           {moveButtons(product)}
