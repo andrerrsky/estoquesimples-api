@@ -11,8 +11,8 @@ saber de onde a assinatura veio.
 
 ```
 navegador ──(1) POST /v1/workspaces/:id/billing/web/checkout──▶ API ──▶ Asaas: cliente + assinatura
-navegador ◀─(2) invoiceUrl (fatura hospedada no Asaas)────────── API
-navegador ──(3) paga na página do Asaas (Pix / boleto / cartão)
+navegador ◀─(2) cobrança (Pix/boleto na página; cartão: invoiceUrl)─ API
+navegador ──(3) paga: Pix e boleto no banco; cartão na página do Asaas
 Asaas ─────(4) POST /v1/billing/webhooks/asaas (evento)────────▶ API ──▶ consulta o Asaas ──▶ estado
 API ───────(5) reconciliação periódica (job) ──────────────────▶ Asaas (cobre webhook perdido e prazos)
 ```
@@ -70,6 +70,9 @@ proprietário ([notifications.md](notifications.md)).
 | --- | --- |
 | `GET /v1/workspaces/:id/billing/web` | visão da área Plano: preços, assinatura, cobrança em aberto, pagamentos, histórico |
 | `POST /v1/workspaces/:id/billing/web/checkout` | cria (ou retoma) a assinatura e devolve a fatura a pagar |
+| `GET /v1/workspaces/:id/billing/web/pix` | QR Code e "copia e cola" da cobrança Pix em aberto (404 se não houver) |
+| `GET /v1/workspaces/:id/billing/web/boleto` | linha digitável, código de barras e PDF do boleto em aberto (404 se não houver) |
+| `GET /v1/workspaces/:id/billing/web/seller` | nome e CPF/CNPJ de quem recebe, como o banco mostra; `null` se o Asaas não informar |
 | `POST /v1/workspaces/:id/billing/web/refresh` | reconsulta o Asaas agora ("já paguei") |
 | `POST /v1/workspaces/:id/billing/web/cancel` | cancela a renovação |
 | `POST /v1/billing/webhooks/asaas` | webhook (cabeçalho `asaas-access-token`) |
@@ -177,6 +180,26 @@ API do sandbox.
 | Pagou e continua "Aguardando pagamento" | botão "Já paguei" (reconsulta); logs do webhook no Asaas; job `billing.asaas_reconcile` em Operação › Jobs |
 | Webhook com 401 no Asaas | token do webhook diferente de `ASAAS_WEBHOOK_TOKEN` |
 | Fila do webhook pausada | corrija a causa e reative a fila em Integrações › Webhooks; os eventos acumulados são reenviados e a reconciliação cobre o intervalo |
+
+## Pix e boleto na nossa página (28/12/2026)
+
+O pedido por Pix ou boleto é pago em `/app/plano`, sem abrir a fatura do Asaas
+(`apps/web/src/components/ChargePanel.tsx`). Motivo: a fatura destaca o nome, o
+CPF e o e-mail do titular da conta, e não a marca que a pessoa acabou de ver.
+
+- **Pedido em aberto abre sozinho** no topo da página, inclusive para quem saiu
+  sem pagar e voltou dias depois. Na renovação em atraso, abre por um botão.
+- **Quem recebe** aparece em letra menor antes de pagar. O nome vai aparecer no
+  banco de qualquer forma; escondê-lo só adiaria a surpresa. Vem de
+  `GET /myAccount/commercialInfo` (a chave precisa de `ACCOUNT_INFO:READ`),
+  nunca do código. Sem resposta, a frase some e o pagamento segue normal.
+- **Boleto vence em 3 dias** (`BOLETO_DUE_DAYS`); Pix e cartão, no dia. O pedido
+  de boleto não pago expira depois do de Pix, para dar tempo de compensar.
+- **Trocar a forma de pagamento** cria outra assinatura no Asaas e cancela a
+  anterior; a sobra só é reaproveitada se a forma for a mesma.
+- **Cartão continua na fatura do Asaas**: dados de cartão não passam por aqui.
+- Eventos: `checkout.charge_viewed` e `checkout.code_copied`
+  ([analytics.md](analytics.md)).
 
 ## Formas de pagamento por ciclo e Pix Automático (02/12/2026)
 

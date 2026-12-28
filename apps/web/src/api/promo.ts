@@ -1,5 +1,5 @@
 import { api } from './client';
-import type { BillingCycle, CheckoutResult, CouponCheck, PixCharge, PublicPromo } from './types';
+import type { BillingCycle, BoletoCharge, CheckoutResult, CouponCheck, PaymentSeller, PixCharge, PublicPromo } from './types';
 
 /**
  * Campanha (Black Friday), cupom, checkout e Pix. Contrato em
@@ -43,4 +43,14 @@ export function checkout(workspaceId: string, input: CheckoutInput): Promise<Che
 /** Cobrança Pix em aberto (QR e copia e cola); 404 se não houver. */
 export function getPix(workspaceId: string): Promise<PixCharge> {
   return api.get<PixCharge>(`/v1/workspaces/${workspaceId}/billing/web/pix`);
+}
+
+/** Boleto em aberto (linha digitável, barras e PDF); 404 se não houver. */
+export function getBoleto(workspaceId: string): Promise<BoletoCharge> {
+  return api.get<BoletoCharge>(`/v1/workspaces/${workspaceId}/billing/web/boleto`);
+}
+
+/** Quem recebe o pagamento, como o banco vai mostrar; `null` se o Asaas não informar. */
+export function getSeller(workspaceId: string): Promise<{ seller: PaymentSeller | null }> {
+  return api.get<{ seller: PaymentSeller | null }>(`/v1/workspaces/${workspaceId}/billing/web/seller`);
 }

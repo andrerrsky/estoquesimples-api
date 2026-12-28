@@ -18,7 +18,7 @@ import { enqueueSubscriptionAlert } from '../subscription-alerts.js';
 import { AuditAction, recordAudit } from '../../audit/audit.service.js';
 import type { RequestMeta } from '../../auth/auth.service.js';
 import { NotificationService, NotificationType } from '../../notifications/notifications.service.js';
-import type { AsaasBillingType, AsaasPayment, AsaasSubscription } from './asaas-client.js';
+import type { AsaasBillingType, AsaasPayment, AsaasSeller, AsaasSubscription } from './asaas-client.js';
 import {
   deriveAsaasState,
   isOpenStatus,
@@ -33,6 +33,18 @@ import { PromotionsService, type PromoCycle } from '../../promotions/promotions.
 
 /** Plano vendido na web. O mesmo plano pago do Google Play. */
 export const WEB_PLAN_KEY = 'basico';
+
+/**
+ * Boleto vence alguns dias depois do pedido: com vencimento no mesmo dia, quem
+ * pede à noite ou no fim de semana já recebe um boleto quase vencido.
+ */
+const BOLETO_DUE_DAYS = 3;
+/** Tempo a mais para um boleto pago no vencimento compensar antes de o pedido expirar. */
+const BOLETO_CLEARING_DAYS = 5;
+
+/** O titular da conta quase nunca muda: uma consulta por dia basta. */
+const SELLER_TTL_MS = 86_400_000;
+let sellerCache: { client: unknown; value: AsaasSeller; at: number } | null = null;
 
 const LIVE_STATES = ['pendente', 'ativa', 'carencia', 'suspensa', 'cancelada_mas_ativa'] as const;
 const ENTITLED = new Set(['ativa', 'carencia', 'cancelada_mas_ativa']);
@@ -329,7 +341,8 @@ export class AsaasBillingService {
 
     const customerId = await this.ensureCustomer(workspaceId, userId, input, docType);
 
-    const nextDueDate = carryPaidUntil && carryPaidUntil.getTime() > Date.now() ? todayBrazil(carryPaidUntil) : todayBrazil();
+    const firstDue = input.billingType === 'BOLETO' ? new Date(Date.now() + BOLETO_DUE_DAYS * 86_400_000) : new Date();
+    const nextDueDate = todayBrazil(carryPaidUntil && carryPaidUntil > firstDue ? carryPaidUntil : firstDue);
     const cycleLabel = CYCLE_LABEL[input.cycle];
 
     // Uma tentativa anterior pode ter criado a assinatura no Asaas e perdido
@@ -337,9 +350,9 @@ export class AsaasBillingService {
     let existing = (await this.asaas.listCustomerSubscriptions(customerId)).find(
       (item) => !item.deleted && item.status === 'ACTIVE' && item.externalReference === workspaceId,
     );
-    if (existing && (cents(existing.value) !== priceCents || existing.cycle !== input.cycle)) {
-      // Sobra de outra escolha (com ou sem cupom, outro ciclo): reaproveitar
-      // cobraria o valor errado. Sai do Asaas e nasce a assinatura certa.
+    if (existing && (cents(existing.value) !== priceCents || existing.cycle !== input.cycle || existing.billingType !== input.billingType)) {
+      // Sobra de outra escolha (cupom, ciclo ou forma de pagamento):
+      // reaproveitar cobraria errado. Sai do Asaas e nasce a assinatura certa.
       await this.cancelAtProvider(existing.id);
       existing = undefined;
     }
@@ -504,23 +517,8 @@ export class AsaasBillingService {
    * Asaas (webhook ou `refresh`), nunca da página.
    */
   async pixQrCode(workspaceId: string) {
-    const live = await this.liveSubscription(workspaceId);
-    if (!live || live.provider !== 'asaas') throw notFound('Não há cobrança PIX em aberto nesta empresa.');
-    const rows = await this.db
-      .select()
-      .from(billingPayments)
-      .where(
-        and(
-          eq(billingPayments.subscriptionId, live.id),
-          eq(billingPayments.deleted, false),
-          inArray(billingPayments.status, ['PENDING', 'OVERDUE']),
-          // "Pergunte ao cliente" (UNDEFINED) também aceita PIX na fatura.
-          inArray(billingPayments.billingType, ['PIX', 'UNDEFINED']),
-        ),
-      )
-      .orderBy(billingPayments.dueDate)
-      .limit(1);
-    const payment = rows[0];
+    // "Pergunte ao cliente" (UNDEFINED) também aceita PIX na fatura.
+    const payment = await this.openCharge(workspaceId, ['PIX', 'UNDEFINED']);
     if (!payment) throw notFound('Não há cobrança PIX em aberto nesta empresa.');
     const qr = await this.asaas.getPixQrCode(payment.providerPaymentId);
     return {
@@ -530,6 +528,53 @@ export class AsaasBillingService {
       payload: qr.payload,
       expirationDate: qr.expirationDate,
     };
+  }
+
+  /** Linha digitável, código de barras e PDF do boleto em aberto, para pagar sem abrir a fatura do Asaas. */
+  async boleto(workspaceId: string) {
+    const payment = await this.openCharge(workspaceId, ['BOLETO', 'UNDEFINED']);
+    if (!payment) throw notFound('Não há boleto em aberto nesta empresa.');
+    const slip = await this.asaas.getBoleto(payment.providerPaymentId);
+    return { paymentId: payment.id, valueCents: payment.valueCents, dueDate: payment.dueDate, ...slip };
+  }
+
+  /**
+   * Titular que o banco mostra ao pagador, avisado antes de pagar para o nome
+   * não causar estranheza. Vem do Asaas, não do código: se a conta passar para
+   * um CNPJ, a página acompanha. É só um aviso: sem resposta, devolve nulo e
+   * não atrapalha a compra.
+   */
+  async seller(): Promise<{ seller: AsaasSeller | null }> {
+    if (!this.asaas.configured) return { seller: null };
+    if (sellerCache && sellerCache.client === this.asaas && Date.now() - sellerCache.at < SELLER_TTL_MS) return { seller: sellerCache.value };
+    try {
+      const value = await this.asaas.getSeller();
+      if (value) sellerCache = { client: this.asaas, value, at: Date.now() };
+      return { seller: value };
+    } catch (error) {
+      this.services.logger?.warn({ err: error }, 'não foi possível ler o titular da conta no Asaas');
+      return { seller: null };
+    }
+  }
+
+  /** Cobrança em aberto mais antiga da assinatura viva, nas formas pedidas. */
+  private async openCharge(workspaceId: string, types: AsaasBillingType[]) {
+    const live = await this.liveSubscription(workspaceId);
+    if (!live || live.provider !== 'asaas') return null;
+    const rows = await this.db
+      .select()
+      .from(billingPayments)
+      .where(
+        and(
+          eq(billingPayments.subscriptionId, live.id),
+          eq(billingPayments.deleted, false),
+          inArray(billingPayments.status, ['PENDING', 'OVERDUE']),
+          inArray(billingPayments.billingType, types),
+        ),
+      )
+      .orderBy(billingPayments.dueDate)
+      .limit(1);
+    return rows[0] ?? null;
   }
 
   // -------------------------------------------------------------------------
@@ -1024,8 +1069,11 @@ export class AsaasBillingService {
         const result = await this.refreshSubscription(candidate.id);
         if (result.changed) updated += 1;
 
-        const pendingTooLong =
-          result.state === 'pendente' && now - candidate.createdAt.getTime() > this.env.ASAAS_PENDING_EXPIRE_DAYS * 86_400_000;
+        // Boleto vence depois e ainda leva dias para compensar: cancelar no
+        // prazo comum derrubaria um pedido já pago.
+        const pendingDays =
+          this.env.ASAAS_PENDING_EXPIRE_DAYS + (candidate.billingType === 'BOLETO' ? BOLETO_DUE_DAYS + BOLETO_CLEARING_DAYS : 0);
+        const pendingTooLong = result.state === 'pendente' && now - candidate.createdAt.getTime() > pendingDays * 86_400_000;
         const reference = candidate.graceUntil ?? candidate.currentPeriodEnd;
         const suspendedTooLong =
           result.state === 'suspensa' && reference !== null && now - reference.getTime() > this.env.ASAAS_SUSPENDED_CANCEL_DAYS * 86_400_000;

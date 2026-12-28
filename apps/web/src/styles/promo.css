@@ -274,52 +274,215 @@
   color: var(--text);
 }
 
-/* ---- Pix na própria página ---------------------------------------------- */
-.pix-panel {
+/* ---- Pix e boleto na própria página ------------------------------------- */
+.charge {
+  border: 1.5px solid var(--brand);
+  border-radius: var(--radius-card);
+  background: var(--surface-content);
+  overflow: hidden;
+  scroll-margin-top: 80px;
+}
+.charge:focus,
+.charge:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.charge__top,
+.charge__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px var(--card-padding);
+}
+.charge__top {
+  border-bottom: 1px solid var(--border);
+}
+.charge__foot {
+  border-top: 1px solid var(--border);
+}
+.charge__brand,
+.charge__safe {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.charge__brand {
+  font-weight: 700;
+}
+.charge__safe {
+  color: var(--success);
+  font-size: var(--fs-caption);
+  gap: 5px;
+}
+.charge__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+}
+.charge__main {
+  min-width: 0;
+  padding: 20px var(--card-padding);
+}
+.charge__title {
+  margin: 0 0 14px;
+  font-size: 20px;
+}
+.charge__summary {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px var(--card-padding);
+  border-left: 1px solid var(--border);
+}
+.charge__value {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.charge__late {
+  color: var(--warning);
+  font-size: var(--fs-supporting);
+}
+.charge__points {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-supporting);
+}
+.charge__points li {
+  display: flex;
+  gap: 7px;
+}
+.charge__points svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--success);
+}
+.charge__pix {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 20px;
+  gap: 24px;
   align-items: start;
 }
-@media (max-width: 860px) {
-  .pix-panel {
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: center;
-    text-align: center;
-  }
+.charge__qr {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
 }
-.pix-panel__qr {
-  width: 220px;
-  height: 220px;
+.charge__qr img {
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   background: #ffffff;
   image-rendering: pixelated;
 }
-.pix-panel__body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.charge__steps {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
   min-width: 0;
+}
+.charge__steps ol {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.7;
+}
+.charge__code {
+  display: grid;
+  gap: 8px;
   width: 100%;
 }
-.pix-panel__code {
-  width: 100%;
-  min-height: 72px;
+.charge__code .input {
+  height: auto;
+  min-height: 0;
   resize: none;
   font-family: var(--font-mono);
   font-size: var(--fs-caption);
   word-break: break-all;
 }
-.pix-panel__actions {
+.charge__code .btn {
+  justify-self: start;
+}
+.charge__status {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 6px 14px;
+  color: var(--text-muted);
+  font-size: var(--fs-supporting);
 }
+.charge__dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--warning);
+  animation: charge-pulse 1.6s ease-in-out infinite;
+}
+@keyframes charge-pulse {
+  50% { opacity: 0.3; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .charge__dot { animation: none; }
+}
+.charge__bars {
+  width: 100%;
+  max-width: 520px;
+  height: 64px;
+  border-radius: 4px;
+}
+.charge__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  font-size: var(--fs-supporting);
+}
+.charge__only-narrow {
+  display: none;
+}
+/* Quem recebe: legível, mas sem competir com o valor e o botão. */
+.seller-line {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-caption);
+  line-height: 1.5;
+}
+
+/* No celular o QR Code não serve a quem paga no próprio aparelho: o código para
+   copiar vem primeiro, com o valor acima dele. */
 @media (max-width: 860px) {
-  .pix-panel__actions {
-    justify-content: center;
+  .charge__only-wide {
+    display: none;
+  }
+  .charge__steps li.charge__only-narrow {
+    display: list-item;
+  }
+  .charge__grid,
+  .charge__pix {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .charge__summary {
+    order: -1;
+    gap: 6px;
+    border-left: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .charge__points {
+    display: none;
+  }
+  .charge__qr {
+    order: 2;
+  }
+  .charge__code .btn,
+  .charge__steps > .btn {
+    width: 100%;
+    justify-self: stretch;
   }
 }
 

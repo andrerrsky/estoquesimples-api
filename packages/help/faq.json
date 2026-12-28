@@ -771,7 +771,7 @@
       "answer": [
         "Só o **proprietário** da empresa pode assinar. Há dois caminhos, e basta um:",
         "• **Pelo aplicativo Android:** no menu, abra **Plano Equipe**. A cobrança é feita pela Google Play, com a forma de pagamento da sua conta Google.",
-        "• **Pela versão web:** em **Plano**, escolha mensal, semestral ou anual. O mensal é só no **cartão**; semestral e anual também por **Pix** ou **boleto**.",
+        "• **Pela versão web:** em **Plano**, escolha mensal, semestral ou anual. O mensal é só no **cartão**; semestral e anual também por **Pix** ou **boleto**, pagos na própria página.",
         "A assinatura é da empresa. Uma pessoa paga e toda a equipe usa, no celular e no computador, não importa por onde foi contratada."
       ],
       "keywords": [
@@ -790,7 +790,8 @@
       "question": "Por que a web pede CPF ou CNPJ? Meu cartão fica guardado?",
       "answer": [
         "O CPF ou CNPJ é exigido para emitir a cobrança (Pix, boleto ou cartão). Ele é repassado à empresa que processa os pagamentos, o Asaas.",
-        "Os dados do cartão são digitados direto na página do Asaas. O Estoque Simples não recebe nem guarda o número do seu cartão."
+        "Os dados do cartão são digitados direto na página do Asaas. O Estoque Simples não recebe nem guarda o número do seu cartão.",
+        "No Pix e no boleto, o seu banco mostra o nome do responsável pelo Estoque Simples, e não o nome do aplicativo. Está certo, pode pagar."
       ],
       "keywords": [
         "cpf",
@@ -809,7 +810,7 @@
         "Depende da forma de pagamento:",
         "• **Pix e cartão:** a confirmação costuma chegar em instantes.",
         "• **Boleto:** o banco pode levar alguns dias úteis para compensar.",
-        "Na web, abra **Plano** e use **Já paguei, atualizar**: isso consulta o pagamento na hora. No aplicativo, abra **Plano Equipe**, no menu, para ele conferir de novo.",
+        "Na web, abra **Plano** e use **Já paguei**: isso consulta o pagamento na hora. No aplicativo, abra **Plano Equipe**, no menu, para ele conferir de novo.",
         "Se o pagamento já foi confirmado pelo seu banco e mesmo assim não liberou, fale com o suporte e informe a data e a forma de pagamento."
       ],
       "keywords": [
