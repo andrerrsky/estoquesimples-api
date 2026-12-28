@@ -14,6 +14,7 @@ import '../styles/pages-stock.css';
 const CONTROLS = {
   trackBatches: { event: 'options.batches', label: 'Controle de lote e validade' },
   trackLoans: { event: 'options.loans', label: 'Controle de empréstimos' },
+  trackSignatures: { event: 'options.signatures', label: 'Registro de quem retira' },
   trackVehicles: { event: 'options.vehicles', label: 'Controle de caminhões' },
 } as const;
 type Control = keyof typeof CONTROLS;
@@ -27,7 +28,7 @@ type Control = keyof typeof CONTROLS;
  * mundo da equipe) fica aqui; o que é de cada pessoa continua em Minha conta.
  */
 export function OptionsPage() {
-  const { workspaceId, workspace, loansEnabled, vehiclesEnabled, refresh, can } = useCurrentWorkspace();
+  const { workspaceId, workspace, loansEnabled, signaturesEnabled, vehiclesEnabled, refresh, can } = useCurrentWorkspace();
   const toast = useToast();
   /** Valor marcado enquanto a gravação não volta. */
   const [pending, setPending] = useState<Partial<Record<Control, boolean>>>({});
@@ -88,6 +89,22 @@ export function OptionsPage() {
         <p className="muted">
           Na saída, informe quem está levando e, se quiser, até quando. A tela <strong>Empréstimos</strong> mostra o que
           falta devolver e o que atrasou, e a baixa é feita em um toque. Empréstimo não conta como venda nos relatórios.
+        </p>
+      </OptionCard>
+
+      <OptionCard
+        title="Assinatura na retirada"
+        subtitle="Para saber quem levou cada item, inclusive o que é de consumo"
+        label="Pedir o nome e a assinatura de quem retira"
+        planOnly
+        allowed={signaturesEnabled}
+        origin="opcoes_assinatura"
+        {...control('trackSignatures')}
+      >
+        <p className="muted">
+          Na saída, informe quem está retirando e a pessoa assina na tela, com o dedo ou o mouse. O <strong>Histórico</strong> mostra
+          o nome e a assinatura de cada retirada. Os dois são opcionais em cada saída. Por enquanto, só na versão web, que também
+          abre no navegador do celular.
         </p>
       </OptionCard>
 

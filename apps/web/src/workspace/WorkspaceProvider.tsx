@@ -44,6 +44,9 @@ interface WorkspaceContextValue {
    */
   tracksLoans: boolean;
   tracksVehicles: boolean;
+  /** Nome e assinatura de quem retira: escolha da empresa e plano, como acima. */
+  tracksSignatures: boolean;
+  signaturesEnabled: boolean;
   loansEnabled: boolean;
   vehiclesEnabled: boolean;
   select: (workspaceId: string) => void;
@@ -171,6 +174,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       tracksBatches: workspace?.settings?.trackBatches === true,
       tracksLoans: workspace?.settings?.trackLoans === true,
       tracksVehicles: workspace?.settings?.trackVehicles === true,
+      tracksSignatures: workspace?.settings?.trackSignatures === true,
+      signaturesEnabled: plan?.features['retirada.assinatura']?.enabled ?? false,
       loansEnabled: plan?.features['emprestimos.controle']?.enabled ?? false,
       vehiclesEnabled: plan?.features['veiculos.controle']?.enabled ?? false,
       select,

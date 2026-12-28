@@ -74,6 +74,7 @@ const FEATURE_LABEL: Record<string, string> = {
   'marca.personalizada': 'identidade visual da empresa',
   [Feature.CUSTOMERS]: 'clientes cadastrados',
   [Feature.LOANS]: 'empréstimo e devolução',
+  [Feature.SIGNATURES]: 'assinatura de quem retira',
   [Feature.VEHICLES]: 'caminhões com limite de peso',
 };
 

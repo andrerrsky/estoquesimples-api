@@ -127,6 +127,8 @@ export const stockMovements = pgTable(
     loanTo: text('loan_to'),
     loanDueOn: date('loan_due_on'),
     loanMovementId: uuid('loan_movement_id'),
+    /** Quem retirou o que não volta (consumo). No empréstimo o nome é `loanTo`. */
+    takenBy: text('taken_by'),
 
     /** Caminhão da saída (id e cópia do nome) e o peso total dela, em kg. */
     vehicleId: uuid('vehicle_id'),
@@ -166,6 +168,27 @@ export const stockMovements = pgTable(
       columns: [table.workspaceId, table.reversesMovementId],
       foreignColumns: [table.workspaceId, table.id],
     }).onDelete('set null'),
+  }),
+);
+
+/** Assinatura de quem retirou: traços num quadro de 600 x 240. Nunca é alterada. */
+export const movementSignatures = pgTable(
+  'movement_signatures',
+  {
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    movementId: uuid('movement_id').notNull(),
+    strokes: jsonb('strokes').$type<number[][]>().notNull(),
+    createdAt: timestamp('created_at', tz).notNull().defaultNow(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.workspaceId, table.movementId] }),
+    movementFk: foreignKey({
+      name: 'movement_signatures_movement_fk',
+      columns: [table.workspaceId, table.movementId],
+      foreignColumns: [stockMovements.workspaceId, stockMovements.id],
+    }).onDelete('cascade'),
   }),
 );
 

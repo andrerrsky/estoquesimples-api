@@ -92,6 +92,12 @@ function headlineFor(origin: string): { title: string; subtitle: string } {
       subtitle: 'No gratuito cabem 5. Com o plano Equipe os clientes não têm limite, e você vê quem compra mais, quem sumiu e o que cada um leva — além de produtos sem limite e da Análise Avançada.',
     };
   }
+  if (origin.includes('assinatura')) {
+    return {
+      title: 'Saiba quem retirou cada item',
+      subtitle: 'Na saída, a pessoa informa o nome e assina na tela, e fica tudo no Histórico. Vem no plano Equipe, com produtos sem limite e a Análise Avançada.',
+    };
+  }
   if (/emprestimos|caminhoes/.test(origin)) {
     const loans = origin.includes('emprestimos');
     return {
@@ -942,6 +948,7 @@ function PlanComparison({
           <li><Icon name="check" /> Conferências de estoque ilimitadas, com histórico</li>
           <li><Icon name="check" /> Clientes sem limite: quem comprou o quê e o relatório de quem compra mais</li>
           <li><Icon name="check" /> Empréstimo e devolução de ferramentas, e caminhões com limite de peso</li>
+          <li><Icon name="check" /> Nome e assinatura de quem retira, na versão web</li>
           <li><Icon name="check" /> Identidade visual da sua empresa: cores, logotipo e página de entrada própria</li>
           <li><Icon name="check" /> Mais espaço para fotos dos produtos</li>
           <li><Icon name="check" /> Se alguém for te ajudar: equipe com papéis, sem custo por pessoa</li>

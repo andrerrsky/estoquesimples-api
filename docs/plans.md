@@ -12,6 +12,7 @@ Modelo em vigor desde a migration `0013_free_sync` (1º de outubro de 2026).
 | Conferência de estoque | **3 por mês**, completas | ilimitadas, com histórico ([conferencia-de-estoque.md](conferencia-de-estoque.md)) |
 | Clientes cadastrados (`clientes.cadastrados`) | **até 5** | **sem limite** ([clientes.md](clientes.md)); ficha, histórico e relatório nos dois |
 | Empréstimo e devolução (`emprestimos.controle`) | não | sim ([emprestimos.md](emprestimos.md)); ver e devolver continuam sem assinatura |
+| Nome e assinatura de quem retira (`retirada.assinatura`) | não | sim, só na web ([assinatura-na-retirada.md](assinatura-na-retirada.md)); ver continua sem assinatura do plano |
 | Caminhões com limite de peso (`veiculos.controle`) | não | sim ([caminhoes.md](caminhoes.md)) |
 | Espaço de fotos (`imagens.armazenamento_mb`) | 100 MB | 5.000 MB |
 | Identidade visual (`marca.personalizada`) | não | sim ([branding.md](branding.md)) |

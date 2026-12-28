@@ -47,6 +47,7 @@ const FEATURE_LABEL: Record<string, string> = {
   'marca.personalizada': 'Identidade visual personalizada (cores, fonte, logotipo e URL de entrada)',
   'clientes.cadastrados': 'Clientes cadastrados (teto; vazio = sem limite)',
   'emprestimos.controle': 'Empréstimo e devolução',
+  'retirada.assinatura': 'Assinatura de quem retira',
   'veiculos.controle': 'Caminhões com limite de peso',
 };
 

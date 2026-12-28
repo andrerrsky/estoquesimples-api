@@ -1,8 +1,9 @@
 import type { Movement } from '../../api/types';
-import { fmtDate, fmtQuantity } from '../../lib/format';
+import { fmtDate, fmtQuantity, fmtStock } from '../../lib/format';
 import { movementTitle } from '../../lib/labels';
 import { fmtKg } from '../../lib/vehicles';
 import { Icon } from '../Icon';
+import { SignatureLink } from './Signature';
 
 type Tone = 'in' | 'out' | 'neutral';
 
@@ -25,7 +26,7 @@ export function MovementAmount({ movement }: { movement: Pick<Movement, 'type' |
   );
 }
 
-/** Linhas de empréstimo e de caminhão de uma movimentação; nada para quem não usa. */
+/** Linhas de empréstimo, de quem retirou e de caminhão de uma movimentação; nada para quem não usa. */
 export function MovementExtras({ movement, className }: { movement: Movement; className: string }) {
   return (
     <>
@@ -34,6 +35,25 @@ export function MovementExtras({ movement, className }: { movement: Movement; cl
           <Icon name="tool" size={13} style={{ verticalAlign: -2, marginRight: 4 }} />
           {movement.loanMovementId ? 'Devolvido por' : 'Emprestado para'} {movement.loanTo}
           {movement.loanDueOn && !movement.loanMovementId && ` · até ${fmtDate(movement.loanDueOn)}`}
+        </div>
+      )}
+      {movement.takenBy && (
+        <div className={className} style={{ display: 'block' }}>
+          <Icon name="user" size={13} style={{ verticalAlign: -2, marginRight: 4 }} />
+          Retirado por {movement.takenBy}
+        </div>
+      )}
+      {movement.signed && (
+        <div className={className} style={{ display: 'block' }}>
+          <SignatureLink
+            movement={{
+              id: movement.id,
+              productName: movement.productName,
+              amount: fmtStock(Math.abs(movement.quantity), movement.unit),
+              person: movement.takenBy ?? movement.loanTo ?? '',
+              occurredAt: movement.occurredAt,
+            }}
+          />
         </div>
       )}
       {movement.vehicleName && (

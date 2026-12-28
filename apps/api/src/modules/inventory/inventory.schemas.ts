@@ -120,6 +120,26 @@ export const listMovementsQuerySchema = z
 /** Os mesmos filtros do histórico, sem paginação: a planilha leva tudo. */
 export const movementsCsvQuerySchema = listMovementsQuerySchema.omit({ page: true, pageSize: true }).strict();
 
+/**
+ * Traços da assinatura: cada um é [x, y, x, y, ...] num quadro de 600 x 240.
+ * Os tetos cobrem com folga uma assinatura demorada; o mínimo descarta toque
+ * acidental, que não prova nada.
+ */
+const signatureSchema = z
+  .array(
+    z
+      .array(z.number().int().min(0).max(600))
+      .min(2)
+      .max(4000)
+      .refine((points) => points.length % 2 === 0 && points.every((value, index) => index % 2 === 0 || value <= 240), 'Assinatura inválida.'),
+  )
+  .min(1)
+  .max(200)
+  .refine((strokes) => {
+    const total = strokes.reduce((sum, points) => sum + points.length, 0);
+    return total >= 10 && total <= 12_000;
+  }, 'Assinatura inválida.');
+
 export const createMovementBodySchema = z
   .object({
     id: z.string().uuid().optional(),
@@ -134,6 +154,10 @@ export const createMovementBodySchema = z
     /** Empréstimo: quem está levando. Preenchido, a saída espera devolução. */
     loanTo: optionalText(200),
     loanDueOn: calendarDay.nullish(),
+    /** Quem retirou o que não volta; no empréstimo, o nome é `loanTo`. */
+    takenBy: optionalText(200),
+    /** Assinatura de quem retirou. Só vale junto de um nome. */
+    signature: signatureSchema.nullish(),
     /** Caminhão da saída; o peso é calculado pelo produto se não vier. */
     vehicleId: z.string().uuid().nullish(),
     weightKg: quantity.nonnegative('O peso não pode ser negativo.').max(999_999_999).nullish(),

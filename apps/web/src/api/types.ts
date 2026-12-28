@@ -41,7 +41,7 @@ export interface WorkspaceSummary {
 export interface WorkspaceDetail {
   id: string;
   name: string;
-  settings: { currencySymbol?: string; trackBatches?: boolean; trackLoans?: boolean; trackVehicles?: boolean } & Record<string, unknown>;
+  settings: { currencySymbol?: string; trackBatches?: boolean; trackLoans?: boolean; trackVehicles?: boolean; trackSignatures?: boolean } & Record<string, unknown>;
   ownerUserId: string;
   createdAt: string;
   role: RoleKey;
@@ -239,6 +239,10 @@ export interface Movement {
   loanDueOn?: string | null;
   /** Na devolução, a saída que está voltando. */
   loanMovementId?: string | null;
+  /** Quem retirou o que não volta; no empréstimo, o nome é `loanTo`. */
+  takenBy?: string | null;
+  /** Há assinatura guardada para esta saída. */
+  signed?: boolean;
   vehicleId?: string | null;
   vehicleName?: string | null;
   weightKg?: number | null;
@@ -257,6 +261,7 @@ export interface Loan {
   overdue: boolean;
   occurredAt: string;
   note: string | null;
+  signed: boolean;
   createdByName: string | null;
   quantity: number;
   returned: number;

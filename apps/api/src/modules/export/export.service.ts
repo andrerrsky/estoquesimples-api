@@ -244,6 +244,7 @@ export class ExportService {
       loanTo: row.loanTo,
       loanDueOn: row.loanDueOn,
       loanMovementId: row.loanMovementId,
+      takenBy: row.takenBy,
       vehicleId: row.vehicleId,
       vehicleName: row.vehicleName,
       weightKg: row.weightKg === null ? null : Number(row.weightKg),
