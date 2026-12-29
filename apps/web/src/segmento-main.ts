@@ -50,12 +50,12 @@ if (form) {
     const total = lista.length === 1 ? '1 item' : `${lista.length} itens`;
     conta.textContent =
       lista.length === 0
-        ? 'Digite a peça para montar a lista.'
+        ? 'Digite a peça e veja a lista pronta.'
         : lista.length >= MAXIMO_VARIACOES
-          ? `${total}: o máximo por arquivo. Divida em mais de uma lista.`
+          ? `${total} neste arquivo. Para adicionar mais, crie outra lista.`
           : lista.length > limite
-            ? `${total}. Passa dos ${limite} do plano Gratuito; o Equipe não tem limite.`
-            : `${total}. Cabe no plano Gratuito, que guarda até ${limite} na nuvem.`;
+            ? `${total}. O Gratuito guarda até ${limite} na nuvem; no Equipe, são ilimitados.`
+            : `${total}. Cabe no plano Gratuito, com até ${limite} na nuvem.`;
     const linhas = lista.slice(0, 8).map((item) => {
       const li = document.createElement('li');
       li.textContent = item.nome;

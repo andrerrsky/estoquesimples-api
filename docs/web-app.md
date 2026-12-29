@@ -136,8 +136,10 @@ entrega em `/<slug>`. Não hidratam: `src/segmento-main.ts`, sem React, cuida da
 origem da visita, do preço vigente e do gerador.
 
 - **Regras do texto:** só recurso que existe; o que é do Equipe diz que é, com
-  o preço perto; "o que não faz" vem antes dos planos; nenhum depoimento nem
-  número da base. Os títulos dizem "controle de estoque", não "sistema para
+  o preço perto; frases positivas, sobre o que o app faz (não se lista o que
+  falta, e nada que não existe é insinuado), curtas e sem termo técnico, para
+  entender de primeira no meio do serviço; nenhum depoimento nem número da
+  base. Os títulos dizem "controle de estoque", não "sistema para
   oficina": quem busca isso costuma querer ordem de serviço e nota.
 - **Uma página nova** só com ferramenta própria. Páginas iguais trocando o
   nome do ramo são "doorway" para o Google. Para criar: `conteudo.ts`,

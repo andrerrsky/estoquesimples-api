@@ -7,7 +7,7 @@ import { AppError, ErrorCode } from '../../platform/http/errors.js';
 import { OpenAiClient } from '../reviews/openai-client.js';
 import { readOpenAiKey } from '../reviews/reviews.service.js';
 import { relatedHelpArticles } from './help-content.js';
-import { PRODUCT_FACT_LINES } from './product-facts.js';
+import { PRODUCT_FACT_LINES, PRODUCT_LIMIT_LINES } from './product-facts.js';
 import { BLOG_CATEGORIES, BLOG_CATEGORY_SLUGS } from './blog.categories.js';
 import { blogPostBodySchema, type BlogPostBody } from './blog.schemas.js';
 import { BlogService } from './blog.service.js';
@@ -81,7 +81,7 @@ const SITE = 'https://estoquesimples.com.br';
 
 /** O que o app faz e o que não faz: a IA só pode afirmar o que está aqui. */
 const PRODUCT_FACTS = `FATOS SOBRE O ESTOQUE SIMPLES (só afirme o que está aqui):
-${PRODUCT_FACT_LINES.map((line) => `- ${line}`).join('\n')}
+${[...PRODUCT_FACT_LINES, ...PRODUCT_LIMIT_LINES].map((line) => `- ${line}`).join('\n')}
 - Não cite preços. Não prometa recursos futuros.`;
 
 const DEFAULT_TARGET_WORDS = 950;

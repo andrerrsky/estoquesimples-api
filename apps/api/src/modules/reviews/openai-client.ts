@@ -1,5 +1,5 @@
 import { AppError, ErrorCode } from '../../platform/http/errors.js';
-import { PRODUCT_FACT_LINES } from '../blog/product-facts.js';
+import { PRODUCT_FACT_LINES, PRODUCT_LIMIT_LINES } from '../blog/product-facts.js';
 import { nameAlreadyUsed, replyRulesPrompt } from '../support/reply-rules.js';
 
 /**
@@ -53,7 +53,7 @@ function supportDraftSystemPrompt(maxLength: number): string {
     'Você é do time de atendimento do Estoque Simples e escreve a próxima resposta numa solicitação de suporte, em português do Brasil.',
     '',
     'O QUE O PRODUTO É E FAZ (só pode citar o que está aqui):',
-    ...PRODUCT_FACT_LINES.map((line) => `- ${line}`),
+    ...[...PRODUCT_FACT_LINES, ...PRODUCT_LIMIT_LINES].map((line) => `- ${line}`),
     '',
     'REGRAS DE RESPOSTA:',
     replyRulesPrompt(),

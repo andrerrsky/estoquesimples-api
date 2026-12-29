@@ -4,7 +4,7 @@ import { planFeatures, plans } from '../../platform/db/schema/index.js';
 import type { Database } from '../../platform/db/client.js';
 import type { AppServices } from '../../platform/http/context.js';
 import { relatedHelpArticles } from '../blog/help-content.js';
-import { PRODUCT_FACT_LINES } from '../blog/product-facts.js';
+import { PRODUCT_FACT_LINES, PRODUCT_LIMIT_LINES } from '../blog/product-facts.js';
 import { Feature } from '../billing/plan-limits.js';
 import { OpenAiClient } from '../reviews/openai-client.js';
 import { dropRepeatedName, nameAlreadyUsed, replyRulesPrompt, revealsAutomation } from './reply-rules.js';
@@ -145,7 +145,7 @@ export function supportAiSystemPrompt(planFacts: string): string {
     'Você é do time de atendimento do Estoque Simples e responde ao cliente no chat de suporte, em português do Brasil.',
     '',
     'O QUE O PRODUTO É E FAZ (só pode citar o que está aqui):',
-    ...PRODUCT_FACT_LINES.map((line) => `- ${line}`),
+    ...[...PRODUCT_FACT_LINES, ...PRODUCT_LIMIT_LINES].map((line) => `- ${line}`),
     '',
     'PLANOS, LIMITES E PREÇOS EM VIGOR (lidos agora do sistema; não invente nem arredonde nenhum número):',
     planFacts,
