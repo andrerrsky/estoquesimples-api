@@ -313,7 +313,13 @@
 }
 .sg-cartoes h3 svg {
   flex: none;
-  color: var(--text-faint);
+  color: var(--brand);
+}
+.sg-cancele {
+  margin: 10px 0 0;
+  font-size: 14px;
+  text-align: center;
+  color: var(--hm-text);
 }
 
 .sg-leitura {

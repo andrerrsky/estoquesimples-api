@@ -20,7 +20,7 @@ const PRECO_MENSAL = 'R$ 24,99';
 
 const fotoSrc = (chave: string, largura: number) => `/assets/segmentos/${chave}-v1-${largura}.webp`;
 export const modeloCsv = (segmento: Segmento) => `/assets/segmentos/modelo-${segmento.chave}-v1.csv`;
-export const FICHA_PDF = '/assets/segmentos/ficha-retirada-ferramentas-v1.pdf';
+export const FICHA_PDF = '/assets/segmentos/ficha-retirada-ferramentas-v2.pdf';
 
 function Preco() {
   return <span data-preco-mensal>{PRECO_MENSAL}</span>;
@@ -63,7 +63,7 @@ function Gerador() {
     <form className="sg-gerador" id="gerador" hidden>
       <div className="sg-gerador__campos">
         <label>
-          Peça e referência
+          Peça e modelo
           <input name="modelo" defaultValue="Calça 2041" maxLength={120} autoComplete="off" />
         </label>
         <label>
@@ -90,7 +90,7 @@ function Gerador() {
         <p className="sg-gerador__conta" role="status" data-conta data-limite={LIMITE_GRATIS} />
         <ul data-previa />
         <button type="submit" className="hm-btn hm-btn--primary">
-          <Icon name="download" size={18} /> Baixar a lista em CSV
+          <Icon name="download" size={18} /> Baixar a lista
         </button>
       </div>
     </form>
@@ -141,7 +141,7 @@ export function SegmentoPage({ segmento, outros }: { segmento: Segmento; outros:
             </div>
             <p className="sg-risco">
               {s.risco}
-              {s.precoNoTopo && <> Ele custa <Preco /> por mês, sem cobrar por pessoa.</>}
+              {s.precoNoTopo && <> <Preco /> por mês, com equipe ilimitada.</>}
             </p>
             <p className="sg-nota">
               <strong>{PLAY_RATING.stars} de 5</strong> na Google Play · +100 mil downloads
@@ -245,9 +245,9 @@ export function SegmentoPage({ segmento, outros }: { segmento: Segmento; outros:
               </a>
             )}
             <a className="hm-btn hm-btn--outline" href={modeloCsv(s)} download={`modelo-${s.chave}.csv`}>
-              <Icon name="download" size={18} /> Baixar a tabela em CSV
+              <Icon name="download" size={18} /> Baixar a tabela para Excel
             </a>
-            <span>Grátis, sem cadastro e sem e-mail.</span>
+            <span>Grátis e na hora.</span>
           </div>
           <p className="sg-aviso">{s.ferramenta.nota}</p>
         </section>
@@ -264,15 +264,14 @@ export function SegmentoPage({ segmento, outros }: { segmento: Segmento; outros:
         </section>
 
         <div className="hm-band">
-          <section className="hm-section" aria-labelledby="sg-nao-faz">
+          <section className="hm-section" aria-labelledby="sg-vantagens">
             <div className="hm-head">
-              <h2 className="hm-h2" id="sg-nao-faz">O que o Estoque Simples não faz</h2>
-              <p className="hm-sub">Melhor saber agora do que depois de cadastrar tudo.</p>
+              <h2 className="hm-h2" id="sg-vantagens">{s.vantagens.titulo}</h2>
             </div>
             <div className="sg-cartoes">
-              {s.naoFaz.map((item) => (
+              {s.vantagens.lista.map((item) => (
                 <article key={item.titulo}>
-                  <h3><Icon name="x" size={18} /> {item.titulo}</h3>
+                  <h3><Icon name={item.icon} size={20} /> {item.titulo}</h3>
                   <p>{item.texto}</p>
                 </article>
               ))}
@@ -281,38 +280,39 @@ export function SegmentoPage({ segmento, outros }: { segmento: Segmento; outros:
 
           <section className="hm-section" id="planos" aria-labelledby="sg-planos">
             <div className="hm-head hm-head--center">
-              <h2 className="hm-h2" id="sg-planos">Quanto custa</h2>
-              <p className="hm-sub">Comece no Gratuito. Mudar de plano não apaga nada.</p>
+              <h2 className="hm-h2" id="sg-planos">Comece grátis e chame sua equipe</h2>
+              <p className="hm-sub">Mudou de plano? Seus produtos continuam salvos.</p>
             </div>
             <div className="hm-plans">
               <div className="hm-plan">
                 <h3 className="hm-plan__name">Gratuito</h3>
-                <p className="hm-plan__for">Para uma pessoa cuidar do estoque.</p>
+                <p className="hm-plan__for">Para você organizar o estoque hoje mesmo.</p>
                 <p className="hm-plan__price">R$ 0 <small>sem prazo</small></p>
                 <ul className="hm-check">
                   <li><Icon name="check" /> Entradas, saídas e histórico</li>
                   <li><Icon name="check" /> Aviso de estoque baixo</li>
                   <li><Icon name="check" /> Lote e validade</li>
-                  <li><Icon name="check" /> Android e web com a mesma conta</li>
-                  <li className="hm-check__limit"><Icon name="info" /> Até {LIMITE_GRATIS} produtos na nuvem</li>
+                  <li><Icon name="check" /> Use no celular e no computador</li>
+                  <li><Icon name="check" /> Até {LIMITE_GRATIS} produtos na nuvem</li>
                 </ul>
                 <a href="/criar-conta" className="hm-btn hm-btn--outline hm-btn--block">Criar conta grátis</a>
               </div>
               <div className="hm-plan hm-plan--featured">
                 <div className="hm-plan__head">
                   <h3 className="hm-plan__name">Equipe</h3>
-                  <span className="hm-plan__badge">Assinatura</span>
+                  <span className="hm-plan__badge">Mais completo</span>
                 </div>
-                <p className="hm-plan__for">Para mais gente e mais produtos.</p>
+                <p className="hm-plan__for">Para trabalhar em equipe, com produtos ilimitados.</p>
                 <p className="hm-plan__price">
-                  <Preco /> <small>por mês, na versão web</small>
-                  <span className="hm-plan__price-sub">Há também semestral e anual, com Pix, boleto ou cartão.</span>
+                  <Preco /> <small>por mês, assinando pelo site</small>
+                  <span className="hm-plan__price-sub">Pague menos por mês no semestral ou no anual. Aceita Pix, boleto e cartão.</span>
                 </p>
                 <ul className="hm-check">
                   <li><Icon name="check" /> Tudo do Gratuito</li>
                   {s.equipe.map((item) => <li key={item}><Icon name="check" /> {item}</li>)}
                 </ul>
-                <a href="/criar-conta?depois=/app/plano" className="hm-btn hm-btn--primary hm-btn--block">Criar conta e assinar</a>
+                <a href="/criar-conta?depois=/app/plano" className="hm-btn hm-btn--primary hm-btn--block">Quero o plano Equipe</a>
+                <p className="sg-cancele">Cancele quando quiser.</p>
               </div>
             </div>
           </section>
@@ -322,7 +322,7 @@ export function SegmentoPage({ segmento, outros }: { segmento: Segmento; outros:
           <div className="hm-faq__head">
             <h2 className="hm-h2" id="sg-duvidas">Dúvidas frequentes</h2>
             <a href="/ajuda" className="hm-textlink">Central de ajuda <Icon name="arrowRight" size={16} /></a>
-            <a href={play} className="hm-textlink">App na Google Play <Icon name="external" size={16} /></a>
+            <a href={play} className="hm-textlink">Baixar o app na Google Play <Icon name="external" size={16} /></a>
           </div>
           <div className="hm-faq__list">
             {s.duvidas.map((item) => (
@@ -361,7 +361,7 @@ export function SegmentoPage({ segmento, outros }: { segmento: Segmento; outros:
             </div>
             <div className="hm-final__cta">
               <a href="/criar-conta" className="hm-btn hm-btn--primary hm-btn--lg">Começar grátis <Icon name="arrowRight" size={18} /></a>
-              <p className="hm-final__note"><Icon name="shield" size={16} /> Grátis para uma pessoa. Sem cartão.</p>
+              <p className="hm-final__note"><Icon name="shield" size={16} /> Sem cartão de crédito.</p>
             </div>
           </div>
         </section>

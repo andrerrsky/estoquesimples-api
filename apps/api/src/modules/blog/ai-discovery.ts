@@ -84,7 +84,13 @@ const PAGES: Array<{ title: string; path: string; about: string }> = [
   { title: 'Blog', path: '/blog', about: 'dicas de controle de estoque, vendas e gestão para pequenos negócios' },
 ];
 
+/**
+ * O que vai para os arquivos das IAs. A categoria "limites" fica só na central
+ * de ajuda, para quem já usa: aqui se apresenta o que o app faz (decisão do
+ * dono, dez/2026).
+ */
 function visibleOnWeb(article: HelpArticle): boolean {
+  if (article.category === 'limites') return false;
   return !article.platforms || article.platforms.includes('web');
 }
 

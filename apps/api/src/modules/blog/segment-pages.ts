@@ -10,21 +10,21 @@ export const SEGMENT_PAGES: ReadonlyArray<{ path: string; title: string; about: 
   {
     path: '/controle-de-almoxarifado-e-ferramentas',
     title: 'Controle de almoxarifado e ferramentas',
-    about: 'como registrar quem retirou, empréstimo com data de devolução e assinatura na tela (plano Equipe); ficha de retirada grátis em PDF',
+    about: 'nome de quem retirou, ferramentas emprestadas, devolução e assinatura na tela, no plano Equipe; ficha de retirada grátis em PDF',
   },
   {
     path: '/controle-de-estoque-oficina-autopecas',
-    title: 'Controle de estoque para oficina e autopeças',
-    about: 'peças, óleo em litros e pneus por medida, com tabela de nomes prontos; sem ordem de serviço nem nota fiscal',
+    title: 'Controle de estoque para oficina mecânica e autopeças',
+    about: 'peças, óleo em litros e pneus por medida, com local, código de barras e aviso de estoque baixo; tabela de nomes prontos',
   },
   {
     path: '/controle-de-estoque-loja-de-roupas',
     title: 'Controle de estoque para loja de roupas e calçados',
-    about: 'um item por cor e tamanho, com gerador de lista em CSV para importar; sem grade automática nem PDV',
+    about: 'saldo por cor e tamanho; gerador grátis que monta a lista de variações em CSV para importar',
   },
   {
     path: '/controle-de-estoque-salao-e-cosmeticos',
     title: 'Controle de estoque para salão de beleza e cosméticos',
-    about: 'revenda separada do uso no atendimento, lote e validade nos dois planos; sem agenda nem comissão',
+    about: 'produtos de revenda e de bancada, com lote, validade e consumo em gramas ou mililitros; lote e validade nos dois planos',
   },
 ];

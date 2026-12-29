@@ -41,9 +41,13 @@ describe('conteúdo das páginas por tipo de negócio', () => {
   it.each(SEGMENTOS.map((segmento) => [segmento.slug, segmento] as const))('%s', (_slug, segmento) => {
     expect(segmento.titulo.length).toBeLessThanOrEqual(60);
     expect(segmento.descricao.length).toBeLessThanOrEqual(160);
-    expect(segmento.naoFaz).toHaveLength(3);
-    // Quem promete "grátis" diz o limite ao lado do botão.
-    expect(segmento.risco).toMatch(/30 produtos/);
+    expect(segmento.vantagens.lista).toHaveLength(3);
+    // Quem promete "grátis" diz o limite ao lado do botão; quem abre com
+    // recurso pago diz o plano (o preço vem do componente).
+    expect(segmento.risco).toMatch(segmento.precoNoTopo ? /plano Equipe/ : /30 produtos/);
+    // A página fala do que o app faz: nada de "não temos" (decisão do dono).
+    const texto = JSON.stringify([segmento.descricao, segmento.lead, segmento.vantagens, segmento.duvidas, segmento.equipe, segmento.ferramenta.nota]);
+    expect(texto).not.toMatch(/não (faz|tem|temos|emit|somos|substitui|existe|há)|"r":"Não/i);
     // Todo modelo oferecido precisa passar na importação.
     const lido = sheetToRows(parseCsv(listaEmCsv(segmento.ferramenta.modelo)));
     expect(lido.rows).toHaveLength(segmento.ferramenta.modelo.length);

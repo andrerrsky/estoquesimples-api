@@ -75,6 +75,6 @@ const ficha = pagina('ficha.html', `<!doctype html><html lang="pt-BR"><meta char
   <table><colgroup><col style="width:8%"><col style="width:23%"><col style="width:6%"><col style="width:15%"><col style="width:16%"><col style="width:9%"><col style="width:9%"><col style="width:14%"></colgroup>
   <tr><th>Data</th><th>Item (com número)</th><th>Qtd.</th><th>Quem retirou</th><th>Assinatura</th><th>Devolver até</th><th>Devolvido em</th><th>Devolvido: qtd. e estado</th></tr>${linhas(13, 8)}</table>
   <p>Consumo (não volta): deixe as colunas de devolução com um traço. Voltou só uma parte: anote a quantidade e mantenha a linha em aberto.</p>
-  <p>Controle interno. Não substitui a ficha de EPI nem é modelo jurídico. Modelo gratuito do Estoque Simples: estoquesimples.com.br</p></html>`);
-navegador('--no-pdf-header-footer', `--print-to-pdf=${join(saida, 'ficha-retirada-ferramentas-v1.pdf')}`, ficha);
+  <p>Para o controle interno da sua empresa. Modelo gratuito do Estoque Simples: estoquesimples.com.br</p></html>`);
+navegador('--no-pdf-header-footer', `--print-to-pdf=${join(saida, 'ficha-retirada-ferramentas-v2.pdf')}`, ficha);
 rmSync(tmp, { recursive: true, force: true });
