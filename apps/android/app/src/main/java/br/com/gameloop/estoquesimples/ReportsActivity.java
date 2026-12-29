@@ -213,6 +213,11 @@ public class ReportsActivity extends BaseActivity {
         View openCustomersReport = findViewById(R.id.openCustomersReportCard);
         if (openCustomersReport != null) {
             openCustomersReport.setOnClickListener(v -> CustomerReportActivity.open(this, "reports"));
+            Palavras palavras = Palavras.de(this);
+            if (palavras.interno) {
+                ((TextView) findViewById(R.id.customersReportTitle)).setText("Relatório de " + palavras.varios);
+                ((TextView) findViewById(R.id.customersReportSummary)).setText("Quem retira mais e quem retira menos");
+            }
         }
 
         View openAnalyticsCard = findViewById(R.id.openAnalyticsCard);

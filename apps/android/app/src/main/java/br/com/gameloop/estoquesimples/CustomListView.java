@@ -470,7 +470,7 @@ public class CustomListView extends ArrayAdapter<String> {
                         extrasMudaram) : null;
         final AssinaturaNaSaida assinatura = !isEntrada
                 && br.com.gameloop.estoquesimples.sync.CompanyOptions.canSign(context)
-                ? new AssinaturaNaSaida(context, container) : null;
+                ? new AssinaturaNaSaida(context, container, cliente) : null;
         final boolean dialogoAlto = emprestimo != null || caminhao != null || assinatura != null;
 
         String noteHint = "Observação (opcional)";

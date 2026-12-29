@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { api } from '../api/client';
 import type { Loan } from '../api/types';
+import { fold } from './format';
 import { inventoryKeys } from './inventory';
 
 /** Nomes de quem já levou algo, para sugerir e não criar "João" e "joao". */
@@ -12,6 +13,17 @@ export function useBorrowers(workspaceId: string, base: string, enabled: boolean
     enabled,
     staleTime: 30_000,
   });
+}
+
+/** Junta as sugestões de nome sem repetir quem já aparece (sem acento e sem caixa). */
+export function mergeNames(first: string[], second: string[]): string[] {
+  const seen = new Set(first.map((name) => fold(name.trim())));
+  return [...first, ...second.filter((name) => {
+    const key = fold(name.trim());
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  })];
 }
 
 /** O prazo em palavras; sem data combinada não há atraso. */

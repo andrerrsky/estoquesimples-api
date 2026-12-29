@@ -1,6 +1,7 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 
 import type { Customer } from '../../api/types';
+import { useCurrentWorkspace } from '../../workspace/WorkspaceProvider';
 import { fold } from '../../lib/format';
 import { Icon } from '../Icon';
 import '../../styles/suggest-input.css';
@@ -36,6 +37,7 @@ export function CustomerPicker({
   onCreate: (name: string) => void;
   creating?: boolean;
 }) {
+  const { words } = useCurrentWorkspace();
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
@@ -88,7 +90,7 @@ export function CustomerPicker({
       <div className="customer-pick">
         <Icon name="user" size={16} />
         <span className="customer-pick__name truncate">{value.name}</span>
-        <button type="button" className="icon-btn" aria-label="Tirar o cliente desta saída" onClick={() => onChange(null)}>
+        <button type="button" className="icon-btn" aria-label={`Tirar o ${words.one} desta saída`} onClick={() => onChange(null)}>
           <Icon name="x" size={16} />
         </button>
       </div>
@@ -111,7 +113,7 @@ export function CustomerPicker({
         onBlur={() => window.setTimeout(() => setOpen(false), 120)}
         onKeyDown={onKeyDown}
         maxLength={200}
-        placeholder={creating ? 'Cadastrando…' : 'Buscar ou cadastrar cliente'}
+        placeholder={creating ? 'Cadastrando…' : `Buscar ou cadastrar ${words.one}`}
         disabled={creating}
         autoComplete="off"
         role="combobox"
@@ -124,7 +126,7 @@ export function CustomerPicker({
         type="button"
         className="suggest__toggle"
         tabIndex={-1}
-        aria-label="Ver clientes"
+        aria-label={`Ver ${words.many}`}
         onMouseDown={(event) => event.preventDefault()}
         onClick={(event) => {
           event.preventDefault();

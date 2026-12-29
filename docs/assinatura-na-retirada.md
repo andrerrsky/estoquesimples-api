@@ -55,3 +55,11 @@ Criar com nome ou assinatura sem o plano responde 403 `SUBSCRIPTION_REQUIRED`.
 ## Limite conhecido
 
 A saída é por produto: quem leva cinco itens assina cinco vezes.
+
+## Com "Uso interno" ligado
+
+Quem retira é o funcionário escolhido na saída, e o campo livre some. Ver
+[clientes.md](clientes.md#uso-interno-29122026-web-e-app-61).
+
+O nome é opcional até alguém assinar. Com a assinatura começada, o rótulo do
+campo (nome livre ou funcionário) deixa de dizer "(opcional)"; limpar volta.

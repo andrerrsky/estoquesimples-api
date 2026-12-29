@@ -35,6 +35,7 @@ final class ClienteNaSaida {
     private final List<Customer> clientes;
     private String uuidEscolhido;
     private TextView linkNovo;
+    private final Palavras palavras;
 
     private ClienteNaSaida(Activity activity, TextInputLayout layout, AutoCompleteTextView campo,
                            List<Customer> clientes) {
@@ -42,6 +43,7 @@ final class ClienteNaSaida {
         this.layout = layout;
         this.campo = campo;
         this.clientes = clientes;
+        this.palavras = Palavras.de(activity);
     }
 
     /** Monta o campo, ou devolve {@code null} se a empresa não tem clientes. */
@@ -62,7 +64,7 @@ final class ClienteNaSaida {
         }
 
         TextInputLayout layout = new TextInputLayout(activity);
-        layout.setHint("Cliente (opcional)");
+        layout.setHint(Palavras.de(activity).Um + " (opcional)");
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.topMargin = CustomerUi.dp(activity, 8);
@@ -84,7 +86,7 @@ final class ClienteNaSaida {
         c.ligarAdapter();
 
         TextView novo = new TextView(activity);
-        novo.setText("+ Cadastrar cliente");
+        novo.setText("+ Cadastrar " + c.palavras.um);
         novo.setTextColor(BrandStore.color(activity, R.color.color_accent));
         novo.setTypeface(null, android.graphics.Typeface.BOLD);
         // Área de toque confortável, com 8 dp de respiro do campo.
@@ -131,7 +133,7 @@ final class ClienteNaSaida {
             return;
         }
         linkNovo.setText(texto.isEmpty() || existe
-                ? "+ Cadastrar cliente"
+                ? "+ Cadastrar " + palavras.um
                 : "+ Cadastrar \u201c" + texto + "\u201d");
     }
 
@@ -171,11 +173,29 @@ final class ClienteNaSaida {
         }
         Customer achado = uuidEscolhido != null ? porUuid(uuidEscolhido) : porNome(texto);
         if (achado == null) {
-            layout.setError("Cliente não cadastrado. Cadastre ou deixe vazio.");
+            layout.setError(palavras.Um + " não cadastrado. Cadastre ou deixe vazio.");
             campo.requestFocus();
             return INVALIDO;
         }
         return new String[]{achado.uuid, achado.name};
+    }
+
+    /** O nome escolhido, para acompanhar a assinatura no uso interno; vazio se nenhum. */
+    String nomeEscolhido() {
+        Customer achado = uuidEscolhido != null ? porUuid(uuidEscolhido)
+                : porNome(campo.getText().toString());
+        return achado == null ? "" : achado.name;
+    }
+
+    /** Quem assina precisa dizer o nome: o rótulo deixa de dizer "opcional". */
+    void obrigatorio(boolean sim) {
+        layout.setHint(sim ? palavras.Um : palavras.Um + " (opcional)");
+        if (!sim) layout.setError(null);
+    }
+
+    void erro(String mensagem) {
+        layout.setError(mensagem);
+        campo.requestFocus();
     }
 
     private Customer porUuid(String uuid) {

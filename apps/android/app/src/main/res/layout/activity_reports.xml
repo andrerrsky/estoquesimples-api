@@ -67,6 +67,7 @@
                 android:layout_marginStart="@dimen/field_gap">
 
                 <TextView
+                    android:id="@+id/customersReportTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Relatório de clientes"
@@ -75,6 +76,7 @@
                     android:textSize="15sp" />
 
                 <TextView
+                    android:id="@+id/customersReportSummary"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Quem compra mais, quem compra menos e quem sumiu"

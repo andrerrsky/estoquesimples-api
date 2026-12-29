@@ -51,6 +51,7 @@ public class HistoryActivity extends BaseActivity {
         historyList.setEmptyView(emptyView);
 
         searchView = findViewById(R.id.historySearchView);
+        searchView.setQueryHint("Buscar por produto ou " + Palavras.de(this).um + "...");
         searchView.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
             @Override
             public boolean onQueryTextSubmit(String query) {

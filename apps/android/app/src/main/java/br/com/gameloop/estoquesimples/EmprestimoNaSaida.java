@@ -44,7 +44,8 @@ final class EmprestimoNaSaida {
         campos = new LinearLayout(activity);
         campos.setOrientation(LinearLayout.VERTICAL);
         campos.setVisibility(View.GONE);
-        campos.addView(CustomerUi.text(activity, "Empréstimo: sai do estoque, mas não conta como venda.",
+        campos.addView(CustomerUi.text(activity, "Empréstimo: sai do estoque, mas não conta como "
+                        + Palavras.de(activity).venda + ".",
                 R.style.TextAppearance_Estoque_Caption));
 
         layout = new TextInputLayout(activity);
@@ -56,7 +57,7 @@ final class EmprestimoNaSaida {
         quem.setSingleLine(true);
         int p = CustomerUi.dp(activity, 16);
         quem.setPadding(p, p, p, p);
-        quem.setAdapter(new ClienteNaSaida.SemAcentoAdapter(activity, AssinaturaNaSaida.nomes()));
+        quem.setAdapter(new ClienteNaSaida.SemAcentoAdapter(activity, AssinaturaNaSaida.nomes(activity)));
         layout.addView(quem);
         campos.addView(CustomerUi.topo(activity, layout, 8));
 

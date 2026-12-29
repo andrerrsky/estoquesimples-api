@@ -31,12 +31,6 @@ import { periodBounds, periodKey, periodParams, periodText, usePeriodParam } fro
 import { useCurrentWorkspace } from '../workspace/WorkspaceProvider';
 import '../styles/pages-stock.css';
 
-const SORTS: Array<{ key: CustomerSort; label: string }> = [
-  { key: 'name', label: 'Nome' },
-  { key: 'value', label: 'Quem mais compra' },
-  { key: 'recent', label: 'Compra mais recente' },
-];
-
 /**
  * Clientes da empresa. É opcional: quem não cadastra ninguém continua
  * usando o estoque como sempre, e o campo de cliente nem aparece na saída.
@@ -57,7 +51,7 @@ function useCustomerLimit() {
 }
 
 function CustomerList() {
-  const { workspaceId, base, can, currency } = useCurrentWorkspace();
+  const { workspaceId, base, can, currency, words, internalUse } = useCurrentWorkspace();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<CustomerSort>('name');
@@ -66,6 +60,11 @@ function CustomerList() {
   const query = useCustomers(workspaceId, base, { sort, q });
   const { limit, used, atLimit } = useCustomerLimit();
   const canCreate = can('movimentacoes.saida');
+  const sorts: Array<{ key: CustomerSort; label: string }> = [
+    { key: 'name', label: 'Nome' },
+    { key: 'value', label: words.sortMost },
+    { key: 'recent', label: words.sortRecent },
+  ];
 
   const items = query.data?.items ?? [];
   const firstLoad = query.data !== undefined && !q;
@@ -82,31 +81,31 @@ function CustomerList() {
   const newButton = canCreate && (
     atLimit ? (
       <Link to="/app/plano?origem=clientes_limite" className="btn btn--primary">
-        <Icon name="plus" size={16} /> Novo cliente
+        <Icon name="plus" size={16} /> Novo {words.one}
       </Link>
     ) : (
       <button type="button" className="btn btn--primary" onClick={() => setCreating(true)}>
-        <Icon name="plus" size={16} /> Novo cliente
+        <Icon name="plus" size={16} /> Novo {words.one}
       </button>
     )
   );
 
   return (
     <div className="page">
-      <PageHeader title="Clientes" subtitle="Quem compra o quê e quanto." actions={!none ? newButton : undefined} />
+      <PageHeader title={words.Many} subtitle={words.subtitle} actions={!none ? newButton : undefined} />
 
       {limit !== null && !none && (
         atLimit ? (
           <Notice
             tone="warning"
-            title={`${fmtInteger(used)} de ${fmtInteger(limit)} clientes do plano gratuito`}
+            title={`${fmtInteger(used)} de ${fmtInteger(limit)} ${words.many} do plano gratuito`}
             action={<Link to="/app/plano?origem=clientes_limite" className="btn btn--primary btn--sm">Ver plano Equipe</Link>}
           >
-            Para cadastrar mais, assine o Equipe: clientes sem limite.
+            Para cadastrar mais, assine o Equipe: {words.many} sem limite.
           </Notice>
         ) : (
           <div className="customer-limit caption">
-            <span>{fmtInteger(used)} de {fmtInteger(limit)} clientes no plano gratuito</span>
+            <span>{fmtInteger(used)} de {fmtInteger(limit)} {words.many} no plano gratuito</span>
             <Meter value={used} max={limit} />
           </div>
         )
@@ -114,10 +113,10 @@ function CustomerList() {
 
       {none ? (
         <Card>
-          <Empty icon="users" title="Saiba quem compra o quê" actions={newButton || undefined}>
-            Escolha o cliente na saída e veja o que cada um comprou, quanto gastou e quem compra mais.
+          <Empty icon="users" title={words.emptyTitle} actions={newButton || undefined}>
+            {words.emptyText}
             <br />
-            É opcional: sem clientes, a saída continua igual.
+            É opcional: sem {words.many}, a saída continua igual.
           </Empty>
         </Card>
       ) : (
@@ -125,24 +124,24 @@ function CustomerList() {
           <div className="toolbar">
             <SearchInput value={search} onChange={setSearch} placeholder="Buscar por nome, telefone ou e-mail" />
           </div>
-          <Chips label="Ordenar" value={sort} onChange={setSort} items={SORTS} />
+          <Chips label="Ordenar" value={sort} onChange={setSort} items={sorts} />
 
           <Card flush>
             {query.isLoading || query.error ? (
               <QueryState loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()} />
             ) : items.length === 0 ? (
-              <Empty icon="search" title="Nenhum cliente encontrado">Confira a busca.</Empty>
+              <Empty icon="search" title={`Nenhum ${words.one} encontrado`}>Confira a busca.</Empty>
             ) : (
               <>
                 <div className="table-wrap hide-mobile">
                   <table className="table">
                     <thead>
                       <tr>
-                        <th>Cliente</th>
+                        <th>{words.One}</th>
                         <th>Telefone</th>
-                        <th className="num">Compras</th>
+                        <th className="num">{words.Exits}</th>
                         <th className="num">Valor</th>
-                        <th>Última compra</th>
+                        <th>Última {words.exit}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -157,7 +156,7 @@ function CustomerList() {
                           <td className="nowrap">{customer.phone ?? <span className="muted">—</span>}</td>
                           <td className="num">{fmtInteger(customer.purchases)}</td>
                           <td className="num nowrap">{fmtMoney(customer.value, currency)}</td>
-                          <td className="nowrap">{customer.lastPurchaseAt ? fmtDate(customer.lastPurchaseAt) : <span className="muted">Ainda não comprou</span>}</td>
+                          <td className="nowrap">{customer.lastPurchaseAt ? fmtDate(customer.lastPurchaseAt) : <span className="muted">{words.notYet}</span>}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -171,8 +170,8 @@ function CustomerList() {
                           <div className="list__title truncate">{customer.name}</div>
                           <div className="list__sub">
                             {customer.purchases > 0
-                              ? `${plural(customer.purchases, 'compra', 'compras')} · última em ${fmtDate(customer.lastPurchaseAt)}`
-                              : 'Ainda não comprou'}
+                              ? `${plural(customer.purchases, words.exit, words.exits)} · última em ${fmtDate(customer.lastPurchaseAt)}`
+                              : words.notYet}
                           </div>
                         </div>
                         <div className="list__meta strong">{fmtMoney(customer.value, currency)}</div>
@@ -210,7 +209,7 @@ export function CustomerForm({
   initialName?: string;
   from?: 'list' | 'sale';
 }) {
-  const { workspaceId, base } = useCurrentWorkspace();
+  const { workspaceId, base, words } = useCurrentWorkspace();
   const invalidate = useInvalidateInventory(workspaceId);
   const toast = useToast();
   const [name, setName] = useState('');
@@ -246,7 +245,7 @@ export function CustomerForm({
       invalidate();
       if (customer) {
         track('customer.updated');
-        toast.success('Dados do cliente salvos.');
+        toast.success(`Dados do ${words.one} salvos.`);
       } else {
         track('customer.created', { from });
         toast.success(`${saved.name} cadastrado.`);
@@ -266,7 +265,7 @@ export function CustomerForm({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!name.trim()) {
-      setError('Informe o nome do cliente.');
+      setError(`Informe o nome do ${words.one}.`);
       return;
     }
     setError(null);
@@ -274,11 +273,11 @@ export function CustomerForm({
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={customer ? 'Editar cliente' : 'Novo cliente'} description={customer ? undefined : 'Só o nome é obrigatório.'}>
+    <Modal open={open} onClose={onClose} title={customer ? `Editar ${words.one}` : `Novo ${words.one}`} description={customer ? undefined : 'Só o nome é obrigatório.'}>
       {limitHit ? (
         <div className="stack">
           <Notice tone="warning" title="Limite do plano gratuito">
-            O gratuito guarda até 5 clientes. No Equipe, não há limite.
+            O gratuito guarda até 5 {words.many}. No Equipe, não há limite.
           </Notice>
           <div className="row row--end">
             <button type="button" className="btn btn--ghost" onClick={onClose}>Agora não</button>
@@ -298,10 +297,10 @@ export function CustomerForm({
               <input className="input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={200} />
             </Field>
           </div>
-          <Field label="CPF ou CNPJ" optional>
+          <Field label={words.document} optional>
             <input className="input" inputMode="numeric" value={document} onChange={(event) => setDocument(maskDocument(event.target.value))} maxLength={40} />
           </Field>
-          <Field label="Observação" optional hint="Endereço, preferências, combinados…">
+          <Field label="Observação" optional hint={words.noteHint}>
             <textarea className="input" rows={3} value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} />
           </Field>
           {error && <Notice tone="error">{error}</Notice>}
@@ -322,7 +321,7 @@ const HISTORY_PAGE_SIZE = 15;
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function CustomerRecord({ customerId }: { customerId: string }) {
-  const { workspaceId, base, can, currency } = useCurrentWorkspace();
+  const { workspaceId, base, can, currency, words, internalUse } = useCurrentWorkspace();
   const invalidate = useInvalidateInventory(workspaceId);
   const toast = useToast();
   const navigate = useNavigate();
@@ -350,17 +349,17 @@ function CustomerRecord({ customerId }: { customerId: string }) {
   });
 
   const customer = detail.data;
-  const crumbs = [{ label: 'Clientes', to: '/app/clientes' }, { label: customer?.name ?? 'Cliente' }];
+  const crumbs = [{ label: words.Many, to: '/app/clientes' }, { label: customer?.name ?? words.One }];
 
   if (!customer) {
     const notFound = detail.error instanceof ApiError && detail.error.status === 404;
     return (
       <div className="page">
-        <PageHeader title="Cliente" crumbs={crumbs} />
+        <PageHeader title={words.One} crumbs={crumbs} />
         <Card flush>
           {notFound ? (
-            <Empty icon="users" title="Cliente não encontrado" actions={<Link to="/app/clientes" className="btn btn--secondary">Ver clientes</Link>}>
-              Ele pode ter sido excluído. As vendas continuam no histórico.
+            <Empty icon="users" title={`${words.One} não encontrado`} actions={<Link to="/app/clientes" className="btn btn--secondary">Ver {words.many}</Link>}>
+              Ele pode ter sido excluído. As {words.sales} continuam no histórico.
             </Empty>
           ) : (
             <QueryState loading={detail.isLoading} error={detail.error} onRetry={() => void detail.refetch()} />
@@ -378,13 +377,13 @@ function CustomerRecord({ customerId }: { customerId: string }) {
   const contact = [customer.phone, customer.email, customer.document].filter(Boolean).join(' · ');
   // O Histórico abre no mesmo recorte de datas da ficha.
   const historyLink = `/app/historico?cliente=${customer.id}${customer.range.from ? `&de=${customer.range.from}&ate=${customer.range.to}` : ''}`;
-  const nothingHere = never ? 'Nenhuma compra ainda.' : `Nenhuma compra ${text}.`;
+  const nothingHere = never ? `Nenhuma ${words.exit} ainda.` : `Nenhuma ${words.exit} ${text}.`;
 
   const remove = async () => {
     await api.delete(`${base}/customers/${customer.id}`);
     track('customer.deleted');
     invalidate();
-    toast.success(`${customer.name} excluído. As vendas continuam no histórico.`);
+    toast.success(`${customer.name} excluído. As ${words.sales} continuam no histórico.`);
     navigate('/app/clientes');
   };
 
@@ -407,7 +406,7 @@ function CustomerRecord({ customerId }: { customerId: string }) {
               </button>
             )}
             {can('produtos.excluir') && (
-              <button type="button" className="btn btn--ghost" onClick={() => setDeleting(true)} aria-label="Excluir cliente">
+              <button type="button" className="btn btn--ghost" onClick={() => setDeleting(true)} aria-label={`Excluir ${words.one}`}>
                 <Icon name="trash" size={16} />
               </button>
             )}
@@ -415,16 +414,16 @@ function CustomerRecord({ customerId }: { customerId: string }) {
         }
       />
 
-      {!never && <PeriodPicker value={period} onChange={setPeriod} label="Período das compras" />}
+      {!never && <PeriodPicker value={period} onChange={setPeriod} label={`Período das ${words.exits}`} />}
 
       <div className="grid grid--tiles" style={{ opacity: detail.isPlaceholderData ? 0.6 : 1 }}>
-        <Tile label="Compras" value={fmtInteger(customer.purchases)} foot={customer.purchases > 0 ? `${fmtQuantity(customer.units)} ${customer.units === 1 ? 'unidade' : 'unidades'}` : capitalize(text)} />
-        <Tile label="Valor comprado" value={fmtMoney(customer.value, currency)} foot="Preço da hora da venda" />
-        <Tile label="Ticket médio" value={customer.purchases > 0 ? fmtMoney(ticket, currency) : '—'} foot="Por compra" />
+        <Tile label={words.Exits} value={fmtInteger(customer.purchases)} foot={customer.purchases > 0 ? `${fmtQuantity(customer.units)} ${customer.units === 1 ? 'unidade' : 'unidades'}` : capitalize(text)} />
+        <Tile label={words.valueLabel} value={fmtMoney(customer.value, currency)} foot={`Preço da hora da ${words.sale}`} />
+        <Tile label={words.average} value={customer.purchases > 0 ? fmtMoney(ticket, currency) : '—'} foot={`Por ${words.exit}`} />
         <Tile
-          label="Última compra"
+          label={`Última ${words.exit}`}
           value={customer.lastPurchaseAt ? fmtDate(customer.lastPurchaseAt) : '—'}
-          foot={customer.firstPurchaseAt ? `Cliente desde ${fmtDate(customer.firstPurchaseAt)}` : customer.createdAt ? `Cadastro em ${fmtDate(customer.createdAt)}` : undefined}
+          foot={customer.firstPurchaseAt ? !internalUse ? `Cliente desde ${fmtDate(customer.firstPurchaseAt)}` : `Primeira em ${fmtDate(customer.firstPurchaseAt)}` : customer.createdAt ? `Cadastro em ${fmtDate(customer.createdAt)}` : undefined}
         />
       </div>
 
@@ -435,7 +434,7 @@ function CustomerRecord({ customerId }: { customerId: string }) {
       )}
 
       {!never && (
-        <Card title="O que mais compra" subtitle={capitalize(text)}>
+        <Card title={words.topProducts} subtitle={capitalize(text)}>
           {customer.topProducts.length === 0 ? (
             <p className="muted">{nothingHere}</p>
           ) : (
@@ -461,7 +460,7 @@ function CustomerRecord({ customerId }: { customerId: string }) {
       {can('movimentacoes.ver') && (
         <Card
           flush
-          title="Compras"
+          title={words.Exits}
           subtitle={never ? undefined : capitalize(text)}
           actions={history.data && history.data.total > 0 ? <Link to={historyLink} className="btn btn--ghost btn--sm">Ver no Histórico</Link> : undefined}
         >
@@ -469,8 +468,8 @@ function CustomerRecord({ customerId }: { customerId: string }) {
             <QueryState loading={history.isLoading} error={history.error} onRetry={() => void history.refetch()} />
           ) : (history.data?.items.length ?? 0) === 0 ? (
             never ? (
-              <Empty icon="history" title="Nenhuma compra ainda" actions={<Link to="/app/estoque" className="btn btn--secondary btn--sm">Ir para o estoque</Link>}>
-                Na saída do produto, escolha {customer.name} em “Cliente”.
+              <Empty icon="history" title={`Nenhuma ${words.exit} ainda`} actions={<Link to="/app/estoque" className="btn btn--secondary btn--sm">Ir para o estoque</Link>}>
+                Na saída do produto, escolha {customer.name} em “{words.One}”.
               </Empty>
             ) : (
               <Empty icon="history" title={nothingHere} />
@@ -514,8 +513,8 @@ function CustomerRecord({ customerId }: { customerId: string }) {
         open={deleting}
         onClose={() => setDeleting(false)}
         title={`Excluir ${customer.name}?`}
-        description="Ele sai da lista. As vendas continuam no histórico e nos relatórios, com o nome."
-        confirmLabel="Excluir cliente"
+        description={`Ele sai da lista. As ${words.sales} continuam no histórico e nos relatórios, com o nome.`}
+        confirmLabel={`Excluir ${words.one}`}
         danger
         onConfirm={remove}
       />

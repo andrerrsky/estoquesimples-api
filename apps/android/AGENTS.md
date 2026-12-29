@@ -182,6 +182,8 @@ inicial ou pelo `LocalMerge`.
   ficam `pending=1` e entram na fila no começo de `SyncEngine.run`. Teto do
   gratuito em `EntitlementManager.customerLimit()` (5 sem retrato). Detalhes
   em [docs/clientes.md](../../docs/clientes.md).
+- Texto de tela sobre cliente ou compra passa por `Palavras` (com "Uso interno"
+  ligado vira funcionário e retirada); nunca escreva "cliente" fixo.
 - **Período (v55)**: ficha e relatório têm a faixa `PeriodChips` (7/30/90
   dias, este ano, ano passado, tudo e "Datas…", que abre o
   `MaterialDatePicker` de intervalo). As contas do intervalo ficam em

@@ -41,7 +41,7 @@ export interface WorkspaceSummary {
 export interface WorkspaceDetail {
   id: string;
   name: string;
-  settings: { currencySymbol?: string; trackBatches?: boolean; trackLoans?: boolean; trackVehicles?: boolean; trackSignatures?: boolean } & Record<string, unknown>;
+  settings: { currencySymbol?: string; trackBatches?: boolean; trackLoans?: boolean; trackVehicles?: boolean; trackSignatures?: boolean; internalUse?: boolean } & Record<string, unknown>;
   ownerUserId: string;
   createdAt: string;
   role: RoleKey;

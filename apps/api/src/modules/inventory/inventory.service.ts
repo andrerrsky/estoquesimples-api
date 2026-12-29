@@ -418,7 +418,10 @@ export class InventoryService {
       );
     }
 
-    const header = ['Data', 'Produto', 'Tipo', 'Quantidade', 'Unidade', 'Cliente', 'Valor unitário', 'Valor total', 'Situação', 'Lote', 'Observação', 'Registrado por'];
+    // "Uso interno" (Opções) troca o nome da coluna, como nas telas.
+    const [settings] = (await tx.execute<Row>(sql`SELECT settings->'internalUse' = 'true'::jsonb AS internal_use FROM workspaces WHERE id = ${workspaceId}`)).rows;
+    const internalUse = settings?.['internal_use'] === true;
+    const header = ['Data', 'Produto', 'Tipo', 'Quantidade', 'Unidade', internalUse ? 'Funcionário' : 'Cliente', 'Valor unitário', 'Valor total', 'Situação', 'Lote', 'Observação', 'Registrado por'];
     const views = rows.rows.map((row) => ({ row, view: movementView(row) }));
     // Colunas dos controles opcionais só para quem os usa: a planilha dos
     // outros continua idêntica.

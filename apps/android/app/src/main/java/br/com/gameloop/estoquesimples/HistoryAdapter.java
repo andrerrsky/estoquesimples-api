@@ -177,8 +177,11 @@ public class HistoryAdapter extends BaseAdapter {
     private Context context;
     private List<HistoryItem> items;
 
+    private final Palavras palavras;
+
     public HistoryAdapter(Context context, List<HistoryItem> items) {
         this.context = context;
+        this.palavras = Palavras.de(context);
         this.items = items;
     }
 
@@ -260,8 +263,10 @@ public class HistoryAdapter extends BaseAdapter {
         // Lançamento retroativo recalcula o "Estoque depois" das linhas
         // seguintes; sem esta marca o número parecia ter mudado sozinho.
         String linhaData = item.isBackdated() ? dateStr + " · lançada depois" : dateStr;
-        if (item.getCustomerName() != null && !item.getCustomerName().isEmpty()) {
-            linhaData += " · Cliente: " + item.getCustomerName();
+        if (item.getCustomerName() != null && !item.getCustomerName().isEmpty()
+                // No uso interno quem retirou é o próprio funcionário: não repete o nome.
+                && !item.getCustomerName().equals(item.getExtras() == null ? null : item.getExtras().takenBy)) {
+            linhaData += " · " + palavras.Um + ": " + item.getCustomerName();
         }
         if (item.getLoanLine() != null) {
             linhaData += "\n" + item.getLoanLine() + (item.isSigned() ? " · assinado" : "");
