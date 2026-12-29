@@ -198,6 +198,19 @@
             android:textStyle="bold"
             android:textSize="14sp" />
 
+        <ImageButton
+            android:id="@+id/planBannerClose"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginTop="-12dp"
+            android:layout_marginEnd="-12dp"
+            android:layout_marginBottom="-12dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Fechar aviso"
+            android:src="@drawable/ic_close"
+            android:visibility="gone"
+            app:tint="@color/color_warning" />
+
     </LinearLayout>
 
     <!-- Aviso de que o estoque está só neste aparelho, para quem usa sem
@@ -549,7 +562,7 @@
         </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/emptyActionSettings"
+            android:id="@+id/emptyActionImport"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
@@ -566,7 +579,7 @@
             <ImageView
                 android:layout_width="22dp"
                 android:layout_height="22dp"
-                android:src="@drawable/ic_settings"
+                android:src="@drawable/ic_import_export"
                 app:tint="@color/color_brand"
                 android:contentDescription="@null" />
 
@@ -575,7 +588,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:layout_marginStart="@dimen/field_gap"
-                android:text="Ver configurações do app"
+                android:text="Já tenho uma planilha"
                 android:textColor="@color/color_brand_ink"
                 android:textStyle="bold"
                 android:textSize="15sp" />

@@ -19,6 +19,15 @@
         android:paddingBottom="@dimen/screen_padding_bottom">
 
 
+        <Button
+            android:id="@+id/addQuickMode"
+            style="@style/Widget.Estoque.Button.Text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="@dimen/field_gap"
+            android:text="Cadastrar vários, só nome e quantidade"
+            android:visibility="gone" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

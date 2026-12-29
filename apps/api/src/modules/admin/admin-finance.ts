@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 
 import type { AppServices } from '../../platform/http/context.js';
 import { isPaidStatus, toCycle, CYCLE_MONTHS } from '../billing/asaas/asaas-state.js';
-import { googleRecurringCents } from '../billing/play-price.js';
+import { googleRecurringCents, isAnnualBasePlan } from '../billing/play-price.js';
 import { REPORT_TIMEZONE } from './admin-series.js';
 
 /**
@@ -12,7 +12,8 @@ import { REPORT_TIMEZONE } from './admin-series.js';
  * - **Web (Asaas):** a receita realizada vem das cobranças pagas
  *   (`billing_payments`), com o valor líquido que o próprio Asaas informa.
  * - **App (Google Play):** o Google não manda as cobranças, só a assinatura.
- *   As cobranças são reconstruídas a partir do início, do ciclo mensal e do
+ *   As cobranças são reconstruídas a partir do início, do ciclo (mensal, ou
+ *   anual pelo plano básico `…-anual`) e do
  *   preço recorrente que vem no comprovante (`lineItems[].autoRenewingPlan
  *   .recurringPrice`). A oferta de entrada não traz valor; ele vem do plano
  *   (`google_offer_price_cents`, `google_offer_cycles`). O líquido desconta a
@@ -46,6 +47,8 @@ export interface FinanceSubscription {
   canceledAt: Date | null;
   updatedAt: Date;
   googleOfferId: string | null;
+  /** Assinatura anual da Play: uma cobrança por ano, e não por mês. */
+  googleAnnual: boolean;
   /** Preço recorrente do Google em centavos (do comprovante). */
   googleRecurringCents: number | null;
   /** O comprovante diz que a assinatura está numa fase de oferta. */
@@ -152,7 +155,8 @@ function entitledUntil(sub: FinanceSubscription, now: Date): Date | null {
 
 function googleChargeCents(sub: FinanceSubscription, index: number): number {
   const recurring = sub.googleRecurringCents ?? 0;
-  const hasOffer = Boolean(sub.googleOfferId) && sub.offerPriceCents !== null && sub.offerCycles !== null;
+  // A oferta cadastrada no plano (preço e meses) é a do mensal.
+  const hasOffer = !sub.googleAnnual && Boolean(sub.googleOfferId) && sub.offerPriceCents !== null && sub.offerCycles !== null;
   if (hasOffer && index < (sub.offerCycles as number)) return sub.offerPriceCents as number;
   return recurring;
 }
@@ -160,6 +164,10 @@ function googleChargeCents(sub: FinanceSubscription, index: number): number {
 /** Valor mensal equivalente, bruto e líquido, de uma assinatura que renova. */
 function monthlyValue(sub: FinanceSubscription, at: Date): { gross: number; net: number } {
   if (sub.provider === 'google_play') {
+    if (sub.googleAnnual) {
+      const year = googleChargeCents(sub, 0);
+      return { gross: Math.round(year / 12), net: Math.round((year * (1 - GOOGLE_PLAY_FEE)) / 12) };
+    }
     const index = sub.startedAt ? Math.max(0, monthsBetween(sub.startedAt, at)) : 0;
     const gross = googleChargeCents(sub, index);
     return { gross, net: Math.round(gross * (1 - GOOGLE_PLAY_FEE)) };
@@ -183,13 +191,13 @@ interface Charge {
   provider: string;
 }
 
-/** Cobranças do Google reconstruídas: uma por mês desde o início, até o fim do acesso ou hoje. */
+/** Cobranças do Google reconstruídas: uma por ciclo (mês ou ano) desde o início, até o fim do acesso ou hoje. */
 function googleCharges(sub: FinanceSubscription, now: Date): Charge[] {
   if (!sub.startedAt || sub.state === 'reembolsada' || sub.state === 'pendente') return [];
   const until = TERMINAL_STATES.has(sub.state) ? (sub.currentPeriodEnd ?? sub.updatedAt) : now;
   const charges: Charge[] = [];
   for (let index = 0; index < 600; index++) {
-    const at = addMonths(sub.startedAt, index);
+    const at = addMonths(sub.startedAt, sub.googleAnnual ? index * 12 : index);
     if (at > now || (TERMINAL_STATES.has(sub.state) && at >= until)) break;
     // Cancelada mas ativa: a próxima renovação não acontece.
     if (sub.state === 'cancelada_mas_ativa' && sub.currentPeriodEnd && at >= sub.currentPeriodEnd) break;
@@ -317,11 +325,11 @@ export async function loadFinanceReport(services: AppServices, months: number, n
   const subs = await db.execute<{
     id: string; provider: string; state: string; billing_cycle: string | null; billing_type: string | null;
     price_cents: number | null; started_at: Date | string | null; current_period_end: Date | string | null;
-    canceled_at: Date | string | null; updated_at: Date | string; google_offer_id: string | null; raw: unknown;
+    canceled_at: Date | string | null; updated_at: Date | string; google_offer_id: string | null; google_base_plan_id: string | null; raw: unknown;
     offer_price: number | null; offer_cycles: number | null;
   }>(sql`
     SELECT s.id, s.provider, s.state, s.billing_cycle, s.billing_type, s.price_cents, s.started_at,
-           s.current_period_end, s.canceled_at, s.updated_at, s.google_offer_id,
+           s.current_period_end, s.canceled_at, s.updated_at, s.google_offer_id, s.google_base_plan_id,
            CASE WHEN s.provider = 'google_play' THEN s.raw ELSE NULL END AS raw,
            p.google_offer_price_cents AS offer_price, p.google_offer_cycles AS offer_cycles
     FROM subscriptions s
@@ -356,6 +364,7 @@ export async function loadFinanceReport(services: AppServices, months: number, n
         canceledAt: date(row.canceled_at),
         updatedAt: date(row.updated_at) as Date,
         googleOfferId: row.google_offer_id,
+        googleAnnual: isAnnualBasePlan(row.google_base_plan_id),
         googleRecurringCents: google.cents,
         googleInOfferPhase: google.inOffer,
         offerPriceCents: row.offer_price,

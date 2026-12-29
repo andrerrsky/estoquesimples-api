@@ -91,6 +91,27 @@ public class AccountActivity extends BaseActivity {
     public static final String EXTRA_SWITCH_WORKSPACE = "br.com.gameloop.estoquesimples.SWITCH_WORKSPACE";
     /** Abre a tela já mostrando os convites de equipe desta conta (aviso da tela inicial). */
     public static final String EXTRA_MY_INVITES = "br.com.gameloop.estoquesimples.MY_INVITES";
+    /** Abre em "Criar conta": quem tocou num convite de cadastro ainda não tem uma. */
+    private static final String EXTRA_CREATE_ACCOUNT = "br.com.gameloop.estoquesimples.CREATE_ACCOUNT";
+    /** De onde a pessoa veio; vira `origin` nos eventos do cadastro. */
+    private static final String EXTRA_ORIGEM = "br.com.gameloop.estoquesimples.ACCOUNT_ORIGIN";
+    private static final String STATE_REGISTER_MODE = "registerMode";
+
+    /**
+     * A tela já do lado de "Criar conta".
+     *
+     * Todos os convites abriam em "Entrar", e quem tocava em "Salvar na
+     * nuvem" encontrava um pedido de senha que não tinha: só 44% de quem tocou
+     * chegou a criar a conta (122 de 277, medição de 29/12/2026).
+     */
+    public static Intent criarConta(android.content.Context context, String origem) {
+        return new Intent(context, AccountActivity.class)
+                .putExtra(EXTRA_CREATE_ACCOUNT, true)
+                .putExtra(EXTRA_ORIGEM, origem);
+    }
+
+    /** O cadastro começou a ser digitado nesta visita: o evento sai uma vez. */
+    private boolean cadastroIniciado;
     private TextView messageView;
     private ProgressBar progress;
     private TextInputLayout nameLayout;
@@ -136,6 +157,18 @@ public class AccountActivity extends BaseActivity {
         accounts = new AccountService(this);
 
         bindViews();
+        // Quem já guardou e-mail e senha neste aparelho tem conta: para essa
+        // pessoa o certo continua sendo Entrar.
+        boolean cadastro = savedInstanceState != null
+                ? savedInstanceState.getBoolean(STATE_REGISTER_MODE, false)
+                : getIntent().getBooleanExtra(EXTRA_CREATE_ACCOUNT, false) && !RememberedLogin.hasSaved(this);
+        if (cadastro && !session.isSignedIn()) {
+            toggleMode();
+        }
+        if (savedInstanceState == null && !session.isSignedIn()) {
+            Analytics.track(this, "account_form.viewed", Analytics.props(
+                    "mode", registerMode ? "criar" : "entrar", "origin", origem()));
+        }
         if (savedInstanceState == null && getIntent().getBooleanExtra(EXTRA_SWITCH_WORKSPACE, false)
                 && session.isSignedIn()) {
             main.post(this::startSwitch);
@@ -144,6 +177,21 @@ public class AccountActivity extends BaseActivity {
                 && session.isSignedIn()) {
             main.post(() -> checkMyInvites(() -> { }));
         }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putBoolean(STATE_REGISTER_MODE, registerMode);
+    }
+
+    private String origem() {
+        String origem = getIntent().getStringExtra(EXTRA_ORIGEM);
+        return origem == null ? "outro" : origem;
+    }
+
+    private void cadastroFalhou(String motivo) {
+        Analytics.track(this, "signup.failed", Analytics.props("reason", motivo, "origin", origem()));
     }
 
     @Override
@@ -208,8 +256,14 @@ public class AccountActivity extends BaseActivity {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override public void afterTextChanged(Editable s) {
                 refreshPasswordRules();
+                if (registerMode && !cadastroIniciado && s.length() > 0) {
+                    cadastroIniciado = true;
+                    Analytics.track(AccountActivity.this, "signup.started",
+                            Analytics.props("page", "app", "origin", origem()));
+                }
             }
         };
+        nameField.addTextChangedListener(regrasAoDigitar);
         passwordField.addTextChangedListener(regrasAoDigitar);
         emailField.addTextChangedListener(regrasAoDigitar);
 
@@ -627,7 +681,13 @@ public class AccountActivity extends BaseActivity {
                     regras.problems.isEmpty() ? "Senha inválida." : regras.problems.get(0));
         }
 
+        if (registerMode) {
+            Analytics.track(this, "signup.submitted", Analytics.props("origin", origem()));
+        }
         if (!emailOk || !senhaOk || !nomeOk || !politicaOk) {
+            if (registerMode) {
+                cadastroFalhou(!nomeOk ? "nome" : !emailOk ? "email" : "senha");
+            }
             FormValidation.focusFirstError(scrollView, nameLayout, emailLayout, passwordLayout);
             return;
         }
@@ -667,6 +727,9 @@ public class AccountActivity extends BaseActivity {
 
             } catch (ApiException e) {
                 Log.w(TAG, "autenticação recusada: " + e.getCode(), e);
+                if (registerMode) {
+                    cadastroFalhou(e.getCode());
+                }
                 main.post(() -> {
                     if (isFinishing()) {
                         return;
@@ -680,6 +743,9 @@ public class AccountActivity extends BaseActivity {
                 // Sem este catch o executor morre em silêncio, o spinner fica
                 // para sempre e o logcat filtrado pelo pacote não mostra nada.
                 Log.e(TAG, "falha inesperada ao autenticar", e);
+                if (registerMode) {
+                    cadastroFalhou("inesperado");
+                }
                 main.post(() -> {
                     if (isFinishing()) {
                         return;

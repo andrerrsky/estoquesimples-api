@@ -45,6 +45,12 @@ import java.util.Locale;
 
 public class AddActivity extends BaseActivity {
 
+    /** De onde o cadastro foi aberto (vira `origin` no evento). */
+    static final String EXTRA_ORIGEM = "br.com.gameloop.estoquesimples.ADD_ORIGIN";
+    /** O que já tinha sido digitado no cadastro rápido. */
+    static final String EXTRA_NOME = "br.com.gameloop.estoquesimples.ADD_NAME";
+    static final String EXTRA_QUANTIDADE = "br.com.gameloop.estoquesimples.ADD_AMOUNT";
+
     /** Início da medição de abandono do formulário (ver onDestroy). */
     private long formularioAbertoEm;
     /** O produto foi gravado: a saída não é abandono. */
@@ -118,6 +124,11 @@ public class AddActivity extends BaseActivity {
         productCost = (EditText) findViewById(R.id.addCost);
         CostField.bind(this, findViewById(R.id.addCostLayout), productCost, productValue);
         productDescription = (EditText) findViewById(R.id.addDescription);
+        if (savedInstanceState == null) {
+            // Antes do discardGuard.watch: isto não é digitação da pessoa aqui.
+            productName.setText(getIntent().getStringExtra(EXTRA_NOME));
+            productAmount.setText(getIntent().getStringExtra(EXTRA_QUANTIDADE));
+        }
         productCategory = (EditText) findViewById(R.id.addCategory);
         productSku = (EditText) findViewById(R.id.addSku);
         productBarcode = (EditText) findViewById(R.id.addBarcode);
@@ -171,7 +182,16 @@ public class AddActivity extends BaseActivity {
         // entrada para o cadastro. Só contagem e duração — nada do que foi
         // digitado sai do aparelho (docs/analytics.md).
         formularioAbertoEm = android.os.SystemClock.elapsedRealtime();
-        Analytics.track(this, "product_form.opened");
+        String origem = getIntent().getStringExtra(EXTRA_ORIGEM);
+        boolean grupoRapido = CadastroRapido.noGrupo(this);
+        Analytics.track(this, "product_form.opened", Analytics.props(
+                "mode", CadastroRapido.MODO_COMPLETO, "quickGroup", grupoRapido, "origin", origem));
+        View vindoRapido = findViewById(R.id.addQuickMode);
+        // Só para o grupo que tem o cadastro rápido, senão a comparação entre
+        // os dois grupos deixaria de valer.
+        vindoRapido.setVisibility(grupoRapido && !CadastroRapido.MODO_RAPIDO.equals(origem)
+                ? View.VISIBLE : View.GONE);
+        vindoRapido.setOnClickListener(v -> trocarParaRapido());
 
         // Verificar se os campos obrigatórios foram inicializados
         if (productName == null) {
@@ -231,6 +251,16 @@ public class AddActivity extends BaseActivity {
             }
         }
 
+    }
+
+    /** "Cadastrar vários, um atrás do outro": troca esta tela pelo cadastro rápido. */
+    private void trocarParaRapido() {
+        CadastroRapido.escolher(this, CadastroRapido.MODO_RAPIDO);
+        // Quem trocou de tela não abandonou o cadastro.
+        produtoSalvo = true;
+        startActivity(new Intent(this, QuickAddActivity.class)
+                .putExtra(EXTRA_ORIGEM, CadastroRapido.MODO_COMPLETO));
+        finish();
     }
 
     /**
@@ -500,6 +530,7 @@ public class AddActivity extends BaseActivity {
                 Analytics.track(this, "product.created", Analytics.props(
                         "withPhoto", newPhotoPath != null,
                         "withBarcode", productBarcode != null && productBarcode.getText().length() > 0));
+                AvisoEstoque.minimoDefinido(this, null, insertValues.getAsString("min_stock"));
                 setResult(RESULT_OK);
                 if (MainActivity.instance != null) {
                     MainActivity.instance.showProductAfterSave(productName.getText().toString().trim(), true);

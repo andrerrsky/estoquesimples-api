@@ -102,7 +102,7 @@ public class MainActivity extends BaseActivity {
     private final ActivityResultLauncher<Intent> addProductLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
                 if (result.getResultCode() == RESULT_OK) {
-                    pendingMessage = "Produto adicionado.";
+                    anotarAdicionados(result.getData());
                     pendingClearSearch = true;
                     // O produto novo não pode nascer escondido atrás do filtro.
                     lowStockOnly = false;
@@ -118,6 +118,10 @@ public class MainActivity extends BaseActivity {
                 }
                 pendingListRefresh = true;
             });
+
+    private final ActivityResultLauncher<String> notificationPermission =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(),
+                    granted -> AvisoEstoque.respondeu(this, granted, "sistema"));
 
     // Sem isso o leitor abria e o próprio scanner mostrava um erro em inglês
     // ("the Android camera encountered a problem") quando a câmera era negada.
@@ -145,6 +149,8 @@ public class MainActivity extends BaseActivity {
     // Um booleano, não texto livre: a MainActivity é exportada (launcher) e um
     // extra de texto viraria um jeito de qualquer app escrever na nossa tela.
     public static final String EXTRA_PRODUCT_ADDED = "br.com.gameloop.estoquesimples.PRODUCT_ADDED";
+    /** Quantos produtos o cadastro gravou antes de voltar (o rápido grava vários). */
+    static final String EXTRA_PRODUCTS_ADDED = "br.com.gameloop.estoquesimples.PRODUCTS_ADDED";
     /** Marcado pela notificação de estoque baixo, para medir quem a toca. */
     public static final String EXTRA_FROM_LOW_STOCK_NOTIFICATION =
             "br.com.gameloop.estoquesimples.FROM_LOW_STOCK_NOTIFICATION";
@@ -156,7 +162,7 @@ public class MainActivity extends BaseActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         if (intent != null && intent.getBooleanExtra(EXTRA_PRODUCT_ADDED, false)) {
-            pendingMessage = "Produto adicionado.";
+            anotarAdicionados(intent);
             pendingClearSearch = true;
             lowStockOnly = false;
             pendingListRefresh = true;
@@ -315,12 +321,16 @@ public class MainActivity extends BaseActivity {
 
         View emptyActionAdd = findViewById(R.id.emptyActionAdd);
         if (emptyActionAdd != null) {
-            emptyActionAdd.setOnClickListener(v -> showAddActivity());
+            emptyActionAdd.setOnClickListener(v -> addProductLauncher.launch(
+                    CadastroRapido.abrir(this, 0, "vazio")));
         }
 
-        View emptyActionSettings = findViewById(R.id.emptyActionSettings);
-        if (emptyActionSettings != null) {
-            emptyActionSettings.setOnClickListener(v -> showSettingsActivity());
+        View emptyActionImport = findViewById(R.id.emptyActionImport);
+        if (emptyActionImport != null) {
+            emptyActionImport.setOnClickListener(v -> {
+                Analytics.track(this, "import.opened", Analytics.props("origin", "vazio"));
+                showImportActivity();
+            });
         }
 
         instance = this;
@@ -357,7 +367,7 @@ public class MainActivity extends BaseActivity {
             }
         });
         if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_PRODUCT_ADDED, false)) {
-            pendingMessage = "Produto adicionado.";
+            anotarAdicionados(getIntent());
             acabouDeCadastrar = true;
         }
 
@@ -755,8 +765,11 @@ public class MainActivity extends BaseActivity {
             Feedback.show(this, message);
         }
 
-        // Avaliação na Play: uma vez, só para quem já usa (ver ReviewPrompt).
-        ReviewPrompt.maybeAsk(this);
+        // Um pedido por vez: o aviso de estoque baixo tem prioridade sobre a
+        // avaliação na Play (uma vez, só para quem já usa; ver ReviewPrompt).
+        if (!AvisoEstoque.talvezConvidar(this, notificationPermission)) {
+            ReviewPrompt.maybeAsk(this);
+        }
     }
 
     /**
@@ -779,8 +792,12 @@ public class MainActivity extends BaseActivity {
             return;
         }
         String bloqueio = new SyncMeta(stock).get(SyncMeta.BLOQUEIO_PLANO);
+        View fechar = findViewById(R.id.planBannerClose);
+        if (fechar != null) {
+            fechar.setVisibility(View.GONE);
+        }
         if (bloqueio == null || bloqueio.isEmpty()) {
-            banner.setVisibility(View.GONE);
+            avisarTetoProximo(banner, fechar);
             return;
         }
         TextView texto = findViewById(R.id.planBannerText);
@@ -797,6 +814,61 @@ public class MainActivity extends BaseActivity {
                 startActivity(new Intent(this, AccountActivity.class));
             }
         });
+    }
+
+    /** O aviso de teto próximo já foi medido neste processo, neste degrau. */
+    private static int tetoMedidoNoDegrau;
+
+    /**
+     * Antes de a nuvem parar: "Você usa 27 dos 30 produtos do plano grátis".
+     * Só para o proprietário, que é quem pode assinar, e só com o teto real da
+     * empresa em mãos (ver {@link TetoDoPlano}).
+     */
+    private void avisarTetoProximo(View banner, View fechar) {
+        br.com.gameloop.estoquesimples.sync.SessionManager sessao =
+                br.com.gameloop.estoquesimples.sync.SessionManager.get(this);
+        br.com.gameloop.estoquesimples.sync.EntitlementManager direitos =
+                new br.com.gameloop.estoquesimples.sync.EntitlementManager(this);
+        int limite = direitos.productLimit();
+        if (!sessao.isSignedIn() || sessao.workspaceId() == null
+                || !"proprietario".equals(sessao.role())
+                || !direitos.hasSnapshot() || direitos.isPaid() || limite <= 0) {
+            banner.setVisibility(View.GONE);
+            return;
+        }
+        int usados = contarProdutosAtivos();
+        int degrau = TetoDoPlano.degrau(usados, limite);
+        android.content.SharedPreferences prefs = getSharedPreferences("teto_do_plano", MODE_PRIVATE);
+        // Por empresa: fechar o aviso de uma não pode calar o da outra.
+        String chave = "fechado_" + sessao.workspaceId();
+        if (!TetoDoPlano.deveAvisar(degrau, prefs.getInt(chave, 0))) {
+            banner.setVisibility(View.GONE);
+            return;
+        }
+        TextView texto = findViewById(R.id.planBannerText);
+        if (texto != null) {
+            texto.setText(TetoDoPlano.texto(usados, limite));
+        }
+        banner.setVisibility(View.VISIBLE);
+        if (tetoMedidoNoDegrau != degrau) {
+            tetoMedidoNoDegrau = degrau;
+            Analytics.track(this, "plan_limit.near_viewed",
+                    Analytics.props("used", usados, "limit", limite, "step", degrau));
+        }
+        banner.setOnClickListener(v -> {
+            Analytics.track(this, "plan_limit.near_clicked",
+                    Analytics.props("used", usados, "limit", limite, "step", degrau));
+            SubscriptionActivity.open(this, "near_limit");
+        });
+        if (fechar != null) {
+            fechar.setVisibility(View.VISIBLE);
+            fechar.setOnClickListener(v -> {
+                prefs.edit().putInt(chave, degrau).apply();
+                banner.setVisibility(View.GONE);
+                Analytics.track(this, "plan_limit.near_dismissed",
+                        Analytics.props("used", usados, "limit", limite, "step", degrau));
+            });
+        }
     }
 
     /** De quanto em quanto tempo a tela inicial pergunta ao servidor por convites. */
@@ -953,6 +1025,14 @@ public class MainActivity extends BaseActivity {
      * ({@link AccountPrompt}); vale uma vez e é consumido na exibição.
      */
     private boolean acabouDeCadastrar;
+    /** Quantos produtos vieram da última ida ao cadastro (o rápido traz vários). */
+    private int adicionadosAgora = 1;
+
+    private void anotarAdicionados(Intent dados) {
+        adicionadosAgora = Math.max(1, dados == null ? 1 : dados.getIntExtra(EXTRA_PRODUCTS_ADDED, 1));
+        pendingMessage = adicionadosAgora == 1
+                ? "Produto adicionado." : adicionadosAgora + " produtos adicionados.";
+    }
     /** Convite de conta na tela: a oferta da Play espera a próxima volta. */
     private boolean conviteDeContaNaTela;
 
@@ -1016,7 +1096,9 @@ public class MainActivity extends BaseActivity {
          * (ver AccountPrompt).
          */
         boolean convite = AccountPrompt.deveConvidar(
-                produtos,
+                // Quem usou o cadastro rápido volta com vários de uma vez, e
+                // continua sendo a primeira vez que cadastra.
+                produtos - (adicionadosAgora - 1),
                 cadastrouAgora,
                 false,
                 prefs.getBoolean(CLOUD_BANNER_CONVITE_FEITO, false),
@@ -1050,7 +1132,7 @@ public class MainActivity extends BaseActivity {
         }
         View.OnClickListener abrirConta = v -> {
             Analytics.track(this, "signup.prompt_clicked", Analytics.props("surface", superficie));
-            startActivity(new Intent(this, AccountActivity.class));
+            startActivity(AccountActivity.criarConta(this, superficie));
         };
         banner.setOnClickListener(abrirConta);
         View cta = findViewById(R.id.cloudBannerCta);
@@ -1199,12 +1281,21 @@ public class MainActivity extends BaseActivity {
         }
     }
 
-    /** Conta os produtos que a lista mostra (os não apagados). */
+    /** O mesmo, para as telas que não têm a lista à mão. */
+    static int produtosAtivos(Context context) {
+        return contarProdutosAtivos(LocalDb.open(context));
+    }
+
     private int contarProdutosAtivos() {
+        return contarProdutosAtivos(stock);
+    }
+
+    /** Conta os produtos que a lista mostra (os não apagados). */
+    private static int contarProdutosAtivos(SQLiteDatabase db) {
         Cursor cursor = null;
         try {
             synchronized (DB_LOCK) {
-                cursor = stock.rawQuery(
+                cursor = db.rawQuery(
                         "SELECT COUNT(*) FROM Estoque WHERE " + LocalDb.ACTIVE_PRODUCTS, null);
                 return cursor != null && cursor.moveToFirst() ? cursor.getInt(0) : 0;
             }
@@ -1504,7 +1595,7 @@ public class MainActivity extends BaseActivity {
         TextView title = findViewById(R.id.emptyTitle);
         TextView message = findViewById(R.id.emptyMessage);
         View actionAdd = findViewById(R.id.emptyActionAdd);
-        View actionSettings = findViewById(R.id.emptyActionSettings);
+        View actionImport = findViewById(R.id.emptyActionImport);
         View actionClear = findViewById(R.id.emptyActionClear);
         if (title == null || message == null) {
             return;
@@ -1534,10 +1625,10 @@ public class MainActivity extends BaseActivity {
         } else {
             title.setText("Nenhum produto cadastrado");
             message.setText("Cadastre seu primeiro produto para começar a controlar o "
-                    + "estoque. Se preferir, dê uma olhada nas configurações do app antes.");
+                    + "estoque. Se a lista já está numa planilha, traga tudo de uma vez.");
         }
         if (actionAdd != null) actionAdd.setVisibility(searching ? View.GONE : View.VISIBLE);
-        if (actionSettings != null) actionSettings.setVisibility(searching ? View.GONE : View.VISIBLE);
+        if (actionImport != null) actionImport.setVisibility(searching ? View.GONE : View.VISIBLE);
         if (actionClear != null) actionClear.setVisibility(searching ? View.VISIBLE : View.GONE);
     }
 
@@ -1906,9 +1997,7 @@ public class MainActivity extends BaseActivity {
     }
 
     public void showAddActivity() {
-
-        Intent intent = new Intent(this, AddActivity.class);
-        addProductLauncher.launch(intent);
+        addProductLauncher.launch(CadastroRapido.abrir(this, contarProdutosAtivos(), "novo"));
 
     }
 

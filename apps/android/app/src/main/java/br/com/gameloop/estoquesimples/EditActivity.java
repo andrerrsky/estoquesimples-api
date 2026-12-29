@@ -74,6 +74,8 @@ public class EditActivity extends BaseActivity {
     private TextView supplier;
     private TextView location;
     private TextView minStock;
+    /** O mínimo que estava gravado, para saber se a pessoa o definiu agora. */
+    private String originalMinStock;
     private TextView unit;
     private DiscardGuard discardGuard;
 
@@ -533,6 +535,7 @@ public class EditActivity extends BaseActivity {
                 String columnSupplier = cursor.getString(7);
                 String columnLocation = cursor.getString(8);
                 String columnMinStock = cursor.getString(9);
+                originalMinStock = columnMinStock;
                 String columnUnit = cursor.getString(10);
                 String columnCost = cursor.getString(11);
 
@@ -783,6 +786,7 @@ public class EditActivity extends BaseActivity {
                     }
                 }
                 Analytics.track(this, "product.updated");
+                AvisoEstoque.minimoDefinido(this, originalMinStock, updateValues.getAsString("min_stock"));
                 setResult(RESULT_OK);
                 if (MainActivity.instance != null) {
                     // Busca e filtro ficam; a lista rola até o produto editado.

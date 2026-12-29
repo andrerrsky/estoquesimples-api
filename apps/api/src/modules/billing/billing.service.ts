@@ -11,6 +11,7 @@ import {
   workspaces,
 } from '../../platform/db/schema/index.js';
 import type { AppServices } from '../../platform/http/context.js';
+import { canonicalBasePlanId } from './play-price.js';
 import { AppError, ErrorCode, conflict, notFound } from '../../platform/http/errors.js';
 import { recordBillingEvent } from '../../platform/observability/metrics.js';
 import { trackServerEvent } from '../analytics/analytics.service.js';
@@ -390,14 +391,17 @@ export class BillingService {
   }
 
   private async resolvePlanKey(productId: string, basePlanId: string | null): Promise<string> {
+    // O anual da Play é o mesmo plano: sem isto, quem pagasse o ano inteiro
+    // receberia "produto desconhecido" e ficaria sem acesso.
+    const planBasePlanId = canonicalBasePlanId(basePlanId);
     const rows = await this.db
       .select({ key: plans.key })
       .from(plans)
       .where(
         and(
           eq(plans.googleProductId, productId),
-          basePlanId
-            ? or(eq(plans.googleBasePlanId, basePlanId), sql`${plans.googleBasePlanId} IS NULL`)
+          planBasePlanId
+            ? or(eq(plans.googleBasePlanId, planBasePlanId), sql`${plans.googleBasePlanId} IS NULL`)
             : sql`true`,
         ),
       )

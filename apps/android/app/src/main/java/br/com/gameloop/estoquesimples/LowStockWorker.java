@@ -51,8 +51,12 @@ public class LowStockWorker extends Worker {
                 }
                 
                 notificationHelper.showLowStockNotification(productNames.toString(), lowStockProducts.size());
-                Analytics.track(getApplicationContext(), "low_stock.notified",
-                        Analytics.props("count", lowStockProducts.size()));
+                // Sem permissão o Android descarta o aviso em silêncio; contar
+                // como exibido inflava o número.
+                if (notificationHelper.hasNotificationPermission()) {
+                    Analytics.track(getApplicationContext(), "low_stock.notified",
+                            Analytics.props("count", lowStockProducts.size()));
+                }
             }
 
             return Result.success();

@@ -15,6 +15,7 @@ const google = (overrides: Partial<FinanceSubscription>): FinanceSubscription =>
   canceledAt: null,
   updatedAt: new Date('2026-11-09T00:00:00Z'),
   googleOfferId: 'oferta',
+  googleAnnual: false,
   googleRecurringCents: 2499,
   googleInOfferPhase: true,
   offerPriceCents: 1999,
@@ -30,6 +31,27 @@ describe('relatório financeiro', () => {
       }),
     ).toEqual({ cents: 2499, inOffer: true });
     expect(googleRecurringCents({})).toEqual({ cents: null, inOffer: false });
+  });
+
+  it('anual da Play: uma cobrança por ano e receita mensal dividida por 12', () => {
+    const report = buildFinanceReport({
+      now: new Date('2027-03-15T15:00:00Z'),
+      months: 4,
+      offer: { priceCents: 1999, cycles: 2 },
+      payments: [],
+      subscriptions: [
+        google({
+          googleAnnual: true,
+          googleRecurringCents: 19990,
+          startedAt: new Date('2027-01-10T12:00:00Z'),
+          currentPeriodEnd: new Date('2028-01-10T12:00:00Z'),
+        }),
+      ],
+    });
+    expect(report.totals.grossCents).toBe(19990);
+    expect(report.months.map((month) => month.grossCents)).toEqual([0, 19990, 0, 0]);
+    expect(report.now.mrrGrossCents).toBe(1666);
+    expect(report.now.mrrNetCents).toBe(1416);
   });
 
   it('desconta 15% do Google, usa o preço da oferta nos primeiros meses e soma a web pelo líquido do Asaas', () => {

@@ -168,6 +168,11 @@ export async function registerHealthRoutes(app: FastifyInstance): Promise<void> 
                 enabled: z.boolean(),
                 percent: z.number().int(),
               }),
+              /** Cadastro rápido, nome e quantidade em sequência (app 60). */
+              quickAdd: z.object({
+                enabled: z.boolean(),
+                percent: z.number().int(),
+              }),
             }),
           }),
         },
@@ -228,6 +233,12 @@ export async function registerHealthRoutes(app: FastifyInstance): Promise<void> 
               percent: z.number().int().min(0).max(100).optional(),
             })
             .optional(),
+          quickAdd: z
+            .object({
+              enabled: z.boolean().optional(),
+              percent: z.number().int().min(0).max(100).optional(),
+            })
+            .optional(),
         })
         .partial();
       const experimentParsed = experimentSchema.safeParse(experimentOverrides[0]?.value ?? {});
@@ -276,6 +287,10 @@ export async function registerHealthRoutes(app: FastifyInstance): Promise<void> 
           accountPromptFirstProduct: {
             enabled: experimentOverride.accountPromptFirstProduct?.enabled ?? true,
             percent: experimentOverride.accountPromptFirstProduct?.percent ?? 50,
+          },
+          quickAdd: {
+            enabled: experimentOverride.quickAdd?.enabled ?? true,
+            percent: experimentOverride.quickAdd?.percent ?? 50,
           },
         },
       };

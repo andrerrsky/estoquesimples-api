@@ -41,6 +41,8 @@ public final class RemoteConfig {
     private static final String CHAVE_TREGUA_EM = "tregua_em";
     private static final String CHAVE_CONVITE_CONTA_ATIVO = "convite_conta_ativo";
     private static final String CHAVE_CONVITE_CONTA_FATIA = "convite_conta_fatia";
+    private static final String CHAVE_CADASTRO_RAPIDO_ATIVO = "cadastro_rapido_ativo";
+    private static final String CHAVE_CADASTRO_RAPIDO_FATIA = "cadastro_rapido_fatia";
 
     private static final String URL_PLAY_PADRAO =
             "https://play.google.com/store/apps/details?id=br.com.gameloop.estoquesimples";
@@ -90,6 +92,16 @@ public final class RemoteConfig {
     /** Fatia da base que entra no convite (0 a 100). */
     public int accountPromptPercent() {
         return prefs.getInt(CHAVE_CONVITE_CONTA_FATIA, 50);
+    }
+
+    /** O cadastro rápido está ligado (ver {@code CadastroRapido}). */
+    public boolean quickAddEnabled() {
+        return prefs.getBoolean(CHAVE_CADASTRO_RAPIDO_ATIVO, true);
+    }
+
+    /** Fatia da base que vê o cadastro rápido (0 a 100). */
+    public int quickAddPercent() {
+        return prefs.getInt(CHAVE_CADASTRO_RAPIDO_FATIA, 50);
     }
 
     public int maxBatchItems() {
@@ -249,6 +261,14 @@ public final class RemoteConfig {
                 prefs.edit()
                         .putBoolean(CHAVE_CONVITE_CONTA_ATIVO, convite.optBoolean("enabled", true))
                         .putInt(CHAVE_CONVITE_CONTA_FATIA, convite.optInt("percent", 50))
+                        .apply();
+            }
+
+            JSONObject rapido = experiments == null ? null : experiments.optJSONObject("quickAdd");
+            if (rapido != null) {
+                prefs.edit()
+                        .putBoolean(CHAVE_CADASTRO_RAPIDO_ATIVO, rapido.optBoolean("enabled", true))
+                        .putInt(CHAVE_CADASTRO_RAPIDO_FATIA, rapido.optInt("percent", 50))
                         .apply();
             }
 

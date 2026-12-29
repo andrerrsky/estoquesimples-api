@@ -70,6 +70,10 @@
             android:name=".AddActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".QuickAddActivity"
+            android:exported="false"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
         <activity 
             android:name=".EditActivity"
             android:exported="false"

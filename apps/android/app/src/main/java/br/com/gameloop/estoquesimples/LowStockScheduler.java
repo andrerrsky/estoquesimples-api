@@ -87,7 +87,7 @@ public class LowStockScheduler {
      * @param context Contexto da aplicação
      * @return true se há produtos com estoque baixo, false caso contrário
      */
-    private static boolean checkIfHasLowStockProducts(Context context) {
+    static boolean checkIfHasLowStockProducts(Context context) {
         SQLiteDatabase db = null;
         Cursor cursor = null;
         boolean hasLowStock = false;

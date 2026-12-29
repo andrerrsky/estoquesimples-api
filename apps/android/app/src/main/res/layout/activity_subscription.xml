@@ -54,11 +54,39 @@
             android:visibility="gone">
 
             <TextView
+                android:id="@+id/subscriptionPriceLabel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/subscription_price_label"
                 android:textAppearance="@style/TextAppearance.Estoque.Caption"
                 android:textColor="@color/color_text_muted" />
+
+            <!-- Só aparece quando a Play devolve o plano anual. -->
+            <RadioGroup
+                android:id="@+id/subscriptionCycle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:checkedButton="@+id/subscriptionCycleMonthly"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <RadioButton
+                    android:id="@id/subscriptionCycleMonthly"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/subscription_cycle_monthly"
+                    android:textAppearance="@style/TextAppearance.Estoque.Body" />
+
+                <RadioButton
+                    android:id="@+id/subscriptionCycleAnnual"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/subscription_cycle_annual"
+                    android:textAppearance="@style/TextAppearance.Estoque.Body" />
+            </RadioGroup>
 
             <!-- Selo e detalhe da oferta promocional; textos das
                  fases de preço da Play, montados em PromoRules. -->

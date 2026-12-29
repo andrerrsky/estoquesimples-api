@@ -58,7 +58,7 @@ public final class SectionNav {
             return true;
         }
         if (id == R.id.navigation_new) {
-            activity.startActivity(new Intent(activity, AddActivity.class));
+            activity.startActivity(CadastroRapido.abrir(activity, MainActivity.produtosAtivos(activity), "novo"));
             // Continua marcando a seção atual: "Novo" não é um destino.
             return false;
         }
