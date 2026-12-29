@@ -76,16 +76,26 @@ public final class PlayBilling implements PurchasesUpdatedListener {
         /** Fase promocional e preço final, quando a oferta é promocional e legível. */
         @Nullable
         public final PromoRules.Summary promoSummary;
+        /** Preço que se repete depois de qualquer oferta, em micros, e a moeda. */
+        public final long recurringMicros;
+        public final String currency;
+        /** O mesmo plano pago por ano, quando a Play o oferece a esta conta. */
+        @Nullable
+        public final Offer annual;
 
         Offer(ProductDetails productDetails, String offerToken,
               String formattedPrice, String billingPeriod,
-              @Nullable String promoTag, @Nullable PromoRules.Summary promoSummary) {
+              @Nullable String promoTag, @Nullable PromoRules.Summary promoSummary,
+              long recurringMicros, String currency, @Nullable Offer annual) {
             this.productDetails = productDetails;
             this.offerToken = offerToken;
             this.formattedPrice = formattedPrice;
             this.billingPeriod = billingPeriod;
             this.promoTag = promoTag;
             this.promoSummary = promoSummary;
+            this.recurringMicros = recurringMicros;
+            this.currency = currency;
+            this.annual = annual;
         }
 
         /** É a oferta promocional com a tag pedida e com texto montável. */
@@ -206,7 +216,9 @@ public final class PlayBilling implements PurchasesUpdatedListener {
         ProductDetails details = detailsList.get(0);
         Offer offer;
         try {
-            offer = findBasePlanOffer(details, preferredTag);
+            // O anual é opcional: sem ele a tela é a de sempre, só com o mensal.
+            Offer annual = findBasePlanOffer(details, Constants.SUBSCRIPTION_BASE_PLAN_ANNUAL_ID, null, null);
+            offer = findBasePlanOffer(details, Constants.SUBSCRIPTION_BASE_PLAN_ID, preferredTag, annual);
         } catch (Exception e) {
             Log.w(TAG, "oferta com formato inesperado", e);
             offer = null;
@@ -442,7 +454,9 @@ public final class PlayBilling implements PurchasesUpdatedListener {
 
     @Nullable
     private static Offer findBasePlanOffer(@NonNull ProductDetails details,
-                                           @Nullable String preferredTag) {
+                                           @NonNull String basePlanId,
+                                           @Nullable String preferredTag,
+                                           @Nullable Offer annual) {
         List<ProductDetails.SubscriptionOfferDetails> offers =
                 details.getSubscriptionOfferDetails();
         if (offers == null) {
@@ -453,7 +467,7 @@ public final class PlayBilling implements PurchasesUpdatedListener {
             infos.add(new PromoRules.OfferInfo(o.getBasePlanId(), o.getOfferId(),
                     o.getOfferToken(), o.getOfferTags()));
         }
-        int index = PromoRules.chooseOffer(infos, Constants.SUBSCRIPTION_BASE_PLAN_ID, preferredTag);
+        int index = PromoRules.chooseOffer(infos, basePlanId, preferredTag);
         if (index < 0) {
             return null;
         }
@@ -468,7 +482,13 @@ public final class PlayBilling implements PurchasesUpdatedListener {
         String tag = preferredTag != null && infos.get(index).tags.contains(preferredTag)
                 ? preferredTag : null;
         PromoRules.Summary summary = tag != null ? PromoRules.summarize(phases) : null;
-        return new Offer(details, chosen.getOfferToken(), price, period, tag, summary);
+        long recurring = phases.isEmpty() ? 0L : phases.get(phases.size() - 1).priceMicros;
+        String currency = "";
+        if (chosen.getPricingPhases() != null && !chosen.getPricingPhases().getPricingPhaseList().isEmpty()) {
+            currency = chosen.getPricingPhases().getPricingPhaseList().get(0).getPriceCurrencyCode();
+        }
+        return new Offer(details, chosen.getOfferToken(), price, period, tag, summary,
+                recurring, currency, annual);
     }
 
     @NonNull

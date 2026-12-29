@@ -3,6 +3,18 @@
   "updatedAt": "2026-12-28",
   "releases": [
     {
+      "version": 60,
+      "date": "2026-12-29",
+      "title": "Começo mais rápido e aviso de estoque baixo",
+      "highlights": [
+        "Ao definir o estoque mínimo, o app oferece avisar no celular quando o produto estiver acabando.",
+        "Já tem a lista numa planilha? No estoque vazio, um botão leva direto à importação.",
+        "Salvar na nuvem abre direto no cadastro da conta, sem passar pela tela de entrar.",
+        "No plano grátis, o app avisa quando você está chegando ao limite de produtos na nuvem."
+      ],
+      "fixes": []
+    },
+    {
       "version": 59,
       "date": "2026-12-28",
       "title": "Assinatura na retirada",

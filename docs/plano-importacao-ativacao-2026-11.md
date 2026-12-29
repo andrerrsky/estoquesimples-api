@@ -1,5 +1,8 @@
 # Plano: importação e ativação do primeiro uso (Estoque Simples) — v5
 
+> **29/12/2026:** C1 e D2 aprovados pelo dono e feitos na versão 60, D2 em
+> metade dos aparelhos. O que valeu está em [ativacao-v60.md](ativacao-v60.md).
+
 ## O problema, medido
 
 Painel próprio, 801 instalações, ~5 semanas:

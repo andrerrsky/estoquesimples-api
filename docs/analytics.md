@@ -63,7 +63,9 @@ caracteres no formato `dominio.acao` (`^[a-z0-9_]+(\.[a-z0-9_]+)*$`).
 | `entry.viewed` | web | primeira página pública aberta na aba (blog, ajuda, planilha, plataformas…; a home manda `landing.viewed`) | `page` (sem query), `ref`, UTMs, `has_click_id` |
 | `play.clicked` | web | clicou num link da Google Play em qualquer página pública | `page`, `ref`, `utm_source` |
 | `signup.started` | app | primeira digitação no formulário de cadastro (`/criar-conta` ou `/comece`; antes de 7/11/2026: abriu o formulário) | `page` |
-| `product.created` / `product.updated` / `product.deleted` | app | CRUD de produto no aparelho | `withPhoto`, `withBarcode` (created) |
+| `account_form.viewed` | app (60+) | tela de conta aberta sem sessão | `mode` (`criar`, `entrar`: o lado em que abriu), `origin` (`lista`, `primeiro_produto`, `barra`, `paywall`, `blog`, `outro`) |
+| `signup.submitted` / `signup.failed` | app (60+) | tocou em "Criar conta"; o cadastro não passou. No app, `signup.started` leva `page: app` e `origin` | `origin`; `reason` (`nome`, `email`, `senha`, código do erro da API, `inesperado`) |
+| `product.created` / `product.updated` / `product.deleted` | app | CRUD de produto no aparelho | `withPhoto`, `withBarcode`, `quick` (created; `quick` = cadastro rápido, 60+) |
 | `movement.created` | app | entrada, saída ou ajuste registrado | `type: entrada \| saida \| ajuste` |
 | `movement.cancelled` | app | cancelamento (evento compensatório) | — |
 | `bulk_edit.applied` | app | edição em massa aplicada | `count` |
@@ -104,15 +106,18 @@ caracteres no formato `dominio.acao` (`^[a-z0-9_]+(\.[a-z0-9_]+)*$`).
 | `whatsnew.viewed` | app | tela Novidades aberta | `origin` (`menu` ou `aviso`), `version` |
 | `update.notice_viewed` / `update.notice_clicked` / `update.notice_dismissed` | app | faixa de versão nova na tela inicial | `installed`, `latest`; `target` (`whatsnew` ou `loja`) |
 | `import.completed` / `export.completed` | app | importação/exportação concluída | `format`, `count` |
-| `product_form.opened` / `product_form.abandoned` | app | abertura do cadastro de produto e saída sem salvar | `fields_filled`, `duration_ms` |
+| `product_form.opened` / `product_form.abandoned` | app | abertura do cadastro de produto e saída sem salvar | `mode` (`rapido`, `completo`), `quickGroup` (de que lado do experimento o aparelho está) e `origin` (60+); `fields_filled`, `duration_ms` |
+| `import.opened` | app (60+) | "Já tenho uma planilha", na lista vazia | `origin` |
 | `import.failed` | app | importação que não aplicou nada: arquivo recusado, ilegível ou sem linha aproveitável | `format`, `reason`, `failed` |
 | `backup.created` / `backup.restored` | app | backup local | — |
 | `paywall.viewed` | app | tela de assinatura exibida | `trigger` (de onde veio) |
 | `checkout.charge_viewed` | web | Pix ou boleto mostrado na página Plano | `method` (PIX, BOLETO) |
 | `checkout.code_copied` | web | copiou o código de pagamento ou abriu o PDF do boleto | `method`, `kind` (code, pdf) |
 | `upgrade_slot.viewed` / `upgrade_slot.clicked` | web | convite do plano Equipe no fim da tela, visto (metade na área visível) e tocado; ver [espaco-do-plano-equipe.md](espaco-do-plano-equipe.md) | `screen` (`estoque`, `historico`, `relatorios`) |
-| `purchase.started` / `purchase.failed` | app | fluxo do Play Billing | `reason` (código do Billing) |
-| `low_stock.notified` / `notification.opened` | app | notificação exibida/tocada | `count` |
+| `purchase.started` / `purchase.failed` | app | fluxo do Play Billing | `reason` (código do Billing); `cycle` (`MONTHLY`, `YEARLY`) no `started` e no `completed` (60+) |
+| `plan_limit.near_viewed` / `near_clicked` / `near_dismissed` | app (60+) | aviso de 80%, 90% ou 100% do teto de produtos do gratuito | `used`, `limit`, `step` |
+| `low_stock.notified` / `notification.opened` | app | notificação exibida/tocada. Até a v59 `notified` saía também em aparelho sem permissão, onde nada aparecia; da 60 em diante só conta o que foi exibido | `count` |
+| `notification.permission_viewed` / `notification.permission_answered` | app (60+) | convite para ligar o aviso de estoque baixo e a resposta | `trigger` (`minimo`, `estoque_baixo`); `granted`, `step` (`convite`, `sistema`, `configuracoes`) |
 | `help.article_opened` | app e web | resposta aberta na central de ajuda | `article` (id do artigo em `packages/help`) |
 | `platform.play_clicked` / `platform.device_selected` / `platform.install_clicked` / `platform.web_app_installed` | web | página Plataformas: clique na Google Play, aparelho escolhido no passo a passo, instalação com um clique e instalação confirmada | `device` |
 | `modelo.downloaded` | servidor | baixou um modelo (CSV ou ficha em PDF) de uma página por tipo de negócio | `file`, `referer` (só o host) |

@@ -19,6 +19,27 @@ export function googleRecurringCents(raw: unknown): { cents: number | null; inOf
   return { cents: Number.isFinite(cents) ? cents : null, inOffer };
 }
 
+/**
+ * Plano básico anual na Google Play: o mensal mais este sufixo
+ * (`plano-basico` → `plano-basico-anual`).
+ *
+ * É o mesmo plano e os mesmos direitos, só com outra periodicidade; por isso
+ * mora no código e não vira linha nova em `plans`, que duplicaria limites e
+ * recursos. O app usa o mesmo identificador (`Constants.java`).
+ */
+const ANNUAL_BASE_PLAN_SUFFIX = '-anual';
+
+export function isAnnualBasePlan(basePlanId: string | null | undefined): boolean {
+  return Boolean(basePlanId?.endsWith(ANNUAL_BASE_PLAN_SUFFIX));
+}
+
+/** O plano básico sob o qual os direitos estão cadastrados em `plans`. */
+export function canonicalBasePlanId(basePlanId: string | null): string | null {
+  return basePlanId && isAnnualBasePlan(basePlanId)
+    ? basePlanId.slice(0, -ANNUAL_BASE_PLAN_SUFFIX.length)
+    : basePlanId;
+}
+
 export type PlayCycle = 'MONTHLY' | 'SEMIANNUALLY' | 'YEARLY';
 
 /**
@@ -31,7 +52,10 @@ export type PlayCycle = 'MONTHLY' | 'SEMIANNUALLY' | 'YEARLY';
  * quando o período acabou de começar.
  */
 export function playCycleFromRaw(raw: unknown, now = new Date()): PlayCycle | null {
-  const expiry = (raw as { lineItems?: Array<{ expiryTime?: string }> } | null)?.lineItems?.[0]?.expiryTime;
+  const item = (raw as { lineItems?: Array<{ expiryTime?: string; offerDetails?: { basePlanId?: string } }> } | null)?.lineItems?.[0];
+  // O plano básico anual diz o ciclo por si: a data só serve para o resto.
+  if (isAnnualBasePlan(item?.offerDetails?.basePlanId)) return 'YEARLY';
+  const expiry = item?.expiryTime;
   if (!expiry) return null;
   const dias = (Date.parse(expiry) - now.getTime()) / 86_400_000;
   if (!Number.isFinite(dias) || dias <= 0) return null;

@@ -418,6 +418,8 @@ code,
   font-weight: 600;
   color: var(--text-muted);
   display: flex;
+  /* Rótulo de três linhas: a variação fica no alto, ao lado da primeira. */
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
 }
@@ -447,6 +449,8 @@ code,
 }
 
 .delta {
+  flex: none;
+  white-space: nowrap;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -2262,6 +2266,7 @@ code,
 
 /* Ícone de informação ao lado do nome de um número (ver InfoTip em ui.tsx). */
 .tile__title {
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 4px;

@@ -47,6 +47,14 @@
     <string name="subscription_cta_with_price">Assinar — %1$s/mês</string>
     <string name="subscription_price_suffix">/ mês</string>
     <string name="subscription_price_label">Assinatura mensal</string>
+    <string name="subscription_price_label_annual">Assinatura anual</string>
+    <string name="subscription_price_suffix_annual">/ ano</string>
+    <string name="subscription_cta_with_price_annual">Assinar — %1$s/ano</string>
+    <string name="subscription_cycle_monthly">Pagar por mês</string>
+    <string name="subscription_cycle_annual">Pagar por ano</string>
+    <string name="subscription_cycle_annual_saving">Pagar por ano e economizar %1$d%%</string>
+    <string name="subscription_annual_detail">Uma cobrança por ano. Cancele quando quiser.</string>
+    <string name="subscription_annual_detail_month">Dá %1$s por mês. Uma cobrança por ano. Cancele quando quiser.</string>
     <string name="subscription_restore">Restaurar assinatura</string>
     <string name="subscription_manage">Gerenciar no Google Play</string>
     <string name="subscription_manage_web">Gerenciar na versão web</string>

@@ -46,7 +46,7 @@ public class BlogPostActivity extends BaseActivity {
             if (post != null) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(post.url)));
         });
         findViewById(R.id.postRetry).setOnClickListener(v -> load());
-        findViewById(R.id.postLockedButton).setOnClickListener(v -> startActivity(new Intent(this, AccountActivity.class)));
+        findViewById(R.id.postLockedButton).setOnClickListener(v -> startActivity(AccountActivity.criarConta(this, "blog")));
         load();
     }
 

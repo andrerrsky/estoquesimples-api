@@ -106,6 +106,29 @@ describe('vinculação de compra', () => {
     expect(entitlement.limits).toEqual({ products: null, members: null, images: 5000, customers: null });
   });
 
+  it('reconhece o plano básico anual como o mesmo plano Equipe', async () => {
+    const owner = await registerUser(context);
+    const workspaceId = await createWorkspace(owner);
+    context.play.setSubscription(
+      'token-anual',
+      activePurchase({
+        lineItems: [
+          {
+            productId: 'assinatura',
+            expiryTime: new Date(Date.now() + 365 * 86_400_000).toISOString(),
+            autoRenewingPlan: { autoRenewEnabled: true },
+            offerDetails: { basePlanId: 'plano-basico-anual' },
+          },
+        ],
+      }),
+    );
+
+    const response = await linkPurchase(owner, workspaceId, 'token-anual');
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ active: true, planKey: 'basico', state: 'ativa' });
+  });
+
   it('confirma a compra no Google para não ser reembolsada automaticamente', async () => {
     const owner = await registerUser(context);
     const workspaceId = await createWorkspace(owner);

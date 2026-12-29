@@ -278,15 +278,24 @@ export function InfoTip({ children, label = 'Saiba mais' }: { children: ReactNod
   );
 }
 
+/**
+ * A partir daqui a porcentagem deixa de informar: de 21 para 14.696 dá
+ * "69881%", que ninguém lê e que não cabe no cartão. Vira "700×".
+ */
+const DELTA_AS_MULTIPLE = 10;
+
 export function Delta({ value }: { value: number | null }) {
   if (value === null) return <span className="delta delta--flat">novo</span>;
   const rounded = Math.round(value * 100);
   if (rounded === 0) return <span className="delta delta--flat">0%</span>;
   const up = rounded > 0;
   return (
-    <span className={`delta ${up ? 'delta--up' : 'delta--down'}`}>
+    <span
+      className={`delta ${up ? 'delta--up' : 'delta--down'}`}
+      title={value >= DELTA_AS_MULTIPLE ? `${fmtNumber(Math.round(value + 1))} vezes o período anterior` : undefined}
+    >
       <Icon name={up ? 'arrowUp' : 'arrowDown'} size={12} />
-      {Math.abs(rounded)}%
+      {value >= DELTA_AS_MULTIPLE ? `${fmtNumber(Math.round(value + 1))}×` : `${Math.abs(rounded)}%`}
     </span>
   );
 }

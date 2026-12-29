@@ -244,6 +244,19 @@ describe('interruptor de sincronização', () => {
     });
   });
 
+  it('entrega e desliga o cadastro rápido do app', async () => {
+    const padrao = await context.app.inject({ method: 'GET', url: '/v1/config' });
+    expect(padrao.json().experiments.quickAdd).toEqual({ enabled: true, percent: 50 });
+
+    await context.services.db.execute(sql`
+      INSERT INTO app_config (key, value)
+      VALUES ('experiments', '{"quickAdd":{"enabled":false}}'::jsonb)
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+    `);
+    const desligado = await context.app.inject({ method: 'GET', url: '/v1/config' });
+    expect(desligado.json().experiments.quickAdd).toEqual({ enabled: false, percent: 50 });
+  });
+
   it('desliga o convite de conta sem publicar versão nova do app', async () => {
     await context.services.db.execute(sql`
       INSERT INTO app_config (key, value)

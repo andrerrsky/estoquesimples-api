@@ -84,13 +84,16 @@ verdade é essa tela — não o código.
 A assinatura é **da empresa** e vale nos dois clientes, qualquer que seja o
 canal de compra.
 
-### Quem é a base (medido no painel em 16/11/2026)
+### Quem é a base (medido no painel em 29/12/2026)
 
-35 empresas, 47 contas, 4 empresas pagantes (**11,4%**) — 2 pela Play, 2 pela
-web. Em 15/11 eram 32 empresas, 40 contas e 3 pagantes: a base cresceu
-**+29 contas em 7 dias**, e 17 pessoas usaram o app hoje. O número que mais
-importa para decidir produto: **apenas 2 empresas têm mais de uma pessoa** —
-**94% são de um dono sozinho**. E `paywall.viewed` por gatilho, em 176
+343 contas, 313 empresas, 22 com assinatura (15 pela Play, 7 pela web).
+De 867 instalações recentes, 49% criam produto em 24 h, 17,5% criam conta em
+7 dias e cerca de 10% chegam a 10 produtos no primeiro dia; estes voltam na
+segunda semana em 52% dos casos, contra 15% de quem cadastra até dois. A
+versão 60 do app ataca esses pontos
+([docs/ativacao-v60.md](docs/ativacao-v60.md)).
+
+Em 16/11, com 35 empresas, **94% eram de um dono sozinho**. E `paywall.viewed` por gatilho, em 176
 visualizações: `menu` 90, `analysis` 41, `product_limit` 17, `account` 11,
 `about` 8, `web_plan` 7, **`team` 2**.
 
@@ -126,6 +129,7 @@ sem campanha.
 | Sessão do app caindo sozinha (reuso de refresh token) | [docs/sessao-do-app.md](docs/sessao-do-app.md) |
 | Fotos de produto, cota, S3, redimensionamento | [docs/images.md](docs/images.md) |
 | Eventos de uso, o que o painel entende | [docs/analytics.md](docs/analytics.md) |
+| Versão 60: cadastro rápido, convite em "Criar conta", aviso de limite, anual na Play, metas | [docs/ativacao-v60.md](docs/ativacao-v60.md) |
 | Conferência de estoque (contagem física, limite do gratuito) | [docs/conferencia-de-estoque.md](docs/conferencia-de-estoque.md) |
 | Lote, fabricação e validade (opcional, por empresa; web e app) | [docs/lote-e-validade.md](docs/lote-e-validade.md) |
 | Empréstimo e devolução de ferramentas (opcional, plano Equipe; web e app 57) | [docs/emprestimos.md](docs/emprestimos.md) |

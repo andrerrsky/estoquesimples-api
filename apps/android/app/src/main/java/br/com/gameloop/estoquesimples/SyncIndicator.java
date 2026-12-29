@@ -89,7 +89,9 @@ public final class SyncIndicator {
         view.setOnClickListener(v -> {
             Analytics.track(activity, aguardandoLogin ? "sync.reauth_prompt_clicked" : "signup.prompt_clicked",
                     Analytics.props("surface", "barra"));
-            activity.startActivity(new Intent(activity, AccountActivity.class));
+            activity.startActivity(aguardandoLogin || saiuPeloMenu
+                    ? new Intent(activity, AccountActivity.class)
+                    : AccountActivity.criarConta(activity, "barra"));
         });
     }
 

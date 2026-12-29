@@ -20,6 +20,8 @@ import android.view.MenuItem;
 import android.view.View;
 import android.widget.Button;
 import android.widget.ProgressBar;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -42,6 +44,7 @@ import java.util.regex.Pattern;
 import br.com.gameloop.estoquesimples.billing.LegacyProBilling;
 import br.com.gameloop.estoquesimples.billing.LinkPurchaseWorker;
 import br.com.gameloop.estoquesimples.billing.PendingPurchase;
+import br.com.gameloop.estoquesimples.billing.PlanoAnual;
 import br.com.gameloop.estoquesimples.billing.PlayBilling;
 import br.com.gameloop.estoquesimples.billing.PromoAvailability;
 import br.com.gameloop.estoquesimples.billing.PromoRules;
@@ -80,7 +83,15 @@ public class SubscriptionActivity extends BaseActivity {
     private PendingPurchase pending;
     private PremiumManager premiumManager;
     private PlayBilling playBilling;
+    /** A oferta do ciclo escolhido na tela: é ela que a compra abre. */
     private PlayBilling.Offer currentOffer;
+    /** A oferta mensal, com a anual dentro quando a Play a devolve. */
+    @Nullable
+    private PlayBilling.Offer monthlyOffer;
+    private RadioGroup cycleGroup;
+    private RadioButton cycleMonthly;
+    private RadioButton cycleAnnual;
+    private TextView priceLabelView;
     private boolean offerLoadFailed;
     private boolean legacyQueryInFlight;
     private boolean linkingInFlight;
@@ -95,6 +106,9 @@ public class SubscriptionActivity extends BaseActivity {
     /** Tag da oferta com que a compra desta visita foi aberta; vai no evento de compra. */
     @Nullable
     private String purchaseOfferTag;
+    /** Ciclo da compra aberta: MONTHLY ou YEARLY, como na web. */
+    @Nullable
+    private String purchaseCycle;
     private TextView noticeView;
     private TextView messageView;
     private TextView legacyProTitle;
@@ -196,6 +210,11 @@ public class SubscriptionActivity extends BaseActivity {
         stateView = findViewById(R.id.subscriptionState);
         priceView = findViewById(R.id.subscriptionPrice);
         priceAmountView = findViewById(R.id.subscriptionPriceAmount);
+        priceLabelView = findViewById(R.id.subscriptionPriceLabel);
+        cycleGroup = findViewById(R.id.subscriptionCycle);
+        cycleMonthly = findViewById(R.id.subscriptionCycleMonthly);
+        cycleAnnual = findViewById(R.id.subscriptionCycleAnnual);
+        cycleGroup.setOnCheckedChangeListener((group, id) -> showSelectedOffer());
         promoBadgeView = findViewById(R.id.subscriptionPromoBadge);
         promoDetailView = findViewById(R.id.subscriptionPromoDetail);
         noticeView = findViewById(R.id.subscriptionNotice);
@@ -497,6 +516,7 @@ public class SubscriptionActivity extends BaseActivity {
             if (error != null) {
                 offerLoadFailed = true;
                 currentOffer = null;
+                monthlyOffer = null;
                 showMessage(error);
                 retryButton.setVisibility(View.VISIBLE);
                 return;
@@ -504,22 +524,57 @@ public class SubscriptionActivity extends BaseActivity {
             offerLoadFailed = false;
             showMessage(null);
             retryButton.setVisibility(View.GONE);
-            currentOffer = offer;
-            if (offer != null && offer.formattedPrice != null
-                    && !offer.formattedPrice.isEmpty()) {
-                priceView.setVisibility(View.VISIBLE);
-                priceAmountView.setText(buildPriceDisplay(offer.formattedPrice));
-                // Na oferta de entrada o preço muda depois dos primeiros meses:
-                // o botão não repete um valor que não é o de sempre (o preço e o
-                // "Depois, R$ X/mês" estão logo acima).
-                boolean promo = offer.promoTag != null && offer.promoSummary != null;
-                subscribeButton.setText(promo
-                        ? getString(R.string.subscription_cta_promo)
-                        : getString(R.string.subscription_cta_with_price,
-                                PromoRules.normalizePrice(offer.formattedPrice)));
-            }
-            renderPromo(offer);
+            monthlyOffer = offer;
+            renderCycles();
+            showSelectedOffer();
         }));
+    }
+
+    /** O mensal continua o escolhido de saída; o anual é uma opção à vista. */
+    private void renderCycles() {
+        PlayBilling.Offer anual = monthlyOffer != null ? monthlyOffer.annual : null;
+        boolean temAnual = anual != null && anual.formattedPrice != null && !anual.formattedPrice.isEmpty();
+        cycleGroup.setVisibility(temAnual ? View.VISIBLE : View.GONE);
+        if (!temAnual) {
+            return;
+        }
+        int economia = PlanoAnual.economia(monthlyOffer.recurringMicros, anual.recurringMicros);
+        cycleAnnual.setText(economia > 0
+                ? getString(R.string.subscription_cycle_annual_saving, economia)
+                : getString(R.string.subscription_cycle_annual));
+    }
+
+    private boolean annualSelected() {
+        return monthlyOffer != null && monthlyOffer.annual != null && cycleAnnual.isChecked();
+    }
+
+    private void showSelectedOffer() {
+        boolean anual = annualSelected();
+        PlayBilling.Offer offer = anual ? monthlyOffer.annual : monthlyOffer;
+        currentOffer = offer;
+        priceLabelView.setText(anual ? R.string.subscription_price_label_annual : R.string.subscription_price_label);
+        if (offer != null && offer.formattedPrice != null && !offer.formattedPrice.isEmpty()) {
+            priceView.setVisibility(entitlements.isPaid() ? View.GONE : View.VISIBLE);
+            priceAmountView.setText(buildPriceDisplay(offer.formattedPrice, getString(anual
+                    ? R.string.subscription_price_suffix_annual : R.string.subscription_price_suffix)));
+            // Na oferta de entrada o preço muda depois dos primeiros meses:
+            // o botão não repete um valor que não é o de sempre (o preço e o
+            // "Depois, R$ X/mês" estão logo acima).
+            boolean promo = offer.promoTag != null && offer.promoSummary != null;
+            subscribeButton.setText(promo
+                    ? getString(R.string.subscription_cta_promo)
+                    : getString(anual ? R.string.subscription_cta_with_price_annual
+                                    : R.string.subscription_cta_with_price,
+                            PromoRules.normalizePrice(offer.formattedPrice)));
+        }
+        renderPromo(offer);
+        if (anual) {
+            String porMes = PlanoAnual.porMes(offer.recurringMicros, offer.currency);
+            promoDetailView.setVisibility(View.VISIBLE);
+            promoDetailView.setText(porMes == null
+                    ? getString(R.string.subscription_annual_detail)
+                    : getString(R.string.subscription_annual_detail_month, porMes));
+        }
     }
 
     /** Selo e "nos N primeiros meses. Depois, R$ X/mês." quando a oferta é promocional. */
@@ -542,7 +597,7 @@ public class SubscriptionActivity extends BaseActivity {
      * não numérico (símbolo da moeda) do valor via regex; se o formato fugir
      * do esperado, cai de volta no texto plano, sem quebrar a tela.
      */
-    private CharSequence buildPriceDisplay(String formattedPrice) {
+    private CharSequence buildPriceDisplay(String formattedPrice, String periodSuffix) {
         // A Play Store devolve o preço no idioma do aparelho; num aparelho em
         // inglês vem "R$19.99". Para real, o formato é sempre "R$ 19,99".
         String trimmed = PromoRules.normalizePrice(formattedPrice);
@@ -553,7 +608,7 @@ public class SubscriptionActivity extends BaseActivity {
             prefix = matcher.group(1);
             amount = matcher.group(2) + matcher.group(3);
         }
-        String suffix = " " + getString(R.string.subscription_price_suffix);
+        String suffix = " " + periodSuffix;
 
         SpannableStringBuilder text = new SpannableStringBuilder();
         int prefixStart = text.length();
@@ -644,7 +699,7 @@ public class SubscriptionActivity extends BaseActivity {
     /** Conta (entrar ou criar) a partir daqui volta para esta tela ao terminar. */
     private void openAccountAndReturn() {
         Analytics.track(this, "paywall.account_opened", Analytics.props("trigger", origem()));
-        startActivity(new Intent(this, AccountActivity.class)
+        startActivity(AccountActivity.criarConta(this, "paywall")
                 .putExtra(AccountActivity.EXTRA_RETURN_TO_PAYWALL, true));
     }
 
@@ -706,16 +761,20 @@ public class SubscriptionActivity extends BaseActivity {
         } else {
             // A oferta da compra vai junto nos eventos (`offer` = bf2026).
             purchaseOfferTag = currentOffer.promoTag;
+            purchaseCycle = annualSelected() ? "YEARLY" : "MONTHLY";
             Analytics.track(this, "purchase.started", offerProps());
         }
     }
 
-    /** Propriedade `offer` quando a compra foi aberta com uma oferta promocional. */
+    /** `cycle` da compra e `offer`, quando ela foi aberta com uma oferta promocional. */
     @NonNull
     private java.util.Map<String, Object> offerProps(Object... extras) {
         java.util.Map<String, Object> props = Analytics.props(extras);
         if (purchaseOfferTag != null) {
             props.put("offer", purchaseOfferTag);
+        }
+        if (purchaseCycle != null) {
+            props.put("cycle", purchaseCycle);
         }
         return props;
     }
