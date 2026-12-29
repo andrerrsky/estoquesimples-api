@@ -149,6 +149,7 @@ export const NOTIFICATION_TYPE: Record<string, { label: string; tone: Tone }> = 
   'billing.subscription_suspended': { label: 'Plano suspenso', tone: 'error' },
   'billing.subscription_ended': { label: 'Plano encerrado', tone: 'neutral' },
   'billing.subscription_refunded': { label: 'Pagamento estornado', tone: 'error' },
+  'billing.double_charge': { label: 'Risco de cobrança dupla', tone: 'warning' },
   'team.invite_accepted': { label: 'Convite aceito', tone: 'success' },
   'team.member_joined': { label: 'Novo membro na equipe', tone: 'success' },
   campaign: { label: 'Campanha', tone: 'brand' },

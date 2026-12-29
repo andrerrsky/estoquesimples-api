@@ -50,6 +50,8 @@ const METHODS: Array<{ key: BillingMethod; label: string; hint: string }> = [
   { key: 'BOLETO', label: 'Boleto', hint: 'Vence em 3 dias. A confirmação pode levar até 3 dias úteis.' },
 ];
 
+const PLAY_SUBSCRIPTIONS_URL = 'https://play.google.com/store/account/subscriptions';
+
 const onlyDigits = (value: string): string => value.replace(/\D+/g, '');
 
 const ORIGIN_KEY = 'es_plano_origem';
@@ -211,12 +213,18 @@ export function PlanPage() {
 
   // Assinatura mudou de estado (pagamento confirmado, atraso, fim): o plano
   // em vigor mudou junto, e o resto da aplicação precisa saber.
-  const seen = useRef<{ workspaceId: string; state: string | null } | null>(null);
+  const seen = useRef<{ workspaceId: string; state: string | null; paid: boolean } | null>(null);
   useEffect(() => {
     if (!data) return;
     const current = data.subscription?.state ?? null;
     const previous = seen.current;
-    seen.current = { workspaceId, state: current };
+    // Quem trocou antes do fim do período pago fica ativo sem ter pago aqui.
+    const paidHere = data.subscription?.provider === 'asaas' && data.subscription.startedAt !== null;
+    seen.current = { workspaceId, state: current, paid: paidHere };
+    if (previous && previous.workspaceId === workspaceId && previous.state === current && !previous.paid && paidHere) {
+      setJustPaid(true);
+      setLateChargeOpen(false);
+    }
     if (previous && previous.workspaceId === workspaceId && previous.state !== current) {
       void refresh();
       // Pagamento confirmado nesta visita: a conversão que o funil mede.
@@ -224,7 +232,7 @@ export function PlanPage() {
       if (previous.state === 'pendente' && current === 'ativa' && paid?.provider === 'asaas') trackPurchaseOnce(paid);
       // Pago: o cupom guardado já cumpriu o papel.
       if (current === 'ativa') clearCoupon();
-      if (current === 'ativa' && paid?.provider === 'asaas' && previous.state !== null) {
+      if (current === 'ativa' && paidHere && previous.state !== null) {
         setJustPaid(true);
         setLateChargeOpen(false);
       }
@@ -250,7 +258,17 @@ export function PlanPage() {
     onSuccess: async (fresh) => {
       await afterChange(fresh);
       const now = fresh.subscription?.state;
-      if (now === 'ativa') {
+      if (fresh.subscription?.provider === 'google_play') {
+        toast.push(
+          now === 'cancelada_mas_ativa'
+            ? 'Renovação cancelada no Google Play. Você já pode assinar por aqui.'
+            : now === 'ativa'
+              ? 'A renovação no Google Play ainda está ligada.'
+              : 'Situação da assinatura atualizada.',
+        );
+      } else if (now === 'ativa' && fresh.subscription?.startedAt === null) {
+        toast.push('Ainda não recebemos o primeiro pagamento. O plano continua valendo enquanto isso.');
+      } else if (now === 'ativa') {
         setBlockedInvoice(null);
         toast.success('Pagamento confirmado. O plano Equipe está ativo.');
       } else if (now === 'pendente') {
@@ -308,6 +326,9 @@ export function PlanPage() {
     const here = chargeMethod(method) !== null;
     setBlockedInvoice(!here && !opened && url ? url : null);
     setJustOrdered(here);
+    // Troca antes do fim do período pago: a assinatura já nasce ativa e o Pix
+    // ou boleto da primeira cobrança só abre se pedirmos.
+    if (here) setLateChargeOpen(true);
     await afterChange();
     if (!result.payment) toast.success('Assinatura registrada. A primeira cobrança aparece aqui quando for gerada.');
     else if (opened) toast.push('A fatura abriu em outra aba. Depois de pagar, volte para esta página.');
@@ -320,8 +341,8 @@ export function PlanPage() {
 
   const checkoutAvailable = data?.checkoutAvailable ?? false;
   // A API aceita nova contratação sem assinatura viva ou com a renovação já
-  // cancelada (a nova começa a cobrar quando o período pago acabar).
-  const canSubscribe = canManage && checkoutAvailable && !byGoogle && (sub === null || sub.state === 'cancelada_mas_ativa');
+  // cancelada, aqui ou no Google Play (a nova começa a cobrar quando o período pago acabar).
+  const canSubscribe = canManage && checkoutAvailable && (sub === null || sub.state === 'cancelada_mas_ativa');
   // Antes de pagar ainda dá para trocar ciclo ou forma de pagamento: a API cancela a pendente e cria outra.
   const canChangePending = canManage && checkoutAvailable && !byGoogle && sub?.state === 'pendente';
   const canCancel = canManage && sub !== null && !byGoogle && sub.state !== 'cancelada_mas_ativa';
@@ -354,7 +375,9 @@ export function PlanPage() {
   const loadingOverview = canView && (overview.isLoading || (overview.error !== null && !data));
 
   const lateState = sub?.state === 'carencia' || sub?.state === 'suspensa';
-  const payHere = sub && !byGoogle && openPayment && (sub.state === 'pendente' || lateState) ? chargeMethod(openPayment.billingType) : null;
+  /** Trocou antes do fim do período pago e ainda não pagou a primeira cobrança. */
+  const awaitingFirst = sub !== null && !byGoogle && sub.state === 'ativa' && sub.startedAt === null;
+  const payHere = sub && !byGoogle && openPayment && (sub.state === 'pendente' || lateState || awaitingFirst) ? chargeMethod(openPayment.billingType) : null;
   const charge = payHere && (sub?.state === 'pendente' || lateChargeOpen) ? payHere : null;
 
   // Campanha (Black Friday): só para quem pode contratar agora e com a empresa elegível.
@@ -521,6 +544,7 @@ export function PlanPage() {
             <StateNotice
               sub={sub}
               byGoogle={byGoogle}
+              canSwitch={canManage && checkoutAvailable}
               hasOpenPayment={openPayment !== null}
               canManage={canManage}
               refreshing={sync.isPending}
@@ -565,7 +589,7 @@ export function PlanPage() {
             action={
               canSubscribe ? (
                 <button type="button" className="btn btn--primary btn--lg btn--block" onClick={() => openCheckout()}>
-                  {sub?.state === 'cancelada_mas_ativa' ? 'Assinar de novo' : 'Assinar o plano Equipe'}
+                  {sub?.state === 'cancelada_mas_ativa' ? (byGoogle ? 'Assinar pelo site' : 'Assinar de novo') : 'Assinar o plano Equipe'}
                 </button>
               ) : isPaid ? (
                 <p className="caption">Este é o plano da empresa hoje.</p>
@@ -632,6 +656,7 @@ export function PlanPage() {
 function StateNotice({
   sub,
   byGoogle,
+  canSwitch,
   hasOpenPayment,
   canManage,
   refreshing,
@@ -639,11 +664,38 @@ function StateNotice({
 }: {
   sub: Subscription;
   byGoogle: boolean;
+  /** Pode trocar a cobrança do Google Play pela do site. */
+  canSwitch: boolean;
   hasOpenPayment: boolean;
   canManage: boolean;
   refreshing: boolean;
   onRefresh: () => void;
 }) {
+  if (byGoogle && canSwitch && sub.state === 'cancelada_mas_ativa') {
+    return (
+      <Notice tone="info" title="Renovação cancelada no Google Play">
+        O plano Equipe vale até {fmtDate(sub.currentPeriodEnd)}. Assine por aqui agora e a equipe continua com acesso, sem interrupção:
+        a primeira cobrança vence só nessa data.
+      </Notice>
+    );
+  }
+  if (byGoogle && canSwitch && sub.state === 'ativa') {
+    return (
+      <Notice
+        tone="info"
+        title="Assinatura feita pelo Google Play"
+        action={
+          <button type="button" className="btn btn--secondary btn--sm" onClick={onRefresh} disabled={refreshing}>
+            {refreshing ? 'Conferindo…' : 'Já cancelei, conferir'}
+          </button>
+        }
+      >
+        Quer pagar por aqui, com cartão, Pix ou boleto? Primeiro cancele a renovação nas{' '}
+        <a href={PLAY_SUBSCRIPTIONS_URL} target="_blank" rel="noopener noreferrer">assinaturas do Google Play</a>, com a conta Google usada na
+        compra. O plano continua valendo até {fmtDate(sub.currentPeriodEnd)}, e a assinatura do site só começa a ser cobrada nessa data.
+      </Notice>
+    );
+  }
   if (byGoogle) {
     const trouble = sub.state === 'carencia' || sub.state === 'suspensa' || sub.state === 'pendente';
     return (
@@ -665,6 +717,14 @@ function StateNotice({
   );
 
   switch (sub.state) {
+    case 'ativa':
+      if (sub.startedAt !== null) return null;
+      return (
+        <Notice tone="info" title="Assinatura registrada" action={hasOpenPayment ? undefined : refreshButton}>
+          O período já pago vai até {fmtDate(sub.currentPeriodEnd)} e a equipe continua com acesso. A primeira cobrança vence em{' '}
+          {fmtDate(sub.nextDueDate ?? sub.currentPeriodEnd)}. Se pagar antes, o novo período também só começa a contar nessa data.
+        </Notice>
+      );
     case 'pendente':
       return (
         <Notice tone="warning" title="Falta só o pagamento" action={hasOpenPayment ? undefined : refreshButton}>

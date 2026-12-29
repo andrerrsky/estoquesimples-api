@@ -25,6 +25,7 @@ GRANT para o papel de tenant e é filtrada no serviço.
 | --- | --- | --- |
 | `support.reply` / `support.resolved` | suporte respondeu ou encerrou a solicitação | `ticketId` |
 | `billing.payment_confirmed` / `payment_overdue` / `subscription_suspended` / `subscription_ended` / `subscription_refunded` | mudança de estado da assinatura da web | `workspaceId` |
+| `billing.double_charge` | renovação da Google Play religada numa empresa que já trocou para a web | `workspaceId` |
 | `team.invite_accepted` | um convite seu foi aceito | `workspaceId` |
 | `campaign` | campanha enviada pelo painel com "entregar na caixa" | o que a campanha definir (tela, link) |
 

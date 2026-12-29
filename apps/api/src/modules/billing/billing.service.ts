@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 
 import { scrubPurchasePayload, purchaseTokenAad } from '../../platform/crypto/purchase-token.js';
-import type { Transaction } from '../../platform/db/client.js';
+import type { Database, Transaction } from '../../platform/db/client.js';
 import {
   courtesyGrants,
   planFeatures,
@@ -16,6 +16,7 @@ import { AppError, ErrorCode, conflict, notFound } from '../../platform/http/err
 import { recordBillingEvent } from '../../platform/observability/metrics.js';
 import { trackServerEvent } from '../analytics/analytics.service.js';
 import { AuditAction, recordAudit, recordAuditSafe } from '../audit/audit.service.js';
+import { NotificationService, NotificationType } from '../notifications/notifications.service.js';
 import { enqueueSubscriptionAlert } from './subscription-alerts.js';
 import { loadEffectiveBranding, type BrandingView } from '../branding/branding-view.js';
 import type { RequestMeta } from '../auth/auth.service.js';
@@ -203,6 +204,7 @@ export class BillingService {
     const sealed = this.sealToken(purchaseToken);
     const linked = this.sealLinked(parsed.linkedPurchaseToken);
     let supersededAsaas: string[] = [];
+    let replacedByWeb: typeof subscriptions.$inferSelect | null = null;
 
     await this.db.transaction(async (tx) => {
       // Checagem DENTRO da transação, com lock da linha do token. Fora dela,
@@ -229,6 +231,14 @@ export class BillingService {
           ErrorCode.PURCHASE_TOKEN_IN_USE,
           'Esta assinatura já está vinculada a outra empresa.',
         );
+      }
+
+      // O app reenvia sozinho as compras que a Play ainda lista, e uma
+      // cancelada segue listada até o fim do período. Se a empresa já trocou
+      // para a web, revincular derrubaria a assinatura nova.
+      if (alreadyLinked) {
+        replacedByWeb = await this.replacedByWeb(tx, alreadyLinked.id);
+        if (replacedByWeb) return;
       }
 
       // Encerra qualquer assinatura viva anterior desta empresa. Sem isto, o
@@ -322,6 +332,11 @@ export class BillingService {
       });
     });
 
+    if (replacedByWeb) {
+      await this.warnDoubleCharge(replacedByWeb, parsed);
+      return this.getEntitlement(workspaceId);
+    }
+
     // A empresa tinha assinatura pela web e comprou pelo Google: a da web sai
     // de cena aqui, e precisa sair também no Asaas, senão ele continuaria
     // cobrando. Fora da transação por ser chamada de rede; a reconciliação do
@@ -365,6 +380,47 @@ export class BillingService {
     });
 
     return this.getEntitlement(workspaceId);
+  }
+
+  /**
+   * A assinatura da Play, quando a empresa já a trocou por uma da web que
+   * segue viva; `null` nos demais casos. Enquanto for assim, nada que venha do
+   * Google muda o plano: quem manda é a da web.
+   */
+  private async replacedByWeb(executor: Database | Transaction, subscriptionId: string): Promise<typeof subscriptions.$inferSelect | null> {
+    const [row] = await executor.select().from(subscriptions).where(eq(subscriptions.id, subscriptionId)).limit(1);
+    if (!row || row.state !== 'substituida' || !row.supersededBy) return null;
+    const [web] = await executor
+      .select({ id: subscriptions.id })
+      .from(subscriptions)
+      .where(and(eq(subscriptions.workspaceId, row.workspaceId), eq(subscriptions.provider, 'asaas'), inArray(subscriptions.state, [...LIVE_STATES])))
+      .limit(1);
+    return web ? row : null;
+  }
+
+  /**
+   * A renovação da Play foi religada depois da troca para a web: as duas
+   * cobrariam. Só a pessoa consegue cancelar no Google, então ela é avisada.
+   */
+  private async warnDoubleCharge(row: typeof subscriptions.$inferSelect, parsed: ParsedPurchase): Promise<void> {
+    if (parsed.state !== 'ativa' || !parsed.autoRenewing) return;
+    this.services.logger?.error({ workspaceId: row.workspaceId, subscriptionId: row.id }, 'renovação da Play religada numa empresa que já assina pela web');
+    const [workspace] = await this.db.select({ ownerUserId: workspaces.ownerUserId }).from(workspaces).where(eq(workspaces.id, row.workspaceId)).limit(1);
+    const userId = workspace?.ownerUserId ?? row.purchaserUserId;
+    if (!userId) return;
+    try {
+      await new NotificationService(this.services).notify({
+        userId,
+        workspaceId: row.workspaceId,
+        type: NotificationType.BILLING_DOUBLE_CHARGE,
+        title: 'Você pode ser cobrado duas vezes',
+        body: 'A empresa já assina pelo site, mas a renovação no Google Play está ligada. Cancele a do Google Play para não pagar as duas.',
+        data: { workspaceId: row.workspaceId, screen: 'subscription' },
+        dedupeKey: `billing:${row.id}:cobranca-dupla:${parsed.currentPeriodEnd?.toISOString().slice(0, 10) ?? 'sem-periodo'}`,
+      });
+    } catch (error) {
+      this.services.logger?.warn({ err: error, subscriptionId: row.id }, 'aviso de cobrança dupla não enviado');
+    }
   }
 
   private async supersedeLiveSubscriptions(
@@ -728,6 +784,17 @@ export class BillingService {
     const parsed = parsePurchase(purchase);
     const linked = this.sealLinked(parsed.linkedPurchaseToken);
 
+    const replaced = await this.replacedByWeb(this.db, current.id);
+    if (replaced) {
+      await this.db
+        .update(subscriptions)
+        .set({ autoRenewing: parsed.autoRenewing, latestNotificationType: notificationType, lastVerifiedAt: new Date(), raw: scrubPurchasePayload(purchase) })
+        .where(eq(subscriptions.id, current.id));
+      if (notificationType === RtdnType.REVOKED) await this.dropCarriedPeriod(replaced);
+      else await this.warnDoubleCharge(replaced, parsed);
+      return current.id;
+    }
+
     // Revogação (reembolso ou chargeback) tira o acesso na hora, mesmo que o
     // período pago ainda não tenha terminado.
     const state =
@@ -789,6 +856,19 @@ export class BillingService {
     }
 
     return current.id;
+  }
+
+  /**
+   * O Google devolveu o dinheiro do período que a assinatura da web herdou:
+   * sem isto, o plano seguiria de graça até a 1ª cobrança.
+   */
+  private async dropCarriedPeriod(row: typeof subscriptions.$inferSelect): Promise<void> {
+    if (!row.supersededBy) return;
+    await this.db
+      .update(subscriptions)
+      .set({ raw: sql`${subscriptions.raw} - 'carryPaidUntil'` })
+      .where(eq(subscriptions.id, row.supersededBy));
+    await new AsaasBillingService(this.services).refreshSubscription(row.supersededBy);
   }
 
   // -------------------------------------------------------------------------

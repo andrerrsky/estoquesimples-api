@@ -181,6 +181,32 @@ API do sandbox.
 | Webhook com 401 no Asaas | token do webhook diferente de `ASAAS_WEBHOOK_TOKEN` |
 | Fila do webhook pausada | corrija a causa e reative a fila em Integrações › Webhooks; os eventos acumulados são reenviados e a reconciliação cobre o intervalo |
 
+## Trocar a cobrança da Google Play pela da web (29/12/2026)
+
+Quem assina pela Play e quer pagar no site cancela a renovação no Google
+(só a conta Google da compra consegue) e já contrata em Plano, sem esperar o
+período acabar:
+
+- a API consulta o Google na hora da contratação. Com a renovação ligada,
+  recusa (409), para a empresa não pagar as duas;
+- a assinatura da web nasce `ativa` com o período já pago herdado
+  (`raw.carryPaidUntil`), e a primeira cobrança vence no fim dele. Pagar antes
+  não encurta nada: o novo período conta a partir do vencimento;
+- a assinatura da Play vira `substituida` (`superseded_by` aponta para a
+  nova) na mesma transação que cria a da web. Se o Asaas falhar, nada muda.
+  Vale também para quem reativa uma assinatura da web cancelada;
+- "Pagamento confirmado" (cliente e equipe) só sai com a 1ª cobrança paga;
+  até lá `started_at` fica nulo;
+- enquanto a da web estiver viva, nada que venha do Google muda o plano: o app
+  Android reenvia sozinho as compras que a Play ainda lista, e isso derrubaria
+  a assinatura nova. Se a renovação da Play for religada, o proprietário recebe
+  `billing.double_charge` e o log registra erro;
+- reembolso na Play depois da troca tira o período herdado: a assinatura da web
+  volta a `pendente` até a 1ª cobrança.
+
+Só o proprietário contrata; cupons de campanha não valem para quem ainda tem
+assinatura viva. Testes: `apps/api/tests/billing/troca-play-web.test.ts`.
+
 ## Pix e boleto na nossa página (28/12/2026)
 
 O pedido por Pix ou boleto é pago em `/app/plano`, sem abrir a fatura do Asaas
