@@ -78,7 +78,7 @@ verdade é essa tela — não o código.
 
 | Canal | Como se cobra | Valor |
 | --- | --- | --- |
-| App Android | Google Play (`assinatura` / `plano-basico`) | definido no Play Console; oferta de entrada R$ 19,99/mês nos 2 primeiros meses |
+| App Android | Google Play (`assinatura`): mensal `plano-basico`; anual `plano-basico-anual`, só no Brasil e no app 60+ | definido no Play Console; mensal com oferta de entrada R$ 19,99/mês nos 2 primeiros meses · Anual **R$ 199,90** |
 | Web (`/app/plano`) | Asaas: mensal **só cartão**; semestral e anual também Pix e boleto | Mensal **R$ 24,99** · Semestral **R$ 129,90** (R$ 21,65/mês) · Anual **R$ 199,90** (R$ 16,65/mês) |
 
 A assinatura é **da empresa** e vale nos dois clientes, qualquer que seja o

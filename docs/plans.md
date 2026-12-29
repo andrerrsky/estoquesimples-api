@@ -72,7 +72,7 @@ a 100% do teto da própria empresa.
 
 | Canal | Provedor | Preço |
 | --- | --- | --- |
-| App Android | Google Play (produto `assinatura`, base plan `plano-basico`, mensal; `plano-basico-anual`, anual, **ainda não criado no Play Console**) | definido no Play Console |
+| App Android | Google Play (produto `assinatura`, base plan `plano-basico`, mensal; `plano-basico-anual`, anual, só no Brasil, app 60+) | definido no Play Console |
 | Web (`/app/plano`) | Asaas — Pix, boleto ou cartão ([billing-asaas.md](billing-asaas.md)) | `plans.web_price_monthly_cents` / `web_price_yearly_cents`, editáveis no painel (Planos); vazio = não vendido na web |
 
 ### O valor de uma compra pela Play

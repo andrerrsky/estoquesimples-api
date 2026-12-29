@@ -52,7 +52,10 @@ No servidor, o sufixo `-anual` indica o mesmo plano com outra periodicidade
 (`play-price.ts`): sem isso a compra anual seria recusada como produto
 desconhecido, e o financeiro contaria o valor do ano todos os meses.
 
-**Ordem obrigatória:** servidor no ar primeiro, plano no Play Console depois.
+**No ar desde 29/12/2026:** R$ 199,90 por ano, só no Brasil, igual à web. Nos
+outros países a Play não devolve o plano e o app mostra só o mensal. As versões
+anteriores à 60 procuram exatamente `plano-basico` e ignoram o anual.
+
 Trocar de mensal para anual com a assinatura ativa não existe no app.
 
 ## Avisos
