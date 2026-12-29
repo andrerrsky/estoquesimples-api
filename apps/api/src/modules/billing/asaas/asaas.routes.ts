@@ -7,6 +7,7 @@ import { requireWorkspace, requireWorkspaceContext } from '../../../platform/htt
 import { AppError, ErrorCode } from '../../../platform/http/errors.js';
 import { errorSchema } from '../../auth/auth.schemas.js';
 import { requestMeta } from '../../auth/auth.routes.js';
+import { BillingService } from '../billing.service.js';
 import { AsaasBillingService } from './asaas-billing.service.js';
 
 const errors = { 400: errorSchema, 401: errorSchema, 403: errorSchema, 404: errorSchema, 409: errorSchema, 429: errorSchema, 503: errorSchema };
@@ -213,6 +214,11 @@ export async function registerAsaasRoutes(app: FastifyInstance): Promise<void> {
       const overview = await service.overview(workspaceId);
       if (overview.subscription?.provider === 'asaas') {
         await service.refreshSubscription(overview.subscription.id);
+        return service.overview(workspaceId);
+      }
+      // Quem acabou de cancelar na Play volta aqui para assinar pela web.
+      if (overview.subscription?.provider === 'google_play') {
+        await new BillingService(app.services).refreshWorkspaceSubscription(workspaceId);
         return service.overview(workspaceId);
       }
       return overview;

@@ -14,6 +14,7 @@ import type { AppServices } from '../../../platform/http/context.js';
 import { AppError, ErrorCode, conflict, notFound } from '../../../platform/http/errors.js';
 import { recordBillingEvent } from '../../../platform/observability/metrics.js';
 import { trackServerEvent } from '../../analytics/analytics.service.js';
+import { BillingService } from '../billing.service.js';
 import { enqueueSubscriptionAlert } from '../subscription-alerts.js';
 import { AuditAction, recordAudit } from '../../audit/audit.service.js';
 import type { RequestMeta } from '../../auth/auth.service.js';
@@ -289,13 +290,22 @@ export class AsaasBillingService {
       live = await this.liveSubscription(workspaceId);
     }
 
-    let carryPaidUntil: Date | null = null;
+    // Troca da Play para a web: só com a renovação de lá já desligada, senão a
+    // empresa pagaria as duas. O Google é consultado agora porque a linha local
+    // pode não saber de um cancelamento (ou de uma reativação) de minutos atrás.
     if (live?.provider === 'google_play') {
+      await new BillingService(this.services).refreshWorkspaceSubscription(workspaceId);
+      live = await this.liveSubscription(workspaceId);
+    }
+    if (live?.provider === 'google_play' && live.state !== 'cancelada_mas_ativa') {
       throw conflict(
         ErrorCode.CONFLICT,
-        'Esta empresa já tem assinatura pelo Google Play. Gerencie por lá (Play Store > Pagamentos e assinaturas).',
+        'Esta empresa já tem assinatura pelo Google Play. Para assinar por aqui, cancele antes a renovação na Play Store, em Pagamentos e assinaturas.',
       );
     }
+    let carryPaidUntil: Date | null = null;
+    /** Assinatura já cancelada que a nova substitui, dentro da transação que a cria. */
+    let replacedId: string | null = null;
     if (live?.provider === 'asaas' && live.state === 'pendente') {
       const sameChoice =
         live.billingCycle === input.cycle && live.billingType === input.billingType && (live.couponId ?? null) === (coupon?.id ?? null);
@@ -322,9 +332,11 @@ export class AsaasBillingService {
         await this.refreshSubscription(live.id);
       } else if (live.state === 'cancelada_mas_ativa') {
         // Reativação antes do fim do período pago: a nova assinatura começa a
-        // cobrar quando o período atual acabar, sem cobrar duas vezes.
+        // cobrar quando o período atual acabar, sem cobrar duas vezes. A
+        // antiga só sai de cena junto com a criação da nova: se o Asaas falhar
+        // no meio, a empresa continua com o período que já pagou.
         carryPaidUntil = live.currentPeriodEnd;
-        await this.db.update(subscriptions).set({ state: 'substituida' }).where(eq(subscriptions.id, live.id));
+        replacedId = live.id;
       } else {
         // ativa, em carência ou suspensa: nada a contratar; se há cobrança em
         // aberto, é ela que a pessoa precisa pagar.
@@ -372,6 +384,12 @@ export class AsaasBillingService {
     let row: SubscriptionRow | undefined;
     try {
       const inserted = await this.db.transaction(async (tx) => {
+        if (replacedId) {
+          await tx
+            .update(subscriptions)
+            .set({ state: 'substituida' })
+            .where(and(eq(subscriptions.id, replacedId), eq(subscriptions.state, 'cancelada_mas_ativa')));
+        }
         const created = await tx
           .insert(subscriptions)
           .values({
@@ -397,6 +415,9 @@ export class AsaasBillingService {
           .onConflictDoNothing({ target: [subscriptions.provider, subscriptions.providerSubscriptionId], where: sql`${subscriptions.providerSubscriptionId} IS NOT NULL` })
           .returning();
         const createdRow = created[0];
+        if (createdRow && replacedId) {
+          await tx.update(subscriptions).set({ supersededBy: createdRow.id }).where(eq(subscriptions.id, replacedId));
+        }
         if (createdRow && coupon) {
           await this.promotions.reserve(tx, {
             couponId: coupon.id,
@@ -414,7 +435,7 @@ export class AsaasBillingService {
             action: AuditAction.SUBSCRIPTION_LINKED,
             entityType: 'subscription',
             entityId: createdRow.id,
-            metadata: { provider: 'asaas', planKey: WEB_PLAN_KEY, cycle: input.cycle, billingType: input.billingType, ...(coupon ? { coupon: coupon.code } : {}) },
+            metadata: { provider: 'asaas', planKey: WEB_PLAN_KEY, cycle: input.cycle, billingType: input.billingType, ...(coupon ? { coupon: coupon.code } : {}), ...(replacedId ? { replaces: live?.provider } : {}) },
             ipAddress: meta.ipAddress,
             userAgent: meta.userAgent,
           });
@@ -674,6 +695,12 @@ export class AsaasBillingService {
       .filter((payment) => !payment.deleted && isPaidStatus(payment.status))
       .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)))[0];
 
+    // Quem troca antes do fim do período pago fica `ativa` sem ter pago nada
+    // aqui. "Pagamento confirmado" (cliente e equipe) espera a 1ª cobrança paga.
+    const firstConfirmation = derived.state === 'ativa' && !current.startedAt && firstPaid !== undefined;
+    const announce = firstConfirmation || (previousState !== derived.state && !(derived.state === 'ativa' && !firstPaid));
+    const announceFrom = firstConfirmation ? 'pendente' : previousState;
+
     await this.db.transaction(async (tx) => {
       for (const payment of payments) {
         await this.upsertPayment(tx, current, payment);
@@ -703,8 +730,9 @@ export class AsaasBillingService {
           entityType: 'subscription',
           entityId: current.id,
           metadata: { provider: 'asaas', from: previousState, to: derived.state },
-        });        await enqueueSubscriptionAlert(tx, { subscriptionId: current.id, from: previousState, to: derived.state });
+        });
       }
+      if (announce) await enqueueSubscriptionAlert(tx, { subscriptionId: current.id, from: announceFrom, to: derived.state });
     });
 
     if (previousState !== derived.state) {
@@ -714,8 +742,8 @@ export class AsaasBillingService {
         workspaceId: current.workspaceId,
         properties: { provider: 'asaas', from: previousState, to: derived.state },
       });
-      await this.notifyTransition(current, previousState, derived);
     }
+    if (announce) await this.notifyTransition(current, announceFrom, derived);
 
     // Cupom: resgate na 1ª cobrança paga e volta ao preço cheio depois dos
     // ciclos promocionais. Nunca derruba a reconsulta (tenta de novo na próxima).

@@ -36,6 +36,7 @@ const TYPE_META: Record<string, TypeMeta> = {
   'billing.subscription_suspended': { icon: 'alert', label: 'Plano' },
   'billing.subscription_ended': { icon: 'card', label: 'Plano' },
   'billing.subscription_refunded': { icon: 'undo', label: 'Plano' },
+  'billing.double_charge': { icon: 'alert', label: 'Plano' },
   'team.invite_accepted': { icon: 'users', label: 'Equipe' },
   'team.member_joined': { icon: 'users', label: 'Equipe' },
   'stock.low': { icon: 'alert', label: 'Estoque' },

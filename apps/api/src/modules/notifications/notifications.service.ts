@@ -14,7 +14,7 @@ import { dispatchPush, pushTargetColumns } from '../push/push-dispatch.js';
  *
  *   support.reply / support.resolved   { ticketId, ticketNumber }
  *   billing.payment_confirmed|payment_overdue|subscription_suspended|
- *     subscription_ended|subscription_refunded   { workspaceId }
+ *     subscription_ended|subscription_refunded|double_charge   { workspaceId }
  *   team.invite_accepted                         { workspaceId }
  *   stock.low                                    { workspaceId, count }
  *   campaign                                     { campaignId, screen?, url? }
@@ -27,6 +27,7 @@ export const NotificationType = {
   BILLING_SUBSCRIPTION_SUSPENDED: 'billing.subscription_suspended',
   BILLING_SUBSCRIPTION_ENDED: 'billing.subscription_ended',
   BILLING_SUBSCRIPTION_REFUNDED: 'billing.subscription_refunded',
+  BILLING_DOUBLE_CHARGE: 'billing.double_charge',
   TEAM_INVITE_ACCEPTED: 'team.invite_accepted',
   STOCK_LOW: 'stock.low',
   CAMPAIGN: 'campaign',

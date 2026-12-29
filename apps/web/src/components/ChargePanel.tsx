@@ -196,7 +196,10 @@ function PixBody({ paymentId, workspaceId, base, invoiceUrl, onFresh }: { paymen
       const askProvider = manual || ticks.current % PIX_REFRESH_EVERY === 0;
       const fresh = askProvider ? await api.post<BillingOverview>(`${base}/billing/web/refresh`) : await api.get<BillingOverview>(`${base}/billing/web`);
       const state = fresh.subscription?.state;
-      if (state === 'ativa' || state === 'cancelada_mas_ativa') onFreshRef.current(fresh);
+      // Quem trocou antes do fim do período pago já está `ativa` sem ter pago:
+      // o que confirma é esta cobrança não estar mais em aberto.
+      const settled = fresh.openPayment?.id !== paymentId;
+      if (settled && (state === 'ativa' || state === 'cancelada_mas_ativa')) onFreshRef.current(fresh);
       else if (manual) toast.push('Ainda não recebemos a confirmação do Pix. Pode levar alguns segundos; esta página confere sozinha.');
     } catch (error) {
       // Na conferência automática, falha (limite por minuto, rede) só espera a próxima.
