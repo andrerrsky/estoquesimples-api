@@ -115,6 +115,7 @@ caracteres no formato `dominio.acao` (`^[a-z0-9_]+(\.[a-z0-9_]+)*$`).
 | `low_stock.notified` / `notification.opened` | app | notificação exibida/tocada | `count` |
 | `help.article_opened` | app e web | resposta aberta na central de ajuda | `article` (id do artigo em `packages/help`) |
 | `platform.play_clicked` / `platform.device_selected` / `platform.install_clicked` / `platform.web_app_installed` | web | página Plataformas: clique na Google Play, aparelho escolhido no passo a passo, instalação com um clique e instalação confirmada | `device` |
+| `modelo.downloaded` | servidor | baixou um modelo (CSV ou ficha em PDF) de uma página por tipo de negócio | `file`, `referer` (só o host) |
 | `help.searched` | app e web | busca na central de ajuda (após pausa na digitação) | `results`; `term` — o que foi buscado, em minúsculas, **quando é mesmo uma dúvida** |
 | `user.registered` / `user.logged_in` / `user.email_verified` / `user.deletion_requested` | API | ciclo de vida da conta | `origin` |
 | `workspace.created` / `invite.sent` / `invite.accepted` | API | empresa e equipe | `roleKey`, `newAccount`; `automatic` (empresa criada no cadastro web) |

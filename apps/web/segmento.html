@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- Base das páginas por tipo de negócio. scripts/prerender.mjs copia uma por
+     segmento (src/pages/segmentos/conteudo.ts), com o próprio <head> e o corpo
+     já em HTML, e apaga este arquivo do build. -->
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#1C679D" />
+    <!--segmento:head-->
+    <link rel="preload" href="/assets/fonts/plus-jakarta-sans-800-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  </head>
+  <body>
+    <!--segmento:corpo-->
+    <script type="module" src="/src/segmento-main.ts"></script>
+  </body>
+</html>

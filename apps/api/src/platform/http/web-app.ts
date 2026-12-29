@@ -6,6 +6,7 @@ import { brotliCompressSync, gzipSync } from 'node:zlib';
 
 import { resolveAppDist } from './app-dist.js';
 import { BlogPages, isBlogPagePath } from '../../modules/blog/blog-pages.js';
+import { SEGMENT_PAGES } from '../../modules/blog/segment-pages.js';
 import { INDEXNOW_KEY } from '../../modules/blog/indexnow.js';
 import { AnalyticsEventName } from '../../modules/analytics/analytics.events.js';
 import { trackServerEvent } from '../../modules/analytics/analytics.service.js';
@@ -83,10 +84,15 @@ const CONTENT_TYPES: Record<string, string> = {
   '.vtt': 'text/vtt; charset=utf-8',
   // Planilha de controle de estoque oferecida em /planilha-de-controle-de-estoque.
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  // Modelos das páginas por tipo de negócio.
+  '.csv': 'text/csv; charset=utf-8',
+  '.pdf': 'application/pdf',
 };
 
 /** A planilha gratuita, cujo download é contado (ver o evento planilha.downloaded). */
 const PLANILHA_PATH = '/assets/planilha/planilha-controle-de-estoque.xlsx';
+/** Modelos (CSV e PDF) das páginas por tipo de negócio, contados do mesmo jeito (`modelo.downloaded`). */
+const SEGMENT_MODEL = /^\/assets\/segmentos\/([a-z0-9-]+\.(?:csv|pdf))$/;
 
 /**
  * Só o host de quem mandou, nunca a URL inteira: basta para separar o
@@ -259,6 +265,14 @@ export async function registerWebApp(app: FastifyInstance): Promise<void> {
   // Página da planilha gratuita, pelo mesmo caminho da /video.
   const planilhaPage = files.get('/planilha.html') ?? null;
   files.delete('/planilha.html');
+  // Páginas por tipo de negócio: uma por segmento, também prontas do build.
+  const segmentPages = new Map<string, StaticFile>();
+  for (const { path } of SEGMENT_PAGES) {
+    const file = files.get(`/segmentos${path}.html`);
+    if (!file) continue;
+    segmentPages.set(path, file);
+    files.delete(`/segmentos${path}.html`);
+  }
   // Blog, sitemap e feed: HTML/XML montados pela API a cada pedido (ver
   // modules/blog/blog-pages.ts), a partir do index.html do build.
   const blogPages = new BlogPages(app.services);
@@ -395,6 +409,13 @@ export async function registerWebApp(app: FastifyInstance): Promise<void> {
           properties: { referer: hostOfReferer(request.headers.referer) },
         });
       }
+      const model = SEGMENT_MODEL.exec(path)?.[1];
+      if (model && request.method === 'GET' && !request.headers.range) {
+        void trackServerEvent(app.services, {
+          name: AnalyticsEventName.SEGMENT_MODEL_DOWNLOADED,
+          properties: { file: model, referer: hostOfReferer(request.headers.referer) },
+        });
+      }
       return send(request, reply, file);
     }
     if (path === `/${INDEXNOW_KEY}.txt`) return send(request, reply, indexNowFile);
@@ -429,9 +450,11 @@ export async function registerWebApp(app: FastifyInstance): Promise<void> {
     if (videoPage && path === '/video/') return reply.redirect('/video', 301);
     if (planilhaPage && path === '/planilha-de-controle-de-estoque') return send(request, reply, planilhaPage);
     if (planilhaPage && path === '/planilha-de-controle-de-estoque/') return reply.redirect('/planilha-de-controle-de-estoque', 301);
+    const segmentPage = segmentPages.get(path);
+    if (segmentPage) return send(request, reply, segmentPage);
     // `/Plataformas` ou `/criar-conta/` são a mesma página: 301 para a forma canônica.
     const tidy = path.toLowerCase().replace(/\/+$/, '');
-    if (tidy !== path && tidy !== '' && isSpaRoute(tidy) && !tidy.startsWith('/app')) {
+    if (tidy !== path && tidy !== '' && (isSpaRoute(tidy) || segmentPages.has(tidy)) && !tidy.startsWith('/app')) {
       const query = (request.raw.url ?? '').split('?')[1];
       return reply.redirect(`${tidy}${query ? `?${query}` : ''}`, 301);
     }

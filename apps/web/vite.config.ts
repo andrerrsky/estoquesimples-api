@@ -17,10 +17,11 @@ export default defineConfig({
     emptyOutDir: true,
     sourcemap: false,
     target: 'es2022',
-    // Duas páginas: a aplicação (index.html) e a página inicial
-    // (landing.html), que tem uma entrada própria e leve. O que é comum
-    // (React) vira um pedaço compartilhado, baixado uma vez.
-    rollupOptions: { input: { app: 'index.html', landing: 'landing.html' } },
+    // Três páginas: a aplicação (index.html), a página inicial (landing.html),
+    // que tem uma entrada própria e leve, e a base das páginas por tipo de
+    // negócio (segmento.html), sem React. O que é comum vira um pedaço
+    // compartilhado, baixado uma vez.
+    rollupOptions: { input: { app: 'index.html', landing: 'landing.html', segmento: 'segmento.html' } },
   },
   server: {
     port: 5173,

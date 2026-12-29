@@ -9,9 +9,10 @@ import '../styles/site-footer.css';
 /**
  * Rodapé do site. Links em `<a>` comum: a página inicial é outra entrada do
  * Vite e é pré-renderizada. `home` é o prefixo das âncoras da página inicial
- * (vazio nela mesma, "/" nas outras).
+ * (vazio nela mesma, "/" nas outras). `cookies={false}` nas páginas sem React,
+ * onde o botão de preferências não teria quem o atendesse.
  */
-export function SiteFooter({ home = '', onSupport }: { home?: string; onSupport?: () => void }) {
+export function SiteFooter({ home = '', onSupport, cookies = true }: { home?: string; onSupport?: () => void; cookies?: boolean }) {
   // Ano fixo no HTML pré-renderizado e corrigido no navegador: sem diferença
   // entre o servidor e a hidratação na virada do ano.
   const [year, setYear] = useState(2026);
@@ -33,6 +34,16 @@ export function SiteFooter({ home = '', onSupport }: { home?: string; onSupport?
             <li><a href={`${home}#planos`}>Planos</a></li>
             <li><a href="/plataformas">Onde usar</a></li>
             <li><a href="/video">Vídeo</a></li>
+          </ul>
+        </nav>
+        {/* Os mesmos links existem no rodapé do blog (apps/api/src/modules/blog/blog-ssr.ts). */}
+        <nav className="hm-footer__col" aria-labelledby="hm-rodape-negocio">
+          <h2 id="hm-rodape-negocio">Seu negócio</h2>
+          <ul>
+            <li><a href="/controle-de-almoxarifado-e-ferramentas">Almoxarifado e ferramentas</a></li>
+            <li><a href="/controle-de-estoque-oficina-autopecas">Oficina e autopeças</a></li>
+            <li><a href="/controle-de-estoque-loja-de-roupas">Roupas e calçados</a></li>
+            <li><a href="/controle-de-estoque-salao-e-cosmeticos">Salão e cosméticos</a></li>
           </ul>
         </nav>
         <nav className="hm-footer__col" aria-labelledby="hm-rodape-ajuda">
@@ -59,11 +70,13 @@ export function SiteFooter({ home = '', onSupport }: { home?: string; onSupport?
             <li><a href="/criar-conta">Criar conta</a></li>
             <li><a href="/termos">Termos de Uso</a></li>
             <li><a href="/privacidade">Privacidade</a></li>
-            <li>
-              <button type="button" className="hm-footer__button" onClick={openCookiePreferences}>
-                Preferências de cookies
-              </button>
-            </li>
+            {cookies && (
+              <li>
+                <button type="button" className="hm-footer__button" onClick={openCookiePreferences}>
+                  Preferências de cookies
+                </button>
+              </li>
+            )}
           </ul>
         </nav>
       </div>

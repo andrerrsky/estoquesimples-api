@@ -395,15 +395,16 @@ const HERO_STATS: { icon: IconName; value: string; label: string }[] = [
 
 /**
  * Para quem é: ramos que existem na base (Painel › Empresas, dez/2026), não
- * uma lista de nicho. São palavras em que a pessoa se reconhece.
+ * uma lista de nicho. São palavras em que a pessoa se reconhece. Os quatro
+ * primeiros levam à página própria do ramo (`pages/segmentos/`).
  */
-const SEGMENTS: { icon: IconName; label: string }[] = [
-  { icon: 'tag', label: 'Roupas e calçados' },
-  { icon: 'sparkle', label: 'Beleza e cosméticos' },
-  { icon: 'palette', label: 'Ateliê e artesanato' },
-  { icon: 'settings', label: 'Oficina e peças' },
+const SEGMENTS: { icon: IconName; label: string; href?: string }[] = [
+  { icon: 'tool', label: 'Almoxarifado', href: '/controle-de-almoxarifado-e-ferramentas' },
+  { icon: 'settings', label: 'Oficina e autopeças', href: '/controle-de-estoque-oficina-autopecas' },
+  { icon: 'tag', label: 'Roupas e calçados', href: '/controle-de-estoque-loja-de-roupas' },
+  { icon: 'sparkle', label: 'Salão e cosméticos', href: '/controle-de-estoque-salao-e-cosmeticos' },
   { icon: 'heart', label: 'Farmácia e ótica' },
-  { icon: 'box', label: 'Mercado e alimentos' },
+  { icon: 'box', label: 'Mercado' },
 ];
 
 /**
@@ -614,11 +615,11 @@ export function LandingPage() {
         </section>
 
         <section className="hm-segments" aria-labelledby="hm-segmentos">
-          <h2 className="hm-segments__title" id="hm-segmentos">Para qualquer negócio que vende o que tem em estoque</h2>
+          <h2 className="hm-segments__title" id="hm-segmentos">Para quem vende, usa ou empresta o que tem em estoque</h2>
           <ul className="hm-segments__list">
             {SEGMENTS.map((segment) => (
               <li key={segment.label}>
-                <Icon name={segment.icon} size={20} /> {segment.label}
+                <Icon name={segment.icon} size={20} /> {segment.href ? <a href={segment.href}>{segment.label}</a> : segment.label}
               </li>
             ))}
           </ul>
