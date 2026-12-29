@@ -104,3 +104,18 @@ Nenhum destes termos tem impressão hoje. O sinal de que funcionou aparece no
 Search Console, em **Desempenho › Consultas**, algumas semanas depois de cada
 post ser indexado. Quando as primeiras impressões chegarem, aí sim vale o
 filtro de consultas longas descrito no começo.
+
+## Por ramo (medido em 28/12/2026)
+
+Faixas do Planejador de palavras-chave, Brasil, buscas por mês:
+
+| Faixa | Termos |
+| --- | --- |
+| 1 mil a 10 mil | sistema para loja de roupas; sistema para oficina mecânica (querem OS, caixa e nota, que não temos) |
+| 100 a 1 mil | controle de almoxarifado e variações; controle de ferramentas; ficha e controle de EPI; sistema para auto peças; sistema para loja de material de construção |
+| 10 a 100 | "controle de estoque" + ramo, na maioria; controle de empréstimo; cautela e termo de responsabilidade de ferramentas |
+| sem dado | controle de estoque com assinatura; clínica; cosméticos; semijoias |
+
+As quatro páginas por tipo de negócio são donas destes termos
+([web-app.md](web-app.md)). O blog não deve publicar um post com o mesmo termo
+principal: escreva sobre uma dúvida específica e aponte para a página.

@@ -4,7 +4,7 @@
 // (WhatsApp, Telegram) leem o conteúdo sem executar JavaScript, e a primeira
 // pintura não espera o bundle. Roda depois de `vite build` e de
 // `vite build --ssr src/entry-prerender.tsx --outDir dist-ssr`.
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -12,7 +12,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist');
 const ssr = join(root, 'dist-ssr');
 
-const { render, renderVideo, renderPlanilha, PLAY_RATING, VIDEO, PLANILHA, DUVIDAS } = await import(pathToFileURL(join(ssr, 'entry-prerender.js')).href);
+const { render, renderVideo, renderPlanilha, renderSegmento, PLAY_RATING, VIDEO, PLANILHA, DUVIDAS, SEGMENTOS, SEGMENTOS_ATUALIZADOS, FICHA_PDF, modeloCsv, listaEmCsv } = await import(pathToFileURL(join(ssr, 'entry-prerender.js')).href);
 const SITE = 'https://estoquesimples.com.br';
 // O React emite `<link rel="preload">` das imagens no começo do fragmento
 // (ele não tem um <head> para pôr). Dentro de #root esse nó faria a
@@ -381,6 +381,107 @@ const planilhaPagina = `<!doctype html>
 `;
 writeFileSync(join(dist, 'planilha.html'), planilhaPagina);
 console.log(`prerender: dist/planilha.html (${(planilhaPagina.length / 1024).toFixed(0)} kB)`);
+
+// --- Páginas por tipo de negócio (/controle-de-...) ------------------------
+//
+// Uma página por segmento, todas a partir de segmento.html (que traz a folha
+// de estilo e o script pequeno). O texto vem de src/pages/segmentos/conteudo.ts;
+// a API entrega cada `dist/segmentos/<slug>.html` em `/<slug>`.
+
+const modeloSegmento = readFileSync(join(dist, 'segmento.html'), 'utf8');
+for (const marca of ['<!--segmento:head-->', '<!--segmento:corpo-->']) {
+  if (!modeloSegmento.includes(marca)) throw new Error(`prerender: ${marca} não encontrado em dist/segmento.html`);
+}
+const attr = (texto) => texto.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+/** `<` escapado: um texto com `</script>` não fecharia o bloco. */
+const jsonLd = (dados) => JSON.stringify(dados).replace(/</g, '\\u003c');
+const noDist = (url) => join(dist, url.replace(/^\//, ''));
+
+mkdirSync(join(dist, 'segmentos'), { recursive: true });
+if (!existsSync(noDist(FICHA_PDF))) throw new Error(`prerender: ${FICHA_PDF} não está no build`);
+
+for (const segmento of SEGMENTOS) {
+  const url = `${SITE}/${segmento.slug}`;
+  const og = `/assets/segmentos/og-${segmento.chave}-v1.jpg`;
+  const foto = (largura) => `/assets/segmentos/${segmento.chave}-v1-${largura}.webp`;
+  for (const arquivo of [og, foto(640), foto(1120)]) {
+    if (!existsSync(noDist(arquivo))) throw new Error(`prerender: ${arquivo} não está no build`);
+  }
+  const h1 = `${segmento.h1.termo} ${segmento.h1.dor}`;
+  const grafo = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebPage',
+        '@id': `${url}#pagina`,
+        url,
+        name: segmento.titulo,
+        headline: h1,
+        description: segmento.descricao,
+        inLanguage: 'pt-BR',
+        datePublished: SEGMENTOS_ATUALIZADOS,
+        dateModified: SEGMENTOS_ATUALIZADOS,
+        isPartOf: { '@id': `${SITE}/#site` },
+        publisher: { '@id': `${SITE}/#org` },
+        about: { '@id': `${SITE}/#app` },
+        primaryImageOfPage: { '@type': 'ImageObject', url: `${SITE}${og}`, width: 1200, height: 630 },
+        breadcrumb: { '@id': `${url}#trilha` },
+        hasPart: { '@id': `${url}#faq` },
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': `${url}#trilha`,
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Início', item: `${SITE}/` },
+          { '@type': 'ListItem', position: 2, name: segmento.nome, item: url },
+        ],
+      },
+      {
+        '@type': 'SoftwareApplication',
+        '@id': `${SITE}/#app`,
+        name: 'Estoque Simples',
+        operatingSystem: 'Android, Web',
+        applicationCategory: 'BusinessApplication',
+        inLanguage: 'pt-BR',
+        url: `${SITE}/`,
+        installUrl: 'https://play.google.com/store/apps/details?id=br.com.gameloop.estoquesimples',
+        offers: { '@type': 'Offer', name: 'Plano Gratuito', price: '0', priceCurrency: 'BRL', description: 'Plano Gratuito, para uma pessoa' },
+      },
+      {
+        // As mesmas perguntas que estão visíveis na página (regra do Google).
+        '@type': 'FAQPage',
+        '@id': `${url}#faq`,
+        isPartOf: { '@id': `${url}#pagina` },
+        mainEntity: segmento.duvidas.map((item) => ({ '@type': 'Question', name: item.p, acceptedAnswer: { '@type': 'Answer', text: item.r } })),
+      },
+    ],
+  };
+  const head = `<title>${attr(segmento.titulo)}</title>
+    <meta name="description" content="${attr(segmento.descricao)}" />
+    <link rel="canonical" href="${url}" />
+    <meta name="robots" content="max-image-preview:large" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Estoque Simples" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:url" content="${url}" />
+    <meta property="og:title" content="${attr(segmento.titulo)}" />
+    <meta property="og:description" content="${attr(segmento.descricao)}" />
+    <meta property="og:image" content="${SITE}${og}" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="${attr(h1)}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preload" as="image" type="image/webp" href="${foto(1120)}" imagesrcset="${foto(640)} 640w, ${foto(1120)} 1120w" imagesizes="(max-width: 860px) calc(100vw - 32px), 560px" fetchpriority="high" />
+    <script type="application/ld+json">${jsonLd(grafo)}</script>`;
+  const corpo = renderSegmento(segmento.slug).replace(/^(<link\b[^>]*>)+/, '');
+  if (!corpo.includes('id="sg-titulo"')) throw new Error(`prerender: /${segmento.slug} não foi renderizada`);
+  // Função no replace: `$` no texto (R$ 24,99) seria lido como referência.
+  const pagina = modeloSegmento.replace('<!--segmento:head-->', () => head).replace('<!--segmento:corpo-->', () => corpo);
+  writeFileSync(join(dist, 'segmentos', `${segmento.slug}.html`), pagina);
+  writeFileSync(noDist(modeloCsv(segmento)), listaEmCsv(segmento.ferramenta.modelo));
+  console.log(`prerender: dist/segmentos/${segmento.slug}.html (${(pagina.length / 1024).toFixed(0)} kB)`);
+}
+rmSync(join(dist, 'segmento.html'));
 
 // Só a página inicial é reescrita a cada build: só ela ganha a data dele.
 const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });

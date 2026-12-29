@@ -2,6 +2,7 @@ import { BLOG_CATEGORIES, blogCategory } from './blog.categories.js';
 import type { BlogPostView } from './blog.service.js';
 import { fontsKnownMissing } from './blog-cover.js';
 import { escapeHtml, previewHtml } from './markdown.js';
+import { SEGMENT_PAGES, SEGMENT_PAGES_UPDATED } from './segment-pages.js';
 
 /**
  * Páginas do blog já renderizadas para quem não executa JavaScript: o Google
@@ -186,7 +187,7 @@ function shell(inner: string, authedHint = false): string {
   <a href="${authedHint ? '/app' : '/entrar'}" class="btn btn--secondary btn--sm">Entrar</a>
 </header>
 ${inner}
-<footer class="hm-footer"><div class="hm-footer__inner"><div class="hm-footer__about"><a href="/" class="hm-brand">Estoque Simples</a><p>Controle de estoque para pequenos negócios, no celular e no computador.</p></div><nav class="hm-footer__col" aria-label="Produto"><h2>Produto</h2><ul><li><a href="/#recursos">Recursos</a></li><li><a href="/#planos">Planos</a></li><li><a href="/plataformas">Onde usar</a></li><li><a href="/video">Vídeo</a></li></ul></nav><nav class="hm-footer__col" aria-label="Ajuda"><h2>Ajuda</h2><ul><li><a href="/ajuda">Central de ajuda</a></li><li><a href="/blog">Blog</a></li><li><a href="/planilha-de-controle-de-estoque">Planilha grátis</a></li><li><a href="/blog/feed.xml">RSS</a></li></ul></nav><nav class="hm-footer__col" aria-label="Conta"><h2>Conta</h2><ul><li><a href="/entrar">Entrar</a></li><li><a href="/criar-conta">Criar conta</a></li><li><a href="/termos">Termos de Uso</a></li><li><a href="/privacidade">Privacidade</a></li></ul></nav></div></footer>
+<footer class="hm-footer"><div class="hm-footer__inner"><div class="hm-footer__about"><a href="/" class="hm-brand">Estoque Simples</a><p>Controle de estoque para pequenos negócios, no celular e no computador.</p></div><nav class="hm-footer__col" aria-label="Produto"><h2>Produto</h2><ul><li><a href="/#recursos">Recursos</a></li><li><a href="/#planos">Planos</a></li><li><a href="/plataformas">Onde usar</a></li><li><a href="/video">Vídeo</a></li></ul></nav><nav class="hm-footer__col" aria-label="Seu negócio"><h2>Seu negócio</h2><ul><li><a href="/controle-de-almoxarifado-e-ferramentas">Almoxarifado e ferramentas</a></li><li><a href="/controle-de-estoque-oficina-autopecas">Oficina e autopeças</a></li><li><a href="/controle-de-estoque-loja-de-roupas">Roupas e calçados</a></li><li><a href="/controle-de-estoque-salao-e-cosmeticos">Salão e cosméticos</a></li></ul></nav><nav class="hm-footer__col" aria-label="Ajuda"><h2>Ajuda</h2><ul><li><a href="/ajuda">Central de ajuda</a></li><li><a href="/blog">Blog</a></li><li><a href="/planilha-de-controle-de-estoque">Planilha grátis</a></li><li><a href="/blog/feed.xml">RSS</a></li></ul></nav><nav class="hm-footer__col" aria-label="Conta"><h2>Conta</h2><ul><li><a href="/entrar">Entrar</a></li><li><a href="/criar-conta">Criar conta</a></li><li><a href="/termos">Termos de Uso</a></li><li><a href="/privacidade">Privacidade</a></li></ul></nav></div></footer>
 </div>`;
 }
 
@@ -424,6 +425,7 @@ export function sitemapXml(posts: BlogPostView[], landingLastmod: string, catego
     // os dois nunca divergirem — é o único dos dois campos que o Google usa
     // (o `priority` ele ignora há anos; fica porque não atrapalha).
     { loc: `${SITE}/planilha-de-controle-de-estoque`, lastmod: PAGINAS_ATUALIZADAS['/planilha-de-controle-de-estoque'], priority: '0.9' },
+    ...SEGMENT_PAGES.map((page) => ({ loc: `${SITE}${page.path}`, lastmod: SEGMENT_PAGES_UPDATED, priority: '0.9' })),
     { loc: `${SITE}/video`, lastmod: PAGINAS_ATUALIZADAS['/video'], priority: '0.7' },
     // Páginas que mudam junto com o build: a data dele serve de lastmod.
     { loc: `${SITE}/plataformas`, lastmod: landingLastmod, priority: '0.6' },

@@ -398,7 +398,7 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 14px 30px;
+  gap: 14px 26px;
 }
 .hm-segments__list li {
   display: inline-flex;
@@ -409,6 +409,16 @@
   color: var(--hm-ink);
 }
 .hm-segments__list svg {
+  flex: none;
+  color: var(--brand);
+}
+.hm-segments__list a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: #b9cbdd;
+  text-underline-offset: 4px;
+}
+.hm-segments__list a:hover {
   color: var(--brand);
 }
 

@@ -3,6 +3,7 @@ import type { BlogPostView } from './blog.service.js';
 import { postUrl } from './blog-ssr.js';
 import { answerMarkdown, helpContent, type HelpArticle } from './help-content.js';
 import { PRODUCT_FACT_LINES } from './product-facts.js';
+import { SEGMENT_PAGES } from './segment-pages.js';
 
 /**
  * Arquivos para buscadores e assistentes de IA (ChatGPT, Claude, Perplexity,
@@ -78,6 +79,7 @@ const PAGES: Array<{ title: string; path: string; about: string }> = [
   { title: 'Central de ajuda', path: '/ajuda', about: 'perguntas e respostas sobre uso, sincronização, equipe, plano e pagamento' },
   { title: 'Criar conta grátis', path: '/criar-conta', about: 'cadastro na versão web; a mesma conta vale no app Android' },
   { title: 'Planilha de controle de estoque grátis', path: '/planilha-de-controle-de-estoque', about: 'planilha Excel (.xlsx) para baixar de graça e quando vale trocar a planilha por um aplicativo' },
+  ...SEGMENT_PAGES,
   { title: 'Vídeo de apresentação', path: '/video', about: 'o Estoque Simples em 2 minutos, com a transcrição' },
   { title: 'Blog', path: '/blog', about: 'dicas de controle de estoque, vendas e gestão para pequenos negócios' },
 ];

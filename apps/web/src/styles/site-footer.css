@@ -23,7 +23,7 @@
   text-decoration: none;
   white-space: nowrap;
 }
-/* Rodapé: marca e redes à esquerda, três colunas de links com título, e uma
+/* Rodapé: marca e redes à esquerda, quatro colunas de links com título, e uma
    linha final com o copyright. No tablet a marca ocupa a linha de cima; no
    celular as colunas ficam duas a duas. */
 .hm-footer {
@@ -36,7 +36,7 @@
   margin: 0 auto;
   padding: 56px var(--hm-x) 40px;
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 0.8fr) minmax(0, 1.3fr) repeat(2, minmax(0, 1fr));
   gap: 40px 32px;
 }
 .hm-footer__about p {
@@ -101,7 +101,7 @@
 
 @media (max-width: 920px) {
   .hm-footer__inner {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .hm-footer__about {
     grid-column: 1 / -1;
@@ -117,17 +117,5 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     padding-top: 40px;
     gap: 32px 20px;
-  }
-  /* "Conta" ocupa a linha inteira, com os links em duas colunas. */
-  .hm-footer__col:last-child {
-    grid-column: 1 / -1;
-  }
-  .hm-footer__col:last-child ul {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 20px;
-  }
-  .hm-footer__col:last-child li:last-child {
-    grid-column: 1 / -1;
   }
 }

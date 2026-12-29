@@ -117,6 +117,39 @@ conta sem marca de empresa (`.auth--home` em `app.css`) usam o mesmo fundo,
 título e foto; a entrada de uma empresa com identidade visual continua na
 cor dela.
 
+### Páginas por tipo de negócio (dez/2026)
+
+Quatro páginas públicas, uma para cada ramo que mais cadastra e movimenta
+produto na base e que tem busca medida ([pautas](pautas-blog-2026-11.md)):
+
+| Página | Ferramenta própria |
+| --- | --- |
+| `/controle-de-almoxarifado-e-ferramentas` | ficha de retirada em PDF e lista em CSV |
+| `/controle-de-estoque-oficina-autopecas` | tabela de nomes de peças, em CSV |
+| `/controle-de-estoque-loja-de-roupas` | gerador referência × cor × tamanho, em CSV |
+| `/controle-de-estoque-salao-e-cosmeticos` | tabela de como cadastrar cada item, em CSV |
+
+O texto está em `src/pages/segmentos/conteudo.ts`, o modelo em
+`SegmentoPage.tsx` e o estilo em `pages-segmento.css`. O build grava
+`dist/segmentos/<slug>.html` (a partir de `segmento.html`) e os CSVs; a API
+entrega em `/<slug>`. Não hidratam: `src/segmento-main.ts`, sem React, cuida da
+origem da visita, do preço vigente e do gerador.
+
+- **Regras do texto:** só recurso que existe; o que é do Equipe diz que é, com
+  o preço perto; "o que não faz" vem antes dos planos; nenhum depoimento nem
+  número da base. Os títulos dizem "controle de estoque", não "sistema para
+  oficina": quem busca isso costuma querer ordem de serviço e nota.
+- **Uma página nova** só com ferramenta própria. Páginas iguais trocando o
+  nome do ramo são "doorway" para o Google. Para criar: `conteudo.ts`,
+  `apps/api/src/modules/blog/segment-pages.ts` (sitemap, llms.txt e rota), os
+  dois rodapés e `public/sitemap.xml`; `tests/web/segment-pages.test.ts` cobra.
+- **Mudou o texto?** Atualize `SEGMENTOS_ATUALIZADOS` e `SEGMENT_PAGES_UPDATED`.
+- **Imagens:** `scripts/segmento-imagens.mjs` gera foto, prévia de link e
+  ficha. As fotos são do Leonardo, sem cliente real.
+- **Medição:** `entry.viewed` (`page`), `modelo.downloaded`, `play.clicked` e o
+  `landing` gravado no cadastro. O que decide é empresa ativa e pagante, não
+  visita. Revisar no fim de março de 2027.
+
 ### Página de exibição do vídeo (`/video`)
 
 O Search Console recusava indexar o vídeo da página inicial: *"o vídeo não

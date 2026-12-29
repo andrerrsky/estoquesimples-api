@@ -1,0 +1,414 @@
+/* ==========================================================================
+   Páginas por tipo de negócio (.sg-). Reaproveitam os botões, a comparação,
+   os planos e as dúvidas da página inicial (.hm-); aqui fica só o que é delas.
+   ========================================================================== */
+.sg-hero {
+  max-width: var(--hm-max);
+  margin: 0 auto;
+  padding: 28px var(--hm-x) 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 48px;
+  align-items: center;
+}
+.sg-hero > * {
+  min-width: 0;
+}
+.sg-trilha {
+  margin-bottom: 20px;
+  font-size: 14px;
+  color: var(--hm-text);
+}
+.sg-trilha a {
+  color: inherit;
+}
+.sg-h1 {
+  margin: 0;
+  font-family: var(--lp-display);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.sg-h1__termo {
+  display: block;
+  margin-bottom: 12px;
+  font-size: clamp(18px, 1.8vw, 22px);
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--brand);
+}
+.sg-h1__dor {
+  display: block;
+  font-size: clamp(34px, 4.2vw, 54px);
+  line-height: 1.08;
+}
+.sg-h1__dor::first-letter {
+  text-transform: uppercase;
+}
+.sg-risco {
+  margin: 18px 0 0;
+  max-width: 500px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--hm-text);
+}
+.sg-nota {
+  margin: 18px 0 0;
+  font-size: 14px;
+  color: var(--hm-text);
+}
+.sg-nota strong {
+  color: var(--hm-ink);
+}
+.sg-hero__arte {
+  position: relative;
+  padding-bottom: 96px;
+}
+.sg-hero__arte > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 24px;
+}
+
+/* Tela de exemplo: HTML, não imagem, para ficar nítida em qualquer tamanho. */
+.sg-tela {
+  position: absolute;
+  left: -20px;
+  bottom: 0;
+  width: min(370px, 86%);
+  padding: 16px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(16, 42, 70, 0.06), 0 18px 44px rgba(16, 42, 70, 0.18);
+}
+.sg-tela__titulo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-weight: 700;
+  font-size: 14px;
+}
+.sg-tela ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sg-tela li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--hm-line);
+}
+.sg-tela__item {
+  min-width: 0;
+}
+.sg-tela__item strong,
+.sg-tela__item span {
+  display: block;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.sg-tela__item span {
+  font-size: 12px;
+  color: var(--hm-text);
+}
+.sg-tela__valor {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.sg-tela__valor--ok {
+  background: #e3f4e5;
+  color: #14591b;
+}
+.sg-tela__valor--alerta {
+  background: #ffecb3;
+  color: #6f4300;
+}
+.sg-tela__valor--perigo {
+  background: #ffd9d9;
+  color: #8a1818;
+}
+.sg-tela__assinatura {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1px dashed #b9cbdd;
+  border-radius: 10px;
+  font-size: 11px;
+  color: var(--hm-text);
+}
+.sg-tela__assinatura svg {
+  width: 130px;
+  height: 36px;
+  color: var(--hm-ink);
+}
+
+.sg-resposta {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 48px;
+}
+.sg-resposta p {
+  margin: 0 0 16px;
+  font-size: 18px;
+  line-height: 1.65;
+  color: var(--hm-text);
+}
+
+.sg-passos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 28px;
+}
+.sg-passos h3,
+.sg-cartoes h2,
+.sg-cartoes h3,
+.sg-leitura h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.sg-passos h3 {
+  margin-top: 14px;
+}
+.sg-passos p,
+.sg-cartoes p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--hm-text);
+}
+
+.sg-rolagem {
+  overflow-x: auto;
+  border: 1px solid var(--hm-line);
+  border-radius: 16px;
+}
+.sg-rolagem:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.sg-tabela {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.sg-tabela th,
+.sg-tabela td {
+  padding: 13px 16px;
+  text-align: left;
+  vertical-align: top;
+}
+.sg-tabela thead th {
+  background: var(--hm-tint);
+  font-size: 13px;
+  color: var(--hm-text);
+}
+.sg-tabela tbody tr {
+  border-top: 1px solid var(--hm-line);
+}
+.sg-baixar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-top: 22px;
+  font-size: 14px;
+  color: var(--hm-text);
+}
+.sg-aviso {
+  margin: 16px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--hm-text);
+}
+
+.sg-gerador:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+  gap: 32px;
+  margin-bottom: 28px;
+  padding: 28px;
+  border-radius: 20px;
+  background: var(--hm-tint);
+}
+.sg-gerador__campos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-content: start;
+}
+.sg-gerador label {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.sg-gerador input,
+.sg-gerador select {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid #8ba0b5;
+  border-radius: var(--radius-control);
+  background: #fff;
+  color: var(--hm-ink);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+.sg-gerador input:focus-visible,
+.sg-gerador select:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.sg-gerador__conta {
+  margin: 0 0 10px;
+  font-weight: 650;
+}
+.sg-gerador__saida ul {
+  margin: 0 0 18px;
+  padding-left: 20px;
+  font-size: 15px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.sg-gerador button:disabled {
+  opacity: 0.5;
+}
+
+.sg-cartoes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+.sg-cartoes article {
+  padding: 24px;
+  border: 1px solid var(--hm-line);
+  border-radius: 16px;
+  background: #fff;
+}
+.sg-cartoes h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sg-cartoes h3 svg {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.sg-leitura {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px 48px;
+}
+.sg-leitura ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sg-leitura a {
+  display: inline-block;
+  padding: 8px 0;
+  color: var(--brand);
+  font-weight: 600;
+}
+
+@media (max-width: 1080px) {
+  .sg-tela {
+    left: 0;
+  }
+  .sg-passos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 860px) {
+  .sg-hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+    padding-top: 8px;
+  }
+  .sg-resposta,
+  .sg-leitura,
+  .sg-gerador:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .sg-cartoes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sg-resposta p {
+    font-size: 17px;
+  }
+  /* No celular a tela desce: por cima da foto ela cobriria o rosto. */
+  .sg-hero__arte {
+    padding-bottom: 0;
+  }
+  .sg-tela {
+    position: relative;
+    left: auto;
+    width: auto;
+    margin: -36px 12px 0;
+  }
+}
+/* No celular cada linha da tabela vira um cartão: sem rolar para o lado. */
+@media (max-width: 700px) {
+  .sg-tabela thead {
+    display: none;
+  }
+  .sg-tabela,
+  .sg-tabela tbody,
+  .sg-tabela tr,
+  .sg-tabela th,
+  .sg-tabela td {
+    display: block;
+  }
+  .sg-tabela tr {
+    padding: 14px 16px;
+  }
+  .sg-tabela tbody th {
+    padding: 0 0 6px;
+    font-size: 16px;
+  }
+  .sg-tabela td {
+    padding: 3px 0;
+  }
+  .sg-tabela td::before {
+    content: attr(data-rotulo) ': ';
+    font-weight: 600;
+    color: var(--hm-text);
+  }
+}
+@media (max-width: 520px) {
+  .sg-passos,
+  .sg-gerador__campos {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sg-gerador:not([hidden]) {
+    padding: 20px 16px;
+  }
+  .sg-hero .hm-btn--lg,
+  .sg-baixar .hm-btn,
+  .sg-gerador .hm-btn {
+    width: 100%;
+  }
+}
