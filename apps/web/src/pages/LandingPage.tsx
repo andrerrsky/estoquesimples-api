@@ -404,7 +404,7 @@ const SEGMENTS: { icon: IconName; label: string; href?: string }[] = [
   { icon: 'tag', label: 'Roupas e calçados', href: '/controle-de-estoque-loja-de-roupas' },
   { icon: 'sparkle', label: 'Salão e cosméticos', href: '/controle-de-estoque-salao-e-cosmeticos' },
   { icon: 'heart', label: 'Farmácia e ótica' },
-  { icon: 'box', label: 'Mercado e alimentos' },
+  { icon: 'box', label: 'Mercado' },
 ];
 
 /**
