@@ -75,6 +75,9 @@ public class SettingsActivity extends BaseActivity {
         ligarOpcao(CompanyOptions.Option.LOANS, R.id.switchLoans);
         ligarOpcao(CompanyOptions.Option.VEHICLES, R.id.switchVehicles);
         ligarOpcao(CompanyOptions.Option.SIGNATURES, R.id.switchSignatures);
+        ligarOpcao(CompanyOptions.Option.INTERNAL_USE, R.id.switchInternalUse);
+        findViewById(R.id.internalUseCard).setOnClickListener(
+                v -> findViewById(R.id.switchInternalUse).performClick());
         prepararOferta(R.id.signaturesCard, R.id.signaturesPlanTag, R.id.switchSignatures, "signatures");
         prepararOferta(R.id.loansCard, R.id.loansPlanTag, R.id.switchLoans, "loans");
         prepararOferta(R.id.vehiclesCard, R.id.vehiclesPlanTag, R.id.switchVehicles, "vehicles");
@@ -136,6 +139,7 @@ public class SettingsActivity extends BaseActivity {
                 plano.vehiclesEnabled());
         pintarOpcao(CompanyOptions.Option.SIGNATURES, R.id.switchSignatures, R.id.signaturesPlanTag,
                 plano.signaturesEnabled());
+        pintarOpcao(CompanyOptions.Option.INTERNAL_USE, R.id.switchInternalUse, 0, true);
         pintando = false;
     }
 

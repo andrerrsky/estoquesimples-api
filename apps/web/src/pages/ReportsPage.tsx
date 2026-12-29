@@ -490,7 +490,7 @@ export function ReportsPage() {
  * o resto do relatório continua igual para quem não usa clientes.
  */
 function CustomersReportSection({ period }: { period: Period }) {
-  const { workspaceId, base, currency } = useCurrentWorkspace();
+  const { workspaceId, base, currency, words } = useCurrentWorkspace();
   const report = useQuery({
     queryKey: [...inventoryKeys.reports(workspaceId), 'customers', periodKey(period)],
     queryFn: () => api.get<CustomerReport>(`${base}/reports/customers`, periodParams(period)),
@@ -508,7 +508,7 @@ function CustomersReportSection({ period }: { period: Period }) {
 
   if (!data) {
     return report.error ? (
-      <Card title="Clientes" flush>
+      <Card title={words.Many} flush>
         <QueryState loading={false} error={report.error} onRetry={() => void report.refetch()} />
       </Card>
     ) : null;
@@ -516,9 +516,9 @@ function CustomersReportSection({ period }: { period: Period }) {
 
   if (data.customers === 0) {
     return (
-      <Card title="Clientes">
-        <Empty icon="users" title="Veja quem compra mais" actions={<Link to="/app/clientes" className="btn btn--secondary">Cadastrar clientes</Link>}>
-          Escolha o cliente na saída e veja aqui quem compra mais, quem compra menos e quem sumiu.
+      <Card title={words.Many}>
+        <Empty icon="users" title={words.reportEmptyTitle} actions={<Link to="/app/clientes" className="btn btn--secondary">Cadastrar {words.many}</Link>}>
+          {words.reportEmptyText}
         </Empty>
       </Card>
     );
@@ -545,27 +545,27 @@ function CustomersReportSection({ period }: { period: Period }) {
   return (
     <div className="stack" style={{ opacity: report.isPlaceholderData ? 0.6 : 1 }}>
       <Card
-        title="Clientes"
-        subtitle={`Vendas ${text}, pelo preço da hora da venda.`}
-        actions={<Link to="/app/clientes" className="btn btn--ghost btn--sm no-print">Ver clientes</Link>}
+        title={words.Many}
+        subtitle={`${words.Sales} ${text}, pelo preço da hora da ${words.sale}.`}
+        actions={<Link to="/app/clientes" className="btn btn--ghost btn--sm no-print">Ver {words.many}</Link>}
       >
         <div className="grid grid--tiles">
-          <Tile label="Vendas" value={fmtInteger(totals.sales)} foot={`${share}% com cliente`} />
-          <Tile label="Valor vendido" value={fmtMoney(totals.value, currency)} foot={`${fmtMoney(totals.valueWithCustomer, currency)} com cliente`} />
-          <Tile label="Compraram" value={fmtInteger(totals.buyingCustomers)} foot={`de ${plural(data.customers, 'cliente', 'clientes')}`} />
-          <Tile label="Ticket médio" value={totals.salesWithCustomer > 0 ? fmtMoney(totals.averageTicket, currency) : '—'} foot="Por venda com cliente" />
+          <Tile label={words.Sales} value={fmtInteger(totals.sales)} foot={`${share}% com ${words.one}`} />
+          <Tile label={words.reportValue} value={fmtMoney(totals.value, currency)} foot={`${fmtMoney(totals.valueWithCustomer, currency)} com ${words.one}`} />
+          <Tile label={words.reportPeople} value={fmtInteger(totals.buyingCustomers)} foot={`de ${plural(data.customers, words.one, words.many)}`} />
+          <Tile label={words.average} value={totals.salesWithCustomer > 0 ? fmtMoney(totals.averageTicket, currency) : '—'} foot={`Por ${words.sale} com ${words.one}`} />
         </div>
 
         {showDaily && (
           <div className="stack stack--tight" style={{ marginTop: 18 }}>
-            <div className="strong">Valor vendido por {by}{data.range.from === null ? ' (último ano)' : ''}</div>
-            <div className="customer-days" role="img" aria-label={`Valor vendido por ${by} no período`}>
+            <div className="strong">{words.reportValue} por {by}{data.range.from === null ? ' (último ano)' : ''}</div>
+            <div className="customer-days" role="img" aria-label={`${words.reportValue} por ${by} no período`}>
               {days.map((day) => (
                 <div
                   key={day.key}
                   className="customer-days__bar"
                   style={{ height: `${Math.max(day.value > 0 ? 4 : 0, Math.round((day.value / dailyMax) * 100))}%` }}
-                  title={`${day.title}: ${fmtMoney(day.value, currency)} · ${plural(day.sales, 'venda', 'vendas')}, ${fmtInteger(day.salesWithCustomer)} com cliente`}
+                  title={`${day.title}: ${fmtMoney(day.value, currency)} · ${plural(day.sales, words.sale, words.sales)}, ${fmtInteger(day.salesWithCustomer)} com ${words.one}`}
                 />
               ))}
             </div>
@@ -578,13 +578,13 @@ function CustomersReportSection({ period }: { period: Period }) {
       </Card>
 
       <div className="grid grid--2">
-        <Card title="Quem mais compra" subtitle={`Os 10 que mais gastaram ${text}`}>
+        <Card title={words.most} subtitle={`${words.mostSub} ${text}`}>
           {data.top.length === 0 ? (
-            <p className="muted">Nenhuma venda com cliente {text}.</p>
+            <p className="muted">Nenhuma {words.sale} com {words.one} {text}.</p>
           ) : (
             <div className="hbars">
               {data.top.map((item) => (
-                <Link key={item.id} to={`/app/clientes/${item.id}`} className="hbar" title={`${item.name}: ${plural(item.purchases, 'compra', 'compras')}, ${fmtQuantity(item.units)} unidades`}>
+                <Link key={item.id} to={`/app/clientes/${item.id}`} className="hbar" title={`${item.name}: ${plural(item.purchases, words.exit, words.exits)}, ${fmtQuantity(item.units)} unidades`}>
                   <span className="truncate">{item.name}</span>
                   <span className="num nowrap strong">{fmtMoney(item.value, currency)}</span>
                   <div className="hbar__track">
@@ -597,9 +597,9 @@ function CustomersReportSection({ period }: { period: Period }) {
         </Card>
 
         <div className="stack">
-          <Card title="Quem menos compra" subtitle={`Compraram pouco ${text}`}>
+          <Card title={words.least} subtitle={`${words.leastSub} ${text}`}>
             {bottom.length === 0 ? (
-              <p className="muted">Aparece com 3 ou mais clientes comprando.</p>
+              <p className="muted">{words.leastEmpty}</p>
             ) : (
               <ul className="list">
                 {bottom.map((item) => (
@@ -607,7 +607,7 @@ function CustomersReportSection({ period }: { period: Period }) {
                     <Link to={`/app/clientes/${item.id}`} className="list__item">
                       <div className="list__main">
                         <div className="list__title truncate">{item.name}</div>
-                        <div className="list__sub">{plural(item.purchases, 'compra', 'compras')}</div>
+                        <div className="list__sub">{plural(item.purchases, words.exit, words.exits)}</div>
                       </div>
                       <div className="list__meta strong">{fmtMoney(item.value, currency)}</div>
                     </Link>
@@ -617,9 +617,9 @@ function CustomersReportSection({ period }: { period: Period }) {
             )}
           </Card>
 
-          <Card title="Sumiram" subtitle="Compraram antes, mas não neste período">
+          <Card title={words.gone} subtitle={words.goneSub}>
             {data.inactive.length === 0 ? (
-              <p className="muted">Ninguém sumiu.</p>
+              <p className="muted">{words.goneEmpty}</p>
             ) : (
               <ul className="list">
                 {data.inactive.map((item) => (
@@ -627,7 +627,7 @@ function CustomersReportSection({ period }: { period: Period }) {
                     <Link to={`/app/clientes/${item.id}`} className="list__item">
                       <div className="list__main">
                         <div className="list__title truncate">{item.name}</div>
-                        <div className="list__sub">{plural(item.purchases, 'compra', 'compras')} no total</div>
+                        <div className="list__sub">{plural(item.purchases, words.exit, words.exits)} no total</div>
                       </div>
                       <div className="list__meta caption nowrap">{item.lastPurchaseAt ? `última em ${fmtDate(item.lastPurchaseAt)}` : ''}</div>
                     </Link>

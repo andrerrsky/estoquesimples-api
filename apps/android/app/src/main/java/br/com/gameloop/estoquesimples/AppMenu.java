@@ -34,6 +34,10 @@ public final class AppMenu {
             caminhoes.setVisible(
                     br.com.gameloop.estoquesimples.sync.CompanyOptions.vehiclesEnabled(activity));
         }
+        MenuItem pessoas = menu.findItem(R.id.menu_customers);
+        if (pessoas != null) {
+            pessoas.setTitle(Palavras.de(activity).Varios);
+        }
         MenuItem trocar = menu.findItem(R.id.menu_switch_workspace);
         if (trocar != null) {
             br.com.gameloop.estoquesimples.sync.SessionManager session =

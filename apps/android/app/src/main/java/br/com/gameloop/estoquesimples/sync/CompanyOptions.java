@@ -9,7 +9,7 @@ import org.json.JSONObject;
 
 /**
  * Opções da empresa que o app respeita: lote e validade, empréstimos,
- * caminhões e assinatura na retirada.
+ * caminhões, assinatura na retirada e uso interno.
  *
  * Fica guardada no aparelho para a tela funcionar offline, mas a verdade é a
  * empresa na nuvem: quem liga na web vê os campos no app, e vice-versa. Sem
@@ -31,7 +31,8 @@ public final class CompanyOptions {
         BATCHES("lotes", "trackBatches", "options.batches"),
         LOANS("emprestimos", "trackLoans", "options.loans"),
         VEHICLES("caminhoes", "trackVehicles", "options.vehicles"),
-        SIGNATURES("assinaturas", "trackSignatures", "options.signatures");
+        SIGNATURES("assinaturas", "trackSignatures", "options.signatures"),
+        INTERNAL_USE("uso_interno", "internalUse", "options.internal_use");
 
         final String local;
         final String cloud;
@@ -83,6 +84,19 @@ public final class CompanyOptions {
     public static boolean canSign(Context context) {
         return new CompanyOptions(context).enabled(Option.SIGNATURES)
                 && new EntitlementManager(context).signaturesEnabled();
+    }
+
+    /** Uso interno: "funcionário" e "retirada" nos textos. Vale nos dois planos. */
+    public static boolean internalUse(Context context) {
+        return new CompanyOptions(context).enabled(Option.INTERNAL_USE);
+    }
+
+    /**
+     * Opções que existem sem conta e nos dois planos: a escolha do aparelho
+     * vale até a nuvem ter a dela.
+     */
+    private static boolean worksWithoutAccount(Option option) {
+        return option == Option.BATCHES || option == Option.INTERNAL_USE;
     }
 
     public boolean enabled(Option option) {
@@ -193,10 +207,10 @@ public final class CompanyOptions {
                 if (!mesmoPendente) continue;
                 editor.remove(PENDENTE + option.local);
             }
-            // Lote pode ter sido ligado antes de existir conta: sem a chave na
-            // nuvem, vale o aparelho. Os outros são do plano e só existem
-            // com conta, então ausente é desligado.
-            if (settings.has(option.cloud) || option != Option.BATCHES || mesmoPendente) {
+            // Lote e uso interno podem ter sido ligados antes de existir conta:
+            // sem a chave na nuvem, vale o aparelho. Os outros são do plano e
+            // só existem com conta, então ausente é desligado.
+            if (settings.has(option.cloud) || !worksWithoutAccount(option) || mesmoPendente) {
                 editor.putBoolean(option.local, settings.optBoolean(option.cloud, false));
             }
         }

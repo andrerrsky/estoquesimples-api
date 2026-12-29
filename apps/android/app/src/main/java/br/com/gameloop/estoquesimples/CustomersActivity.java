@@ -50,16 +50,18 @@ public class CustomersActivity extends BaseActivity {
     private LinearLayout container;
     private LinearLayout lista;
     private EditText busca;
+    private Palavras palavras;
     private String ordem = CustomerRepository.SORT_NAME;
     private final TextView[] chips = new TextView[3];
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        palavras = Palavras.de(this);
         setContentView(R.layout.activity_expiry);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
-            getSupportActionBar().setTitle("Clientes");
+            getSupportActionBar().setTitle(palavras.Varios);
         }
         container = findViewById(R.id.expiryContainer);
         String origem = getIntent() != null ? getIntent().getStringExtra("origem") : null;
@@ -79,7 +81,7 @@ public class CustomersActivity extends BaseActivity {
 
     private void montarCabecalho() {
         busca = new EditText(this);
-        busca.setHint("Buscar cliente");
+        busca.setHint("Buscar " + palavras.um);
         busca.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         busca.setBackgroundResource(R.drawable.bg_search);
         busca.setSingleLine(true);
@@ -102,7 +104,7 @@ public class CustomersActivity extends BaseActivity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(CustomerUi.ENTRE_BLOCOS);
         ordens.setLayoutParams(lp);
-        String[] rotulos = {"A–Z", "Compram mais", "Recentes"};
+        String[] rotulos = {"A–Z", palavras.ou("Compram mais", "Retiram mais"), "Recentes"};
         String[] chaves = {CustomerRepository.SORT_NAME, CustomerRepository.SORT_VALUE,
                 CustomerRepository.SORT_RECENT};
         for (int i = 0; i < 3; i++) {
@@ -177,7 +179,7 @@ public class CustomersActivity extends BaseActivity {
         }
 
         int limite = new EntitlementManager(this).customerLimit();
-        StringBuilder resumo = new StringBuilder(Texto.plural(total, "cliente", "clientes"));
+        StringBuilder resumo = new StringBuilder(Texto.plural(total, palavras.um, palavras.varios));
         if (limite != EntitlementManager.SEM_LIMITE) {
             resumo.append(" de ").append(limite).append(" no plano gratuito");
         }
@@ -186,7 +188,7 @@ public class CustomersActivity extends BaseActivity {
         lista.addView(resumoView);
 
         if (clientes.isEmpty()) {
-            lista.addView(CustomerUi.vazio(this, "Nenhum cliente encontrado."));
+            lista.addView(CustomerUi.vazio(this, "Nenhum " + palavras.um + " encontrado."));
             return;
         }
         for (Customer c : clientes) {
@@ -200,22 +202,22 @@ public class CustomersActivity extends BaseActivity {
         box.setGravity(Gravity.CENTER_HORIZONTAL);
         box.setPadding(dp(8), dp(32), dp(8), dp(8));
 
-        TextView titulo = text("Saiba quem compra de você", R.style.TextAppearance_Estoque_Title);
+        TextView titulo = text(palavras.ou("Saiba quem compra de você", "Saiba quem retira cada item"), R.style.TextAppearance_Estoque_Title);
         titulo.setGravity(Gravity.CENTER);
         box.addView(titulo);
-        TextView corpo = text("Escolha o cliente na saída e veja o histórico de cada um e "
-                        + "quem compra mais.",
+        TextView corpo = text("Escolha o " + palavras.um + " na saída e veja o histórico de cada um e "
+                        + palavras.ou("quem compra mais.", "quem retira mais."),
                 R.style.TextAppearance_Estoque_Supporting);
         corpo.setGravity(Gravity.CENTER);
         corpo.setPadding(0, dp(CustomerUi.ENTRE_ITENS), 0, 0);
         box.addView(corpo);
-        TextView opcional = text("É opcional: sem clientes, a saída fica igual.",
+        TextView opcional = text("É opcional: sem " + palavras.varios + ", a saída fica igual.",
                 R.style.TextAppearance_Estoque_Caption);
         opcional.setGravity(Gravity.CENTER);
         opcional.setPadding(0, dp(CustomerUi.ENTRE_ITENS), 0, 0);
         box.addView(opcional);
 
-        box.addView(CustomerUi.botaoPrimario(this, "Cadastrar primeiro cliente", v -> novo()));
+        box.addView(CustomerUi.botaoPrimario(this, "Cadastrar primeiro " + palavras.um, v -> novo()));
         return box;
     }
 
@@ -261,9 +263,9 @@ public class CustomersActivity extends BaseActivity {
 
     private String linhaResumo(Customer c) {
         if (c.purchases == 0) {
-            return c.phone != null ? c.phone + " · sem compras" : "Sem compras";
+            return c.phone != null ? c.phone + " · sem " + palavras.saidas : "Sem " + palavras.saidas;
         }
-        return Texto.plural(c.purchases, "compra", "compras") + " · última "
+        return Texto.plural(c.purchases, palavras.saida, palavras.saidas) + " · última "
                 + new SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(new Date(c.lastPurchaseAt));
     }
 
@@ -276,7 +278,7 @@ public class CustomersActivity extends BaseActivity {
 
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
-        MenuItem item = menu.add(Menu.NONE, MENU_NOVO, Menu.NONE, "Novo cliente");
+        MenuItem item = menu.add(Menu.NONE, MENU_NOVO, Menu.NONE, "Novo " + palavras.um);
         item.setIcon(R.drawable.ic_add);
         if (item.getIcon() != null) {
             // Os ícones são escuros; na barra da marca, brancos como os do resto do app.

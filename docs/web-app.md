@@ -316,7 +316,7 @@ contrato completo está em `/docs` (OpenAPI).
 | Conflitos | `/app/conflitos` | decisões pendentes da sincronização |
 | Validades | `/app/validades` | lotes em estoque por vencimento; só com o recurso ligado ([lote-e-validade.md](lote-e-validade.md)) |
 | Clientes | `/app/clientes`, `/app/clientes/:id` | cadastro opcional (gratuito: até 5; Equipe: sem limite), ficha com totais, produtos mais comprados e histórico de saídas. O campo "Cliente" da saída só aparece quando a empresa tem algum cliente; o Histórico ganha o filtro `?cliente=` e os Relatórios, a seção Clientes |
-| Opções | `/app/opcoes` | opções da empresa (hoje: lote e validade) |
+| Opções | `/app/opcoes` | opções da empresa: uso interno, lote e validade, empréstimo, assinatura na retirada e caminhões |
 | Novidades | `/app/novidades` | o que mudou em cada versão do app ([novidades-do-app.md](novidades-do-app.md)) |
 | Identidade visual | `/app/marca` | plano Equipe; proprietário e administradores ([branding.md](branding.md)) |
 | Entrada da empresa | `/<identificador>/entrar` | pública; a mesma tela de entrada com a marca da empresa |

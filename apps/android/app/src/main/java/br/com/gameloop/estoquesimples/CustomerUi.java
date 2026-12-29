@@ -51,12 +51,13 @@ public final class CustomerUi {
         if (atual < limite) {
             return true;
         }
+        Palavras palavras = Palavras.de(activity);
         Analytics.track(activity, "customer.limit_reached",
                 Analytics.props("origin", origem, "limit", String.valueOf(limite)));
         new AlertDialog.Builder(activity)
                 .setTitle("Limite do plano gratuito")
-                .setMessage("O gratuito guarda até " + limite + " clientes. No Equipe, "
-                        + "clientes sem limite.")
+                .setMessage("O gratuito guarda até " + limite + " " + palavras.varios
+                        + ". No Equipe, " + palavras.varios + " sem limite.")
                 .setPositiveButton("Ver o Equipe",
                         (d, w) -> SubscriptionActivity.open(activity, "customer_limit"))
                 .setNegativeButton("Agora não", null)
@@ -73,6 +74,7 @@ public final class CustomerUi {
     public static void showForm(Activity activity, Customer existente, String nomeInicial,
                                 String origem, Saved callback) {
         boolean novo = existente == null;
+        Palavras palavras = Palavras.de(activity);
         if (novo && !checkLimit(activity, origem)) {
             return;
         }
@@ -87,7 +89,7 @@ public final class CustomerUi {
                 InputType.TYPE_CLASS_PHONE);
         TextInputLayout email = FormValidation.addField(box, "E-mail (opcional)",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-        TextInputLayout documento = FormValidation.addField(box, "CPF ou CNPJ (opcional)",
+        TextInputLayout documento = FormValidation.addField(box, palavras.ou("CPF ou CNPJ (opcional)", "CPF (opcional)"),
                 InputType.TYPE_CLASS_TEXT);
         TextInputLayout obs = FormValidation.addField(box, "Observação (opcional)",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -112,7 +114,7 @@ public final class CustomerUi {
         scroll.addView(box);
 
         AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle(novo ? "Novo cliente" : "Editar cliente")
+                .setTitle((novo ? "Novo " : "Editar ") + palavras.um)
                 .setView(scroll)
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Salvar", null)
@@ -126,7 +128,7 @@ public final class CustomerUi {
             nome.getEditText().requestFocus();
         }
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            if (!FormValidation.required(nome, "Informe o nome do cliente.")) {
+            if (!FormValidation.required(nome, "Informe o nome do " + palavras.um + ".")) {
                 return;
             }
             String emailTxt = text(email);

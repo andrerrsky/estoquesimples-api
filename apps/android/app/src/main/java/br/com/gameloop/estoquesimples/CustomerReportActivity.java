@@ -41,16 +41,18 @@ public class CustomerReportActivity extends BaseActivity {
     }
 
     private LinearLayout container;
+    private Palavras palavras;
     /** Padrão "30 dias", como na web. */
     private Periodo periodo = Periodo.atalho(Periodo.DIAS_30, System.currentTimeMillis(), TimeZone.getDefault());
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        palavras = Palavras.de(this);
         setContentView(R.layout.activity_expiry);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
-            getSupportActionBar().setTitle("Relatório de clientes");
+            getSupportActionBar().setTitle("Relatório de " + palavras.varios);
         }
         container = findViewById(R.id.expiryContainer);
         String origem = getIntent().getStringExtra("origem");
@@ -100,11 +102,11 @@ public class CustomerReportActivity extends BaseActivity {
         }
 
         if (cadastrados == 0) {
-            container.addView(text("Saiba quem compra mais", R.style.TextAppearance_Estoque_Title));
-            TextView vazio = text("Cadastre clientes e escolha quem levou ao dar saída.",
+            container.addView(text(palavras.ou("Saiba quem compra mais", "Saiba quem retira mais"), R.style.TextAppearance_Estoque_Title));
+            TextView vazio = text("Cadastre " + palavras.varios + " e escolha quem levou ao dar saída.",
                     R.style.TextAppearance_Estoque_Supporting);
             container.addView(CustomerUi.topo(this, vazio, CustomerUi.ENTRE_ITENS));
-            container.addView(CustomerUi.botaoPrimario(this, "Cadastrar clientes",
+            container.addView(CustomerUi.botaoPrimario(this, "Cadastrar " + palavras.varios,
                     v -> CustomersActivity.open(this, "customer_report")));
             return;
         }
@@ -116,25 +118,26 @@ public class CustomerReportActivity extends BaseActivity {
         container.addView(chips);
 
         container.addView(CustomerUi.tiles(this, new String[][]{
-                {String.valueOf(report.sales), "Vendas"},
+                {String.valueOf(report.sales), palavras.Vendas},
                 {CurrencyHelper.formatQuantity(report.units), "Unidades"},
-                {CurrencyHelper.formatCurrency(this, report.value), "Valor vendido"},
+                {CurrencyHelper.formatCurrency(this, report.value), palavras.ou("Valor vendido", "Valor retirado")},
                 {report.salesWithCustomer > 0
-                        ? CurrencyHelper.formatCurrency(this, report.averageTicket()) : "—", "Ticket médio"},
+                        ? CurrencyHelper.formatCurrency(this, report.averageTicket()) : "—", palavras.ou("Ticket médio", "Valor médio")},
         }));
 
         if (report.sales > 0) {
             int pct = (int) Math.round(report.shareWithCustomer() * 100);
-            TextView share = text(pct + "% das vendas com cliente · "
-                            + Texto.plural(report.buyingCustomers(), "cliente comprou", "clientes compraram"),
+            TextView share = text(pct + "% das " + palavras.vendas + " com " + palavras.um + " · "
+                            + Texto.plural(report.buyingCustomers(), palavras.ou("cliente comprou", "funcionário retirou"),
+                            palavras.ou("clientes compraram", "funcionários retiraram")),
                     R.style.TextAppearance_Estoque_Caption);
             container.addView(CustomerUi.topo(this, share, CustomerUi.ENTRE_ITENS));
         }
 
         List<CustomerReport.Row> top = report.top(TOP);
-        container.addView(CustomerUi.secao(this, "Quem compra mais"));
+        container.addView(CustomerUi.secao(this, palavras.ou("Quem compra mais", "Quem retira mais")));
         if (top.isEmpty()) {
-            TextView nada = CustomerUi.vazio(this, "Nenhuma venda com cliente " + trecho() + ".");
+            TextView nada = CustomerUi.vazio(this, "Nenhuma " + palavras.venda + " com " + palavras.um + " " + trecho() + ".");
             ((LinearLayout.LayoutParams) nada.getLayoutParams()).topMargin = 0;
             container.addView(nada);
         } else {
@@ -148,7 +151,7 @@ public class CustomerReportActivity extends BaseActivity {
             }
             List<CustomerReport.Row> fim = report.bottom(5, TOP);
             if (!fim.isEmpty()) {
-                container.addView(CustomerUi.secao(this, "Quem compra menos"));
+                container.addView(CustomerUi.secao(this, palavras.ou("Quem compra menos", "Quem retira menos")));
                 for (CustomerReport.Row r : fim) {
                     container.addView(CustomerUi.linha(this, r.name, resumo(r), valor(r),
                             v -> CustomerDetailActivity.open(this, r.uuid)));
@@ -157,11 +160,11 @@ public class CustomerReportActivity extends BaseActivity {
         }
 
         if (!sumidos.isEmpty()) {
-            container.addView(CustomerUi.secao(this, "Sem comprar neste período"));
-            TextView dica = text("Compraram antes. Vale um contato.", R.style.TextAppearance_Estoque_Caption);
+            container.addView(CustomerUi.secao(this, palavras.ou("Sem comprar neste período", "Sem retirar neste período")));
+            TextView dica = text(palavras.ou("Compraram antes. Vale um contato.", "Retiraram antes, mas não neste período."), R.style.TextAppearance_Estoque_Caption);
             container.addView(dica);
             for (CustomerReport.Row r : sumidos) {
-                container.addView(CustomerUi.linha(this, r.name, "Última compra em " + data(r.lastPurchaseAt),
+                container.addView(CustomerUi.linha(this, r.name, "Última " + palavras.saida + " em " + data(r.lastPurchaseAt),
                         null, v -> CustomerDetailActivity.open(this, r.uuid)));
             }
         }
@@ -230,7 +233,7 @@ public class CustomerReportActivity extends BaseActivity {
     }
 
     private String resumo(CustomerReport.Row r) {
-        return Texto.plural(r.purchases, "compra", "compras") + " · "
+        return Texto.plural(r.purchases, palavras.saida, palavras.saidas) + " · "
                 + CurrencyHelper.formatQuantity(r.units) + " un. · última " + dataCurta(r.lastPurchaseAt);
     }
 

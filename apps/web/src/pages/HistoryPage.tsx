@@ -51,7 +51,7 @@ function dayBoundary(day: string, end: boolean): Date | undefined {
  * para que lado o número vai andar, antes de confirmar.
  */
 export function HistoryPage() {
-  const { workspaceId, base, can, tracksLoans, tracksSignatures } = useCurrentWorkspace();
+  const { workspaceId, base, can, tracksLoans, tracksSignatures, words } = useCurrentWorkspace();
   const [params, setParams] = useSearchParams();
   const toast = useToast();
   const invalidate = useInvalidateInventory(workspaceId);
@@ -216,6 +216,9 @@ export function HistoryPage() {
       </span>
     );
 
+  /** No uso interno o funcionário também é quem retirou: a linha "Retirado por" já diz o nome. */
+  const sameTaker = (movement: Movement) => movement.takenBy != null && movement.takenBy === movement.customerName;
+
   /** Cliente da saída: leva à ficha (se o cadastro ainda existe, a ficha abre; senão, avisa). */
   const customerLink = (movement: Movement) => (
     <span className="row" style={{ gap: 4, display: 'inline-flex' }}>
@@ -268,12 +271,12 @@ export function HistoryPage() {
           tone="info"
           action={
             <button type="button" className="btn btn--secondary btn--sm" onClick={() => update({ cliente: null })}>
-              Ver todos os clientes
+              Ver todos os {words.many}
             </button>
           }
         >
-          Mostrando só as compras de{' '}
-          {customerName ? <Link to={`/app/clientes/${customerId}`} className="strong">{customerName}</Link> : <strong>um cliente</strong>}.
+          Mostrando só as {words.exits} de{' '}
+          {customerName ? <Link to={`/app/clientes/${customerId}`} className="strong">{customerName}</Link> : <strong>um {words.one}</strong>}.
         </Notice>
       )}
 
@@ -293,8 +296,8 @@ export function HistoryPage() {
       <div className="toolbar no-print">
         <SearchInput value={search} onChange={setSearch} placeholder={tracksLoans || tracksSignatures ? 'Buscar por produto ou por quem retirou' : 'Buscar pelo nome do produto'} />
         {customerItems.length > 0 && (
-          <select className="input history-customer" value={customerId} onChange={(event) => update({ cliente: event.target.value || null })} aria-label="Filtrar por cliente">
-            <option value="">Todos os clientes</option>
+          <select className="input history-customer" value={customerId} onChange={(event) => update({ cliente: event.target.value || null })} aria-label={`Filtrar por ${words.one}`}>
+            <option value="">Todos os {words.many}</option>
             {customerItems.map((item) => (
               <option key={item.id} value={item.id}>{item.name}</option>
             ))}
@@ -370,7 +373,7 @@ export function HistoryPage() {
                           <span className="product-row__name">{movement.productName}</span>
                           {flags(movement)}
                         </div>
-                        {movement.customerName && <div className="product-row__meta">{customerLink(movement)}</div>}
+                        {movement.customerName && !sameTaker(movement) && <div className="product-row__meta">{customerLink(movement)}</div>}
                         <MovementExtras movement={movement} className="product-row__meta" />
                         {movement.note && <div className="product-row__meta">{movement.note}</div>}
                       </td>
@@ -396,7 +399,7 @@ export function HistoryPage() {
                       {flags(movement)}
                     </div>
                     <div className="list__title" style={{ marginTop: 4 }}>{movement.productName}</div>
-                    {movement.customerName && <div className="list__sub">{customerLink(movement)}</div>}
+                    {movement.customerName && !sameTaker(movement) && <div className="list__sub">{customerLink(movement)}</div>}
                     <MovementExtras movement={movement} className="list__sub" />
                     {movement.note && <div className="list__sub">{movement.note}</div>}
                     <div className="list__sub">

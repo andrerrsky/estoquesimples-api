@@ -15,6 +15,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import br.com.gameloop.estoquesimples.branding.BrandStore;
+import br.com.gameloop.estoquesimples.data.Customer;
+import br.com.gameloop.estoquesimples.data.CustomerRepository;
 import br.com.gameloop.estoquesimples.data.LoanRepository;
 import br.com.gameloop.estoquesimples.data.MovementExtras;
 import br.com.gameloop.estoquesimples.data.Signature;
@@ -34,10 +36,15 @@ final class AssinaturaNaSaida {
     private TextView dica;
     private TextView limpar;
     private TextView erro;
+    /** Uso interno: quem retira é o funcionário escolhido no campo dele. */
+    private final ClienteNaSaida funcionario;
 
     /** Monta o nome; o quadro vem por último no diálogo ({@link #montarQuadro}). */
-    AssinaturaNaSaida(Activity activity, LinearLayout container) {
+    AssinaturaNaSaida(Activity activity, LinearLayout container, ClienteNaSaida cliente) {
         this.activity = activity;
+        // Com funcionários cadastrados, um campo só: perguntar "Funcionário" e
+        // "Quem está retirando" seria pedir o mesmo nome duas vezes.
+        funcionario = Palavras.de(activity).interno ? cliente : null;
         layout = new TextInputLayout(activity);
         layout.setHint("Quem está retirando (opcional)");
         quem = new AutoCompleteTextView(layout.getContext());
@@ -47,16 +54,26 @@ final class AssinaturaNaSaida {
         quem.setSingleLine(true);
         int p = CustomerUi.dp(activity, 16);
         quem.setPadding(p, p, p, p);
-        quem.setAdapter(new ClienteNaSaida.SemAcentoAdapter(activity, nomes()));
+        quem.setAdapter(new ClienteNaSaida.SemAcentoAdapter(activity, nomes(activity)));
         quem.addTextChangedListener(new CampoMudou(() -> layout.setError(null)));
         layout.addView(quem);
         container.addView(CustomerUi.topo(activity, layout, 8));
+        emprestando(false);
     }
 
-    static List<String> nomes() {
+    static List<String> nomes(Activity activity) {
         try {
             synchronized (MainActivity.DB_LOCK) {
-                return new LoanRepository(MainActivity.stock).borrowers();
+                List<String> nomes = new ArrayList<>(new LoanRepository(MainActivity.stock).borrowers());
+                if (Palavras.de(activity).interno) {
+                    // Os funcionários cadastrados também são sugestão, sem repetir.
+                    java.util.Set<String> vistos = new java.util.HashSet<>();
+                    for (String nome : nomes) vistos.add(CustomerRepository.fold(nome.trim()));
+                    for (Customer c : new CustomerRepository(MainActivity.stock).basicList()) {
+                        if (vistos.add(CustomerRepository.fold(c.name.trim()))) nomes.add(c.name);
+                    }
+                }
+                return nomes;
             }
         } catch (RuntimeException e) {
             // Sem as sugestões o campo continua funcionando.
@@ -111,12 +128,19 @@ final class AssinaturaNaSaida {
         dica.setVisibility(vazio ? View.VISIBLE : View.GONE);
         limpar.setVisibility(vazio ? View.INVISIBLE : View.VISIBLE);
         erro.setVisibility(View.GONE);
+        // O nome é opcional até alguém assinar; o rótulo acompanha a regra.
+        if (funcionario != null) {
+            funcionario.obrigatorio(!vazio);
+        } else {
+            layout.setHint(vazio ? "Quem está retirando (opcional)" : "Quem está retirando");
+            if (vazio) layout.setError(null);
+        }
         quadro.setContentDescription(vazio ? "Quadro para assinar com o dedo" : "Assinatura feita");
     }
 
     /** No empréstimo o nome já foi pedido; perguntar de novo confundiria. */
     void emprestando(boolean sim) {
-        layout.setVisibility(sim ? View.GONE : View.VISIBLE);
+        layout.setVisibility(sim || funcionario != null ? View.GONE : View.VISIBLE);
     }
 
     /** Confere o que foi preenchido; o erro fica junto do campo. */
@@ -129,8 +153,12 @@ final class AssinaturaNaSaida {
             return false;
         }
         if (!emprestando && assinatura.isSigned() && nome().isEmpty()) {
-            layout.setError("Informe quem está retirando.");
-            quem.requestFocus();
+            if (funcionario != null) {
+                funcionario.erro("Informe quem está retirando.");
+            } else {
+                layout.setError("Informe quem está retirando.");
+                quem.requestFocus();
+            }
             return false;
         }
         return true;
@@ -147,6 +175,6 @@ final class AssinaturaNaSaida {
     }
 
     private String nome() {
-        return quem.getText().toString().trim();
+        return funcionario != null ? funcionario.nomeEscolhido() : quem.getText().toString().trim();
     }
 }

@@ -136,6 +136,7 @@ sem campanha.
 | Nome e assinatura de quem retira (opcional, plano Equipe; web e app 59+) | [docs/assinatura-na-retirada.md](docs/assinatura-na-retirada.md) |
 | Caminhões, peso da carga e limite (opcional, plano Equipe; web e app 57) | [docs/caminhoes.md](docs/caminhoes.md) |
 | Clientes: cadastro, cliente na saída, ficha, relatório, período por datas (web; app 54/55) | [docs/clientes.md](docs/clientes.md) |
+| Uso interno: "funcionário" e "retirada" no lugar de "cliente" e "compra" (web; app 61+) | [docs/clientes.md](docs/clientes.md#uso-interno-29122026-web-e-app-61) |
 | Novidades do app, aviso de versão nova, versões no painel | [docs/novidades-do-app.md](docs/novidades-do-app.md) |
 | Suporte pelo app e chat, resposta automática por IA, escalonamento | [docs/support.md](docs/support.md) |
 | **Regras de resposta ao cliente** (ler antes de responder qualquer cliente) | [docs/regras-de-resposta.md](docs/regras-de-resposta.md) |

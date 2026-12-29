@@ -1,7 +1,18 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-28",
+  "updatedAt": "2026-12-29",
   "releases": [
+    {
+      "version": 61,
+      "date": "2026-12-29",
+      "title": "Uso interno, para almoxarifado e obra",
+      "highlights": [
+        "Entrega material à própria equipe? Ligue Uso interno: “Cliente” vira “Funcionário” e “compra” vira “retirada”, no app e na web.",
+        "Na saída, escolha o funcionário. A ficha dele mostra tudo o que retirou, quanto e quando.",
+        "Quem você já tinha cadastrado aparece como funcionário, com o mesmo histórico. Ligue em Configurações, no app, ou em Opções, na web."
+      ],
+      "fixes": []
+    },
     {
       "version": 60,
       "date": "2026-12-29",

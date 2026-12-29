@@ -74,6 +74,13 @@ describe('histórico sem estornos e em planilha', () => {
     const daMaria = (await context.app.inject({ method: 'GET', url: `${base}/movements.csv?customerId=${maria.id}&hideReversed=true`, headers: h })).body;
     expect(daMaria.trim().split('\r\n')).toHaveLength(2);
 
+    // Uso interno (#1025): só o nome da coluna muda.
+    const liga = await context.app.inject({ method: 'PATCH', url: base, headers: h, payload: { settings: { internalUse: true } } });
+    expect(liga.statusCode).toBe(200);
+    const interno = (await context.app.inject({ method: 'GET', url: `${base}/movements.csv`, headers: h })).body;
+    expect(interno).toContain(';Unidade;Funcionário;Valor unitário;');
+    expect(interno.split('\r\n').slice(1)).toEqual(tudo.split('\r\n').slice(1));
+
     expect((await context.app.inject({ method: 'GET', url: `${base}/movements.csv?page=2`, headers: h })).statusCode).toBe(400);
   });
 });

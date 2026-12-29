@@ -49,6 +49,7 @@ public class CustomerDetailActivity extends BaseActivity {
 
     private LinearLayout container;
     private String uuid;
+    private Palavras palavras;
     private Customer cliente;
     private boolean todas;
     /** Padrão "Tudo": a ficha abre com a história inteira do cliente. */
@@ -57,10 +58,11 @@ public class CustomerDetailActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        palavras = Palavras.de(this);
         setContentView(R.layout.activity_expiry);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
-            getSupportActionBar().setTitle("Cliente");
+            getSupportActionBar().setTitle(palavras.Um);
         }
         container = findViewById(R.id.expiryContainer);
         uuid = getIntent().getStringExtra(EXTRA_ID);
@@ -102,8 +104,8 @@ public class CustomerDetailActivity extends BaseActivity {
 
         cabecalho(vida.isEmpty() ? 0L : primeira);
         if (vida.isEmpty()) {
-            container.addView(CustomerUi.vazio(this, "Nenhuma compra ainda.\nNa saída, escolha "
-                    + cliente.name + " no campo Cliente."));
+            container.addView(CustomerUi.vazio(this, "Nenhuma " + palavras.saida + " ainda.\nNa saída, escolha "
+                    + cliente.name + " no campo " + palavras.Um + "."));
             return;
         }
 
@@ -115,7 +117,7 @@ public class CustomerDetailActivity extends BaseActivity {
         container.addView(CustomerUi.topo(this, chips, CustomerUi.ANTES_DA_SECAO));
         numeros(compras);
         if (compras.isEmpty()) {
-            container.addView(CustomerUi.vazio(this, "Nenhuma compra " + trecho() + "."));
+            container.addView(CustomerUi.vazio(this, "Nenhuma " + palavras.saida + " " + trecho() + "."));
             return;
         }
         produtos(compras);
@@ -153,7 +155,8 @@ public class CustomerDetailActivity extends BaseActivity {
         container.addView(topo);
 
         if (primeiraCompra > 0) {
-            TextView vida = text("Cliente desde " + data(primeiraCompra) + " · última compra "
+            TextView vida = text(palavras.ou("Cliente desde ", "Primeira retirada em ") + data(primeiraCompra)
+                    + " · última " + palavras.ou("compra ", "em ")
                     + data(cliente.lastPurchaseAt), R.style.TextAppearance_Estoque_Caption);
             container.addView(CustomerUi.topo(this, vida, CustomerUi.ENTRE_BLOCOS));
         }
@@ -184,10 +187,10 @@ public class CustomerDetailActivity extends BaseActivity {
             valor += s.value;
         }
         container.addView(CustomerUi.tiles(this, new String[][]{
-                {String.valueOf(n), "Compras"},
+                {String.valueOf(n), palavras.Saidas},
                 {CurrencyHelper.formatQuantity(unidades), "Unidades"},
                 {CurrencyHelper.formatCurrency(this, valor), "Valor"},
-                {n > 0 ? CurrencyHelper.formatCurrency(this, valor / n) : "—", "Ticket médio"},
+                {n > 0 ? CurrencyHelper.formatCurrency(this, valor / n) : "—", palavras.ou("Ticket médio", "Valor médio")},
         }));
     }
 
@@ -196,13 +199,13 @@ public class CustomerDetailActivity extends BaseActivity {
         for (CustomerReport.ProductRow p : CustomerReport.topProducts(compras, 5)) {
             container.addView(CustomerUi.linha(this, p.name,
                     CurrencyHelper.formatQuantity(p.units) + " un. · "
-                            + Texto.plural(p.purchases, "compra", "compras"),
+                            + Texto.plural(p.purchases, palavras.saida, palavras.saidas),
                     p.value > 0 ? CurrencyHelper.formatCurrency(this, p.value) : null, null));
         }
     }
 
     private void historico(List<CustomerReport.Sale> compras) {
-        container.addView(CustomerUi.secao(this, "Compras"));
+        container.addView(CustomerUi.secao(this, palavras.Saidas));
         int n = todas ? compras.size() : Math.min(COMPRAS_VISIVEIS, compras.size());
         for (int i = 0; i < n; i++) {
             CustomerReport.Sale s = compras.get(i);
@@ -293,7 +296,7 @@ public class CustomerDetailActivity extends BaseActivity {
             editar.setIcon(icone);
         }
         editar.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
-        menu.add(Menu.NONE, MENU_EXCLUIR, Menu.NONE, "Excluir cliente")
+        menu.add(Menu.NONE, MENU_EXCLUIR, Menu.NONE, "Excluir " + palavras.um)
                 .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         return true;
     }
@@ -312,7 +315,7 @@ public class CustomerDetailActivity extends BaseActivity {
         if (id == MENU_EXCLUIR && cliente != null) {
             new AlertDialog.Builder(this)
                     .setTitle("Excluir " + cliente.name + "?")
-                    .setMessage("Sai da lista. As compras continuam no histórico.")
+                    .setMessage("Sai da lista. As " + palavras.saidas + " continuam no histórico.")
                     .setNegativeButton("Cancelar", null)
                     .setPositiveButton("Excluir", (d, w) -> {
                         boolean ok;

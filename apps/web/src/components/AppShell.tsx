@@ -74,7 +74,7 @@ function useUnreadNotifications(): number {
 /** Estrutura das telas internas: barra lateral no desktop, barra inferior no celular. */
 export function AppShell() {
   const { status, user, logout } = useAuth();
-  const { workspaces, workspace, workspaceId, entitlement, loading, error, select, isPaid, refresh, can, tracksBatches, tracksLoans, tracksVehicles } = useWorkspace();
+  const { workspaces, workspace, workspaceId, entitlement, loading, error, select, isPaid, refresh, can, tracksBatches, tracksLoans, tracksVehicles, words } = useWorkspace();
   const location = useLocation();
   const navigate = useNavigate();
   const unread = useUnreadNotifications();
@@ -129,7 +129,7 @@ export function AppShell() {
   // Validades fica junto do estoque, não das configurações: é tela de
   // operação diária para quem trabalha com produto que vence.
   const optionalNav = [...(tracksBatches ? [EXPIRY_NAV] : []), ...(tracksLoans ? [LOANS_NAV] : []), ...(tracksVehicles ? [VEHICLES_NAV] : [])];
-  const stockNav = [...STOCK_NAV.slice(0, 3), ...optionalNav, ...STOCK_NAV.slice(3)];
+  const stockNav = [...STOCK_NAV.slice(0, 3), ...optionalNav, ...STOCK_NAV.slice(3).map((item) => (item.to === '/app/clientes' ? { ...item, label: words.Many } : item))];
 
   const renderNav = (items: NavItem[]) =>
     items.map((item) => item.newTab ? (

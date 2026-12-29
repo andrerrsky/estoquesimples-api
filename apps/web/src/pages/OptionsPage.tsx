@@ -16,6 +16,7 @@ const CONTROLS = {
   trackLoans: { event: 'options.loans', label: 'Controle de empréstimos' },
   trackSignatures: { event: 'options.signatures', label: 'Registro de quem retira' },
   trackVehicles: { event: 'options.vehicles', label: 'Controle de caminhões' },
+  internalUse: { event: 'options.internal_use', label: 'Uso interno' },
 } as const;
 type Control = keyof typeof CONTROLS;
 
@@ -63,6 +64,19 @@ export function OptionsPage() {
       <PageHeader title="Opções" subtitle={`O que esta empresa usa no dia a dia · ${workspace.name}`} />
 
       {!pode && <Notice tone="info">Seu papel não permite mudar as opções da empresa.</Notice>}
+
+      <OptionCard
+        title="Uso interno"
+        subtitle="Para almoxarifado, obra e manutenção"
+        label="Trocar “cliente” por “funcionário” e “compra” por “retirada”"
+        {...control('internalUse')}
+      >
+        <p className="muted">
+          Para quem entrega material à própria equipe, em vez de vender. Cadastre os funcionários, escolha quem está
+          retirando na saída e veja o que cada um levou. Quem já está cadastrado como cliente passa a aparecer como
+          funcionário, com o mesmo histórico.
+        </p>
+      </OptionCard>
 
       <OptionCard
         title="Lote e validade"
@@ -123,7 +137,7 @@ export function OptionsPage() {
         </p>
       </OptionCard>
 
-      <p className="caption">Desligar qualquer controle só esconde os campos. Nada do que já foi registrado se perde.</p>
+      <p className="caption">Pode ligar e desligar quando quiser. Nada do que já foi registrado se perde.</p>
     </div>
   );
 }

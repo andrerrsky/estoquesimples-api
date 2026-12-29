@@ -80,3 +80,27 @@ Na web o período vive na URL (`periodo=7d|30d|90d|ano|ano-passado|all|today`,
 ou `de`/`ate`), e o "Ver no Histórico" da ficha leva as mesmas datas. No app
 (v55) o mesmo conjunto de atalhos fica numa fila de chips, com "Datas" para
 escolher início e fim.
+
+## Uso interno (29/12/2026; web e app 61)
+
+Pedido da solicitação #1025: um almoxarifado de construtora entrega material
+à própria equipe e queria cadastrar **funcionários**, sem "cliente" nem
+"compra" nas telas.
+
+- **É vocabulário, não cadastro novo.** `workspaces.settings.internalUse`
+  (Opções na web, Configurações no app) troca "cliente" por "funcionário" e
+  "compra"/"venda" por "retirada" no menu, na saída, na ficha, no histórico,
+  no relatório e na coluna da planilha do histórico. Tabela, rotas
+  (`/app/clientes`, `/customers`), totais e o teto de 5 são os mesmos. Por
+  isso liga e desliga sem converter nem perder nada.
+- **Nos dois planos**, desligado por padrão. No app também funciona sem conta
+  (`CompanyOptions.worksWithoutAccount`, como o lote).
+- **Um nome só na saída.** Com "Assinatura na retirada" ligada e funcionários
+  cadastrados, o campo livre "Quem está retirando" some: o funcionário
+  escolhido vai como `customerId` **e** como `takenBy`. O histórico não repete
+  o nome quando os dois são iguais. No empréstimo o campo continua livre, com
+  os funcionários entre as sugestões.
+- **Onde estão as palavras**: `apps/web/src/lib/people-words.ts` e
+  `Palavras.java`. Texto novo sobre clientes passa por lá, senão aparece
+  "cliente" para quem usa a opção. Páginas de venda e plano não mudam.
+- Evento: `options.internal_use`.

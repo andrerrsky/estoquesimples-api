@@ -29,7 +29,7 @@ import '../../styles/pages-stock.css';
  * por 15 segundos — que grava o estorno, como no app, em vez de apagar.
  */
 export function MovementDialog({ product, type, onClose }: { product: Product | null; type: 'entrada' | 'saida'; onClose: () => void }) {
-  const { workspaceId, base, tracksBatches, tracksLoans, tracksVehicles, tracksSignatures, signaturesEnabled, loansEnabled, vehiclesEnabled } = useCurrentWorkspace();
+  const { workspaceId, base, tracksBatches, tracksLoans, tracksVehicles, tracksSignatures, signaturesEnabled, loansEnabled, vehiclesEnabled, internalUse, words } = useCurrentWorkspace();
   const toast = useToast();
   const invalidate = useInvalidateInventory(workspaceId);
   const [quantity, setQuantity] = useState('');
@@ -59,9 +59,14 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
   const showSignature = type === 'saida' && tracksSignatures && signaturesEnabled;
   const [takenBy, setTakenBy] = useState('');
   const [strokes, setStrokes] = useState<Strokes>([]);
-  const takers = useBorrowers(workspaceId, base, open && showSignature && !lending);
+  // O nome é opcional até alguém assinar; o rótulo do campo acompanha a regra.
+  const signing = strokes.length > 0;
+  // No uso interno, com funcionários cadastrados, quem retira é o próprio
+  // "Funcionário": um campo só, e o nome vai junto com a assinatura.
+  const staffIsTaker = internalUse && showSignature && customerItems.length > 0;
+  const takers = useBorrowers(workspaceId, base, open && showSignature && !lending && !staffIsTaker);
   // No empréstimo o nome já é "Quem está levando": não se pergunta duas vezes.
-  const person = lending ? loan.to.trim() : showSignature ? takenBy.trim() : '';
+  const person = lending ? loan.to.trim() : staffIsTaker ? (customer?.name ?? '') : showSignature ? takenBy.trim() : '';
   const signed = showSignature && isSigned(strokes);
   const chosenVehicle = showVehicle ? (vehicles.data?.items.find((item) => item.id === vehicle.vehicleId) ?? null) : null;
   const typed = parseNumber(quantity);
@@ -101,6 +106,7 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
     mutationFn: (name: string) => api.post<Customer>(`${base}/customers`, { id: newId(), name }),
     onSuccess: (created) => {
       setCustomer(created);
+      setLoanError(undefined);
       setCustomerLimit(false);
       track('customer.created', { from: 'sale' });
       void customers.refetch();
@@ -161,14 +167,15 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
     event.preventDefault();
     if (!product) return;
     const amount = parseNumber(quantity);
+    // Cada tentativa começa limpa: um aviso já resolvido não fica ao lado do novo.
+    setError(null);
+    setLoanError(undefined);
     if (amount === null || Number.isNaN(amount) || amount <= 0) return setError('A quantidade deve ser maior que zero.');
     if (isWholeUnit(product.unit) && hasFraction(amount)) return setError(fractionMessage(product.unit));
     if (type === 'saida' && amount > product.quantity) return setError('Quantidade insuficiente em estoque.');
     if (lending && !person) return setLoanError('Informe quem está levando.');
     if (showSignature && strokes.length > 0 && !signed) return setError('A assinatura ficou curta demais. Assine de novo ou toque em Limpar.');
     if (signed && !person) return setLoanError('Informe quem está retirando.');
-    setError(null);
-    setLoanError(undefined);
     save.mutate(amount);
   };
 
@@ -195,8 +202,8 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
             error={loanError}
           />
         )}
-        {showSignature && !lending && (
-          <Field label="Quem está retirando" error={loanError} optional>
+        {showSignature && !lending && !staffIsTaker && (
+          <Field label="Quem está retirando" error={loanError} optional={!signing}>
             <SuggestInput
               value={takenBy}
               onChange={(next) => {
@@ -214,14 +221,17 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
           <VehicleFields vehicles={vehicles.data.items} product={product} amount={typed} value={vehicle} onChange={setVehicle} countsToday={countsToday} onLeave={onClose} />
         )}
         <Field label="Observação" optional>
-          <input className="input" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder={lending ? 'Ex.: obra da Rua 7' : type === 'saida' ? 'Ex.: venda no balcão' : 'Ex.: compra do fornecedor'} />
+          <input className="input" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder={lending ? 'Ex.: obra da Rua 7' : type === 'saida' ? words.exitNote : 'Ex.: compra do fornecedor'} />
         </Field>
         {showCustomer && (
-          <Field label="Cliente" optional>
+          <Field label={words.One} optional={!(staffIsTaker && signing)} error={staffIsTaker ? loanError : undefined}>
             <CustomerPicker
               customers={customerItems}
               value={customer}
-              onChange={setCustomer}
+              onChange={(next) => {
+                setCustomer(next);
+                setLoanError(undefined);
+              }}
               onCreate={(name) => createCustomer.mutate(name)}
               creating={createCustomer.isPending}
             />
@@ -229,7 +239,7 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
         )}
         {customerLimit && (
           <Notice tone="warning" action={<Link to="/app/plano?origem=clientes_limite" className="btn btn--secondary btn--sm" onClick={onClose}>Ver o plano Equipe</Link>}>
-            O plano gratuito guarda até 5 clientes. Escolha um já cadastrado ou registre a saída sem cliente.
+            O plano gratuito guarda até 5 {words.many}. Escolha um já cadastrado ou registre a saída sem {words.one}.
           </Notice>
         )}
         {type === 'entrada' && tracksBatches && <BatchFields value={batch} onChange={setBatch} />}
@@ -239,7 +249,13 @@ export function MovementDialog({ product, type, onClose }: { product: Product | 
         {showSignature && (
           <div className="field">
             <span className="field__label">Assinatura <span className="field__optional">(opcional)</span></span>
-            <SignaturePad value={strokes} onChange={setStrokes} />
+            <SignaturePad
+              value={strokes}
+              onChange={(next) => {
+                setStrokes(next);
+                if (next.length === 0) setLoanError(undefined);
+              }}
+            />
           </div>
         )}
         <div className="row row--end">

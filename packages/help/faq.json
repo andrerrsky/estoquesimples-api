@@ -276,6 +276,31 @@
       ]
     },
     {
+      "id": "uso-interno",
+      "category": "estoque",
+      "question": "Uso o estoque só para a minha equipe, sem vender. Como cadastrar funcionários?",
+      "answer": [
+        "Ligue em **Opções › Uso interno**, na web, ou em **Configurações › Uso interno**, no app Android (versão 61 ou mais nova). O menu **Clientes** passa a se chamar **Funcionários**, e **compra** vira **retirada**.",
+        "Cadastre os funcionários e, ao dar **saída**, escolha quem está retirando. A ficha de cada um mostra o que levou, quanto e quando. O relatório mostra quem retira mais.",
+        "Se você já tinha cadastrado a equipe como clientes, não precisa refazer nada: os mesmos nomes aparecem como funcionários, com o histórico.",
+        "A opção está nos dois planos. O gratuito guarda até **5 funcionários**; no **Equipe**, o cadastro não tem limite. Dá para desligar quando quiser, sem perder nada.",
+        "Para guardar também a assinatura de quem retira, ligue **Assinatura na retirada**, do plano Equipe."
+      ],
+      "keywords": [
+        "funcionário",
+        "funcionários",
+        "almoxarifado",
+        "uso interno",
+        "retirada",
+        "obra",
+        "construtora",
+        "manutenção",
+        "equipe",
+        "colaborador",
+        "consumo interno"
+      ]
+    },
+    {
       "id": "caminhoes",
       "category": "estoque",
       "question": "Como controlar o peso que cada caminhão leva?",

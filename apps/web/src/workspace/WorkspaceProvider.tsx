@@ -7,6 +7,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { setAnalyticsWorkspace, track } from '../lib/analytics';
 import { dropWorkspaceBrand, setBrand } from '../lib/brand';
 import { setErrorReporterWorkspace } from '../lib/error-reporter';
+import { peopleWords, type PeopleWords } from '../lib/people-words';
 
 const STORAGE_KEY = 'es_web_workspace';
 
@@ -49,6 +50,9 @@ interface WorkspaceContextValue {
   signaturesEnabled: boolean;
   loansEnabled: boolean;
   vehiclesEnabled: boolean;
+  /** Estoque de uso interno: "funcionário" e "retirada" no lugar de "cliente" e "compra". */
+  internalUse: boolean;
+  words: PeopleWords;
   select: (workspaceId: string) => void;
   refresh: () => Promise<void>;
 }
@@ -178,6 +182,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       signaturesEnabled: plan?.features['retirada.assinatura']?.enabled ?? false,
       loansEnabled: plan?.features['emprestimos.controle']?.enabled ?? false,
       vehiclesEnabled: plan?.features['veiculos.controle']?.enabled ?? false,
+      internalUse: workspace?.settings?.internalUse === true,
+      words: peopleWords(workspace?.settings?.internalUse === true),
       select,
       refresh,
     };
