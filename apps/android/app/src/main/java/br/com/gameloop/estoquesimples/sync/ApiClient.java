@@ -177,9 +177,10 @@ public final class ApiClient {
     /**
      * Duas tentativas só quando a chamada não chega a ter resposta HTTP.
      *
-     * Senha errada, 401 e 403 já são uma resposta: repetir não muda o resultado
-     * e, num POST, poderia aplicar a operação duas vezes. A chave de
-     * idempotência, quando existe, é a mesma nas duas tentativas.
+     * Senha errada, 401 e 403 já são uma resposta: repetir não muda o
+     * resultado. Num POST, só repete o que não chegou a sair do aparelho ou o
+     * que o servidor reconhece como repetido ({@link RepeticaoDeRede}). A chave
+     * de idempotência, quando existe, é a mesma nas duas tentativas.
      */
     private Response execute(String method, String path, JSONObject body,
                              String accessToken, String idempotencyKey, int readTimeoutMs)
@@ -192,14 +193,16 @@ public final class ApiClient {
                              Binary binary)
             throws ApiException {
         ApiException ultima = null;
+        boolean[] enviado = {false};
         for (int tentativa = 1; tentativa <= TENTATIVAS; tentativa++) {
             try {
                 return executeOnce(method, path, body, accessToken, idempotencyKey, readTimeoutMs,
-                        binary);
+                        binary, enviado);
             } catch (ApiException e) {
                 ultima = e;
                 boolean rede = ApiException.SEM_REDE.equals(e.getCode());
-                if (!rede || tentativa == TENTATIVAS) {
+                if (!rede || tentativa == TENTATIVAS || !RepeticaoDeRede.podeRepetir(
+                        method, path, idempotencyKey != null, enviado[0])) {
                     throw e;
                 }
                 Log.i(TAG, method + " " + path + " sem resposta; nova tentativa");
@@ -216,7 +219,7 @@ public final class ApiClient {
 
     private Response executeOnce(String method, String path, JSONObject body,
                                  String accessToken, String idempotencyKey, int readTimeoutMs,
-                                 Binary binary)
+                                 Binary binary, boolean[] enviado)
             throws ApiException {
         HttpURLConnection connection = null;
         Thread watchdog = null;
@@ -281,6 +284,8 @@ public final class ApiClient {
                 byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
                 connection.setFixedLengthStreamingMode(payload.length);
                 try (OutputStream out = connection.getOutputStream()) {
+                    // Daqui em diante o servidor pode ter recebido o pedido.
+                    enviado[0] = true;
                     out.write(payload);
                 }
             }

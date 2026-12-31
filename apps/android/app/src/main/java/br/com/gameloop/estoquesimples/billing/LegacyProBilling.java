@@ -84,7 +84,7 @@ public final class LegacyProBilling implements PurchasesUpdatedListener {
             }
             billing.endConnection();
             callback.onResult(Result.STORE_NOT_READY,
-                    "Não conseguimos falar com a Play Store. Confira a internet e toque em Tentar novamente.");
+                    "Não conseguimos falar com a Play Store. Confira a internet e toque em Tentar de novo.");
         };
         main.postDelayed(timeout, 12_000L);
 
@@ -144,7 +144,7 @@ public final class LegacyProBilling implements PurchasesUpdatedListener {
                         + billingResult.getDebugMessage());
                 if (connectionListener != null) {
                     main.post(() -> connectionListener.onError(
-                            "Não conseguimos falar com a Play Store. Confira a internet e toque em Tentar novamente."));
+                            "Não conseguimos falar com a Play Store. Confira a internet e toque em Tentar de novo."));
                 }
             }
 
@@ -180,7 +180,7 @@ public final class LegacyProBilling implements PurchasesUpdatedListener {
                 (billingResult, purchases) -> {
                     if (billingResult.getResponseCode() != BillingClient.BillingResponseCode.OK) {
                         main.post(() -> callback.onResult(Result.ERROR,
-                                "Erro ao verificar compras. Tente novamente mais tarde."));
+                                "Não foi possível conferir suas compras. Tente de novo mais tarde."));
                         return;
                     }
                     applyPurchases(purchases, userInitiated, callback);

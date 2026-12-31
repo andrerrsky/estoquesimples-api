@@ -12,6 +12,7 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONObject;
 
@@ -22,30 +23,32 @@ import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import br.com.gameloop.estoquesimples.BaseActivity;
-import br.com.gameloop.estoquesimples.ConnectivityPrompt;
 import br.com.gameloop.estoquesimples.R;
+import br.com.gameloop.estoquesimples.Tela;
 import br.com.gameloop.estoquesimples.analytics.Analytics;
-import br.com.gameloop.estoquesimples.sync.ApiException;
 
 /** Lista de posts do blog (dicas, avisos e novidades), com filtro por categoria. */
 public class BlogActivity extends BaseActivity {
 
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService executor = Tela.executor();
     private final BlogClient client = new BlogClient();
     private final List<BlogClient.Post> posts = new ArrayList<>();
 
     private ListView listView;
     private ProgressBar progress;
     private TextView emptyView;
+    private View emptyBox;
+    private View retryButton;
     private LinearLayout chipRow;
     private View footerMore;
     private String category = "";
     private int page = 1;
     private boolean hasMore;
     private boolean loading;
+    /** Cada pedido tem um número; a resposta de um pedido antigo é descartada. */
+    private volatile int pedido;
     private Adapter adapter;
 
     public static void open(Context context) {
@@ -63,6 +66,9 @@ public class BlogActivity extends BaseActivity {
         listView = findViewById(R.id.blogList);
         progress = findViewById(R.id.blogProgress);
         emptyView = findViewById(R.id.blogEmpty);
+        emptyBox = findViewById(R.id.blogEmptyBox);
+        retryButton = findViewById(R.id.blogRetry);
+        retryButton.setOnClickListener(v -> load(1));
         chipRow = findViewById(R.id.blogChipRow);
 
         footerMore = LayoutInflater.from(this).inflate(R.layout.item_blog_more, listView, false);
@@ -102,7 +108,7 @@ public class BlogActivity extends BaseActivity {
             try {
                 List<JSONObject> categories = client.categories();
                 runOnUiThread(() -> {
-                    if (isFinishing()) return;
+                    if (!Tela.viva(this)) return;
                     for (JSONObject item : categories) {
                         addChip(item.optString("label"), item.optString("slug"), false);
                     }
@@ -114,47 +120,57 @@ public class BlogActivity extends BaseActivity {
     }
 
     private void load(int requestedPage) {
-        if (loading) return;
+        // Só a próxima página espera a anterior. Trocar de assunto vale na
+        // hora: antes o toque era ignorado e o filtro marcado não batia com a lista.
+        if (loading && requestedPage > 1) return;
+        final int este = ++pedido;
+        final String assunto = category;
         loading = true;
         if (requestedPage == 1) {
+            posts.clear();
+            adapter.notifyDataSetChanged();
             progress.setVisibility(View.VISIBLE);
-            emptyView.setVisibility(View.GONE);
+            emptyBox.setVisibility(View.GONE);
         }
         footerMore.setVisibility(View.GONE);
         executor.execute(() -> {
+            if (este != pedido) return;
             try {
-                BlogClient.Page result = client.list(category, requestedPage);
+                BlogClient.Page result = client.list(assunto, requestedPage);
                 runOnUiThread(() -> {
-                    if (isFinishing()) return;
+                    if (!Tela.viva(this) || este != pedido) return;
                     loading = false;
                     progress.setVisibility(View.GONE);
-                    if (requestedPage == 1) posts.clear();
                     posts.addAll(result.items);
                     page = result.page;
                     hasMore = result.hasMore();
                     footerMore.setVisibility(hasMore ? View.VISIBLE : View.GONE);
-                    emptyView.setVisibility(posts.isEmpty() ? View.VISIBLE : View.GONE);
-                    emptyView.setText("Nenhum post por aqui ainda.");
+                    if (posts.isEmpty()) showEmpty("Nenhum post por aqui ainda.", false);
                     adapter.notifyDataSetChanged();
                 });
-            } catch (ApiException e) {
-                runOnUiThread(() -> {
-                    if (isFinishing()) return;
-                    loading = false;
-                    progress.setVisibility(View.GONE);
-                    if (posts.isEmpty()) {
-                        emptyView.setVisibility(View.VISIBLE);
-                        emptyView.setText("Não foi possível carregar o blog. Confira a internet e tente de novo.");
-                    }
-                    ConnectivityPrompt.report(this, e, () -> load(requestedPage));
-                });
             } catch (Exception e) {
+                android.util.Log.w("BlogActivity", "falha ao carregar o blog", e);
                 runOnUiThread(() -> {
+                    if (!Tela.viva(this) || este != pedido) return;
                     loading = false;
                     progress.setVisibility(View.GONE);
+                    if (requestedPage == 1) {
+                        showEmpty("Não foi possível carregar o blog. Confira a internet e tente de novo.", true);
+                        return;
+                    }
+                    // O botão "mais posts" volta: ele é o "tentar de novo".
+                    footerMore.setVisibility(View.VISIBLE);
+                    Toast.makeText(this, "Não foi possível carregar mais posts. Tente de novo.",
+                            Toast.LENGTH_LONG).show();
                 });
             }
         });
+    }
+
+    private void showEmpty(String text, boolean canRetry) {
+        emptyView.setText(text);
+        retryButton.setVisibility(canRetry ? View.VISIBLE : View.GONE);
+        emptyBox.setVisibility(View.VISIBLE);
     }
 
     static String formatDate(String iso) {

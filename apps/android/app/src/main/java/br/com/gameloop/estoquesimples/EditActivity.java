@@ -3,28 +3,18 @@ package br.com.gameloop.estoquesimples;
 import br.com.gameloop.estoquesimples.photos.PhotoViewer;
 
 import br.com.gameloop.estoquesimples.analytics.Analytics;
-import br.com.gameloop.estoquesimples.photos.ImageOptimizer;
 import br.com.gameloop.estoquesimples.photos.PhotoFiles;
 
-import br.com.gameloop.estoquesimples.data.LocalDb;
 import br.com.gameloop.estoquesimples.data.MovementRepository;
 import br.com.gameloop.estoquesimples.data.ProductRepository;
 import br.com.gameloop.estoquesimples.data.Quantities;
 
-import android.Manifest;
 import android.content.ContentValues;
-import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.net.Uri;
 import android.os.Bundle;
-import android.provider.MediaStore;
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
-import androidx.core.content.ContextCompat;
-import androidx.core.content.FileProvider;
 import android.util.Log;
 import android.view.MenuItem;
 import android.view.View;
@@ -41,15 +31,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.google.android.material.textfield.TextInputLayout;
-import com.journeyapps.barcodescanner.ScanContract;
-import com.journeyapps.barcodescanner.ScanOptions;
 
-import androidx.activity.result.PickVisualMediaRequest;
 
-import java.io.File;
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
 
 public class EditActivity extends BaseActivity {
 
@@ -90,33 +73,34 @@ public class EditActivity extends BaseActivity {
      */
     private String productUuid;
 
-    private File imagesFolder;
-    private String lastPhotoName;
     private String newPhotoPath;
+    /** A foto ficou pronta antes de o aviso de descarte existir (tela recriada). */
+    private boolean fotoTrocada;
+    private FotoDoFormulario foto;
+
+    /** Gravação do produto: do processo, para dois toques não gravarem duas vezes. */
+    private static final Operacao<Salvo> SALVAR = new Operacao<>();
+
+    private static final class Salvo {
+        String nome;
+        String minimo;
+        String minimoAntes;
+        /** Por que não foi salvo; nulo se deu certo. */
+        String recusa;
+    }
+
     /** Foto que o produto tinha ao abrir a tela (para limpar o arquivo ao trocar/remover). */
     private String originalPhotoPath;
     /** O usuário pediu para remover a foto do produto. */
     private boolean removePhoto;
-    /** Otimização de foto em andamento (fora da thread principal). */
-    private boolean photoBusy;
     private Button removePhotoButton;
 
     // Constantes
     private static final String TAG = "EditActivity";
-    private static final String IMAGE_TYPE = "image/*";
-    private static final String ERROR_DISPLAY_PHOTO = "Erro ao exibir foto";
-    
+
     // Keys para salvar estado
     private static final String STATE_PHOTO_PATH = "photoPath";
     private static final String STATE_REMOVE_PHOTO = "removePhoto";
-    private static final String STATE_LAST_PHOTO_NAME = "lastPhotoName";
-
-    // ActivityResultLaunchers para capturar resultados
-    private ActivityResultLauncher<Intent> cameraLauncher;
-    private ActivityResultLauncher<PickVisualMediaRequest> galleryLauncher;
-    private ActivityResultLauncher<String> cameraPermissionLauncher;
-    private ActivityResultLauncher<ScanOptions> barcodeLauncher;
-    private boolean pendingCameraLaunch;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -130,19 +114,7 @@ public class EditActivity extends BaseActivity {
         if (getIntent().hasExtra("productName")) {
             productName = getIntent().getStringExtra("productName");
         } else {
-            Toast.makeText(EditActivity.this, "Erro ao editar produto.", Toast.LENGTH_SHORT).show();
-            finish();
-            return;
-        }
-
-        // Verificar se o banco de dados está disponível
-        if (!ensureDatabaseInitialized()) {
-            Toast.makeText(EditActivity.this, "Erro: Banco de dados não disponível. Reiniciando aplicação...", Toast.LENGTH_LONG).show();
-            Log.e(TAG, "Database not available in EditActivity");
-            // Voltar para MainActivity para inicializar o banco de dados
-            Intent intent = new Intent(this, MainActivity.class);
-            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(intent);
+            Toast.makeText(EditActivity.this, "Não foi possível abrir o produto.", Toast.LENGTH_SHORT).show();
             finish();
             return;
         }
@@ -165,7 +137,7 @@ public class EditActivity extends BaseActivity {
         location = (TextView) findViewById(R.id.editLocation);
         minStock = (TextView) findViewById(R.id.editMinStock);
         unit = (TextView) findViewById(R.id.editUnit);
-        FieldSuggestions.attach(MainActivity.stock,
+        FieldSuggestions.attach(this,
                 (android.widget.AutoCompleteTextView) findViewById(R.id.editCategory),
                 (android.widget.AutoCompleteTextView) findViewById(R.id.editUnit),
                 (android.widget.AutoCompleteTextView) findViewById(R.id.editSupplier));
@@ -194,7 +166,7 @@ public class EditActivity extends BaseActivity {
 
         // Verificar se algum campo obrigatório falhou
         if (!areFieldsInitialized()) {
-            Toast.makeText(this, "Erro ao carregar interface. Por favor, reinicie o aplicativo.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Não foi possível abrir o produto. Tente de novo.", Toast.LENGTH_LONG).show();
             Log.e(TAG, "Critical fields not initialized, closing activity");
             finish();
             return;
@@ -204,7 +176,7 @@ public class EditActivity extends BaseActivity {
 
         // Carregar dados do produto com tratamento de erro
         if (!getItemValuesByName(productName)) {
-            Toast.makeText(EditActivity.this, "Erro ao carregar dados do produto.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(EditActivity.this, "Não foi possível abrir o produto. Tente de novo.", Toast.LENGTH_SHORT).show();
             finish();
             return;
         }
@@ -214,22 +186,12 @@ public class EditActivity extends BaseActivity {
 
         this.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
 
-        // Inicializar launchers para Activity Results
-        initializeActivityResultLaunchers();
-
-        // Criar diretório de imagens no armazenamento interno da app
-        initializeImageFolder();
-
         // Restaurar estado salvo se existir
         if (savedInstanceState != null) {
             String savedPhotoPath = savedInstanceState.getString(STATE_PHOTO_PATH);
-            String savedPhotoName = savedInstanceState.getString(STATE_LAST_PHOTO_NAME);
             
             if (savedPhotoPath != null) {
                 newPhotoPath = savedPhotoPath;
-            }
-            if (savedPhotoName != null) {
-                lastPhotoName = savedPhotoName;
             }
             if (savedInstanceState.getBoolean(STATE_REMOVE_PHOTO, false)) {
                 removeCurrentPhoto();
@@ -237,32 +199,39 @@ public class EditActivity extends BaseActivity {
             
             // Se havia uma foto nova não salva, exibi-la
             if (newPhotoPath != null && !newPhotoPath.isEmpty()) {
-                try {
-                    File photoFile = new File(newPhotoPath);
-                    if (photoFile.exists()) {
-                        displayPhoto(newPhotoPath);
-                    } else if (newPhotoPath.startsWith("content://")) {
-                        displayPhotoFromUri(Uri.parse(newPhotoPath));
-                    }
-                } catch (Exception e) {
-                    Log.e(TAG, "Error restoring photo from saved state", e);
-                }
+                displayPhoto(newPhotoPath);
             }
         }
+        // Depois do estado guardado: uma foto que ficou pronta enquanto a tela
+        // era recriada chega aqui mesmo, e é mais nova que a do estado.
+        foto = new FotoDoFormulario(this, savedInstanceState, caminho -> {
+            removePhoto = false;
+            newPhotoPath = caminho;
+            fotoTrocada = true;
+            if (discardGuard != null) discardGuard.markDirty();
+            displayPhoto(caminho);
+        }, codigo -> {
+            Analytics.track(this, "barcode.scanned", Analytics.props("context", "edit"));
+            barcode.setText(codigo);
+        });
 
+        SALVAR.acompanhar(this, this::salvou);
     }
 
-    /**
-     * Inicializa o diretório de imagens
-     */
-    private void initializeImageFolder() {
-        imagesFolder = PhotoPathHelper.getImagesFolder(this);
-        if (imagesFolder == null) {
-            Log.e(TAG, "CRITICAL: Failed to initialize images folder");
-            Toast.makeText(this, "Erro crítico: Não foi possível inicializar pasta de imagens", Toast.LENGTH_LONG).show();
-        } else {
-            Log.d(TAG, "Images folder initialized at: " + imagesFolder.getAbsolutePath());
+    @Override
+    protected void onPause() {
+        if (isFinishing()) {
+            SALVAR.esquecer();
         }
+        if (foto != null) foto.pausou();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        SALVAR.largar(this);
+        if (foto != null) foto.largar();
+        super.onDestroy();
     }
 
     @Override
@@ -272,9 +241,8 @@ public class EditActivity extends BaseActivity {
         if (newPhotoPath != null) {
             outState.putString(STATE_PHOTO_PATH, newPhotoPath);
         }
-        if (lastPhotoName != null) {
-            outState.putString(STATE_LAST_PHOTO_NAME, lastPhotoName);
-        }
+        if (discardGuard != null) discardGuard.guardar(outState);
+        if (foto != null) foto.guardar(outState);
         outState.putBoolean(STATE_REMOVE_PHOTO, removePhoto);
     }
 
@@ -298,82 +266,6 @@ public class EditActivity extends BaseActivity {
         }
     }
     
-    /**
-     * Inicializa os launchers para capturar resultados de câmera, galeria e permissões
-     */
-    private void initializeActivityResultLaunchers() {
-        // Launcher para câmera com tratamento robusto de erros
-        cameraLauncher = registerForActivityResult(
-            new ActivityResultContracts.StartActivityForResult(),
-            result -> {
-                try {
-                    Log.d(TAG, "Camera result received - resultCode: " + result.getResultCode());
-                    
-                    if (result.getResultCode() == RESULT_OK) {
-                        handleCameraResult();
-                    } else if (result.getResultCode() == RESULT_CANCELED) {
-                        Log.d(TAG, "Camera operation canceled by user");
-                        Toast.makeText(this, "Captura de foto cancelada", Toast.LENGTH_SHORT).show();
-                        // Limpar estado da foto não capturada
-                        lastPhotoName = null;
-                    } else {
-                        Log.w(TAG, "Camera returned unexpected result code: " + result.getResultCode());
-                        Toast.makeText(this, "Erro ao capturar foto", Toast.LENGTH_SHORT).show();
-                        // Limpar estado inconsistente
-                        lastPhotoName = null;
-                    }
-                } catch (Exception e) {
-                    Log.e(TAG, "Exception in camera launcher callback", e);
-                    Toast.makeText(this, "Erro ao processar resultado da câmera: " + e.getMessage(), Toast.LENGTH_LONG).show();
-                    lastPhotoName = null;
-                }
-            }
-        );
-
-        // Launcher para galeria (Android Photo Picker - não requer permissão)
-        galleryLauncher = registerForActivityResult(
-            new ActivityResultContracts.PickVisualMedia(),
-            uri -> {
-                if (uri != null) {
-                    handleGalleryResult(uri);
-                }
-            }
-        );
-
-        // Launcher para permissão de câmera (única permissão necessária em runtime)
-        cameraPermissionLauncher = registerForActivityResult(
-            new ActivityResultContracts.RequestPermission(),
-            isGranted -> {
-                if (isGranted && pendingCameraLaunch) {
-                    pendingCameraLaunch = false;
-                    openCamera();
-                } else if (pendingCameraLaunch) {
-                    pendingCameraLaunch = false;
-                    Toast.makeText(this, "Permissão de câmera necessária para tirar fotos", Toast.LENGTH_LONG).show();
-                }
-            }
-        );
-
-        // Launcher para scanner de código de barras
-        barcodeLauncher = registerForActivityResult(
-            new ScanContract(),
-            result -> {
-                if (result.getContents() != null) {
-                    if (barcode != null) {
-                        Analytics.track(this, "barcode.scanned", Analytics.props("context", "edit"));
-                        barcode.setText(result.getContents());
-                        Toast.makeText(this, "Código de barras: " + result.getContents(), Toast.LENGTH_SHORT).show();
-                    } else {
-                        Log.e(TAG, "barcode field is null when trying to set barcode value");
-                        Toast.makeText(this, "Erro: Campo de código de barras não disponível", Toast.LENGTH_SHORT).show();
-                    }
-                } else {
-                    Toast.makeText(this, "Scan cancelado", Toast.LENGTH_SHORT).show();
-                }
-            }
-        );
-    }
-
     /**
      * Normaliza uma quantidade armazenada para exibição no campo de edição:
      * remove o ".0" de inteiros e não usa separador de milhar (o texto é
@@ -468,38 +360,6 @@ public class EditActivity extends BaseActivity {
     }
 
     /**
-     * Garante que o banco de dados está inicializado
-     * @return true se o banco de dados está disponível, false caso contrário
-     */
-    private boolean ensureDatabaseInitialized() {
-        try {
-            // Verificar se MainActivity.stock está inicializado
-            if (MainActivity.stock != null && MainActivity.stock.isOpen()) {
-                return true;
-            }
-
-            // Tentar inicializar se MainActivity.instance está disponível
-            if (MainActivity.instance != null) {
-                MainActivity.instance.openOrCreateDB();
-                return MainActivity.stock != null && MainActivity.stock.isOpen();
-            }
-
-            // Se não conseguiu, tentar abrir diretamente
-            Log.w(TAG, "MainActivity.stock is null, attempting to initialize database");
-            SQLiteDatabase db = LocalDb.open(this);
-            if (db != null && db.isOpen()) {
-                MainActivity.stock = db;
-                return true;
-            }
-            
-            return false;
-        } catch (Exception e) {
-            Log.e(TAG, "Error ensuring database initialized", e);
-            return false;
-        }
-    }
-
-    /**
      * Busca os valores do produto por nome usando query parametrizada (segura contra SQL injection)
      * @param productName Nome do produto
      * @return true se os dados foram carregados com sucesso, false caso contrário
@@ -510,7 +370,14 @@ public class EditActivity extends BaseActivity {
             return false;
         }
 
-        productUuid = new ProductRepository(MainActivity.stock).findUuidByName(productName);
+        final SQLiteDatabase db;
+        try {
+            db = MainActivity.banco(this);
+        } catch (RuntimeException e) {
+            Log.e(TAG, "falha ao abrir o banco", e);
+            return false;
+        }
+        productUuid = new ProductRepository(db).findUuidByName(productName);
         if (productUuid == null) {
             Log.e(TAG, "Produto sem identificador: " + productName);
             return false;
@@ -518,7 +385,7 @@ public class EditActivity extends BaseActivity {
 
         Cursor cursor = null;
         try {
-            cursor = MainActivity.stock.rawQuery(
+            cursor = db.rawQuery(
                 "SELECT description, amount, value, photo, category, sku, barcode, supplier, location, min_stock, unit, cost, unit_weight_kg "
                     + "FROM Estoque WHERE uuid=?",
                 new String[]{productUuid}
@@ -588,15 +455,11 @@ public class EditActivity extends BaseActivity {
                                     newPhotoPath = migrated;
                                     ContentValues photoUpdate = new ContentValues();
                                     photoUpdate.put("photo", migrated);
-                                    MainActivity.stock.update("Estoque", photoUpdate, "uuid=?", new String[]{productUuid});
+                                    db.update("Estoque", photoUpdate, "uuid=?", new String[]{productUuid});
                                 }
                             }
                             ImageLoadHelper.loadFormPhoto(this, displayPath, photo);
-                            if (PhotoPathHelper.isContentUri(displayPath)) {
-                                setupPhotoClickListenerUri(Uri.parse(displayPath));
-                            } else {
-                                setupPhotoClickListener(displayPath);
-                            }
+                            abrirAoTocar(displayPath);
                         }
                     } catch (Exception e) {
                         Log.e(TAG, "Error loading photo", e);
@@ -610,7 +473,6 @@ public class EditActivity extends BaseActivity {
             }
         } catch (Exception e) {
             Log.e(TAG, "Error loading product data", e);
-            Toast.makeText(this, "Erro ao carregar dados do produto: " + e.getMessage(), Toast.LENGTH_SHORT).show();
             return false;
         } finally {
             if (cursor != null) {
@@ -625,8 +487,11 @@ public class EditActivity extends BaseActivity {
         // Depois do onCreate, que já preencheu os campos com o produto: a
         // partir daqui qualquer mudança conta como alteração não salva.
         discardGuard = new DiscardGuard(this, "Descartar alterações?");
-        discardGuard.watch(name, amount, value, description, category, sku, barcode, supplier,
+        discardGuard.watch(name, amount, value, cost, description, category, sku, barcode, supplier,
                 location, minStock, unit, (TextView) findViewById(R.id.editWeight));
+        // Tela recriada com alterações por salvar: Voltar continua perguntando.
+        discardGuard.recuperar(savedInstanceState);
+        if (fotoTrocada) discardGuard.markDirty();
         WeightField.bind(this, findViewById(R.id.editWeightLayout), unit);
 
         if (getIntent() != null && getIntent().getBooleanExtra("fixQuantity", false) && amountLayout != null) {
@@ -645,21 +510,7 @@ public class EditActivity extends BaseActivity {
 
     public void editProduct(View v) {
 
-        // Verificar se os campos foram inicializados
-        if (!areFieldsInitialized()) {
-            Toast.makeText(EditActivity.this, "Erro: Campos não foram carregados corretamente. Por favor, tente novamente.", Toast.LENGTH_LONG).show();
-            Log.e(TAG, "Fields not initialized in editProduct");
-            finish();
-            return;
-        }
-
-        if (!isValid()) {
-            return;
-        }
-
-        // Verificar se o banco de dados está disponível
-        if (!ensureDatabaseInitialized()) {
-            Toast.makeText(EditActivity.this, "Erro: Banco de dados não disponível.", Toast.LENGTH_SHORT).show();
+        if (SALVAR.emAndamento() || (ajuste != null && ajuste.isShowing()) || !isValid()) {
             return;
         }
 
@@ -677,6 +528,8 @@ public class EditActivity extends BaseActivity {
         }
     }
 
+    private AlertDialog ajuste;
+
     private void promptAdjustmentNote(double targetAmount) {
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
@@ -689,7 +542,7 @@ public class EditActivity extends BaseActivity {
                         | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         final EditText inputNote = noteLayout.getEditText();
 
-        new AlertDialog.Builder(this)
+        ajuste = new AlertDialog.Builder(this)
                 .setTitle("Quantidade alterada")
                 .setMessage("De " + formatAmountForEdit(Quantities.forStorage(originalAmount))
                         + " para " + formatAmountForEdit(Quantities.forStorage(targetAmount))
@@ -708,12 +561,11 @@ public class EditActivity extends BaseActivity {
     }
 
     private void saveProduct(double targetAmount, String adjustmentNote) {
-        if (photoBusy) {
+        if (foto.preparando()) {
             Toast.makeText(this, "Preparando a foto… tente salvar em instantes.", Toast.LENGTH_SHORT).show();
             return;
         }
-        try {
-            ContentValues updateValues = new ContentValues();
+            final ContentValues updateValues = new ContentValues();
             updateValues.put("name", name.getText().toString().trim());
             String valorDigitado = value.getText().toString().trim();
             updateValues.put("value", valorDigitado.isEmpty() ? "0" : CurrencyHelper.sanitizeForStorage(valorDigitado));
@@ -744,75 +596,71 @@ public class EditActivity extends BaseActivity {
                 updateValues.putNull("photo");
             }
 
-            // Atualização endereçada pelo identificador estável: renomear o
-            // produto deixa de desligá-lo do próprio histórico, e produtos
-            // homônimos deixam de ser alterados juntos.
-            boolean saved;
-            String amountError = null;
-            synchronized (MainActivity.DB_LOCK) {
-                SQLiteDatabase db = MainActivity.stock;
-                db.beginTransaction();
-                try {
-                    saved = new ProductRepository(db).update(productUuid, updateValues);
-                    if (saved) {
+            final android.content.Context app = getApplicationContext();
+            final String uuid = productUuid;
+            final String fotoAntiga = originalPhotoPath != null
+                    && (removePhoto || (newPhotoPath != null && !newPhotoPath.equals(originalPhotoPath)))
+                    ? originalPhotoPath : null;
+            final Salvo salvo = new Salvo();
+            salvo.nome = updateValues.getAsString("name");
+            salvo.minimo = updateValues.getAsString("min_stock");
+            salvo.minimoAntes = originalMinStock;
+            SALVAR.iniciar("Salvando…", () -> {
+                SQLiteDatabase db = MainActivity.banco(app);
+                synchronized (MainActivity.DB_LOCK) {
+                    db.beginTransaction();
+                    try {
+                        // Atualização endereçada pelo identificador estável: renomear o
+                        // produto deixa de desligá-lo do próprio histórico, e produtos
+                        // homônimos deixam de ser alterados juntos.
+                        if (!new ProductRepository(db).update(uuid, updateValues)) {
+                            salvo.recusa = "Este produto não está mais na lista.";
+                            return salvo;
+                        }
                         MovementRepository.Result adjustment = new MovementRepository(db)
-                                .setAbsolute(productUuid, MovementRepository.EDICAO,
-                                        targetAmount, adjustmentNote);
+                                .setAbsolute(uuid, MovementRepository.EDICAO, targetAmount, adjustmentNote);
                         if (!adjustment.success) {
-                            saved = false;
-                            amountError = adjustment.message;
+                            salvo.recusa = adjustment.message != null ? adjustment.message
+                                    : "Não foi possível salvar a quantidade. Tente de novo.";
+                            return salvo;
+                        }
+                        db.setTransactionSuccessful();
+                    } finally {
+                        db.endTransaction();
+                    }
+                    // A foto antiga só some do aparelho se nenhum produto a usa mais.
+                    if (fotoAntiga != null) {
+                        try {
+                            PhotoFiles.deleteIfUnreferenced(db, PhotoPathHelper.getImagesFolder(app), fotoAntiga);
+                        } catch (RuntimeException e) {
+                            // O produto já está salvo: sobrar um arquivo não é erro para a pessoa.
+                            Log.w(TAG, "foto antiga não removida", e);
                         }
                     }
-                    if (saved) {
-                        db.setTransactionSuccessful();
-                    }
-                } finally {
-                    db.endTransaction();
                 }
-            }
-
-            if (amountError != null) {
-                Toast.makeText(EditActivity.this, amountError, Toast.LENGTH_LONG).show();
-                return;
-            }
-
-            if (saved) {
-                // A foto antiga só some do aparelho se nenhum produto a usa mais.
-                if (originalPhotoPath != null
-                        && (removePhoto || (newPhotoPath != null && !newPhotoPath.equals(originalPhotoPath)))) {
-                    synchronized (MainActivity.DB_LOCK) {
-                        PhotoFiles.deleteIfUnreferenced(MainActivity.stock,
-                                PhotoPathHelper.getImagesFolder(this), originalPhotoPath);
-                    }
+                return salvo;
+            }, feito -> {
+                if (feito == null || feito.recusa != null) {
+                    return;
                 }
-                Analytics.track(this, "product.updated");
-                AvisoEstoque.minimoDefinido(this, originalMinStock, updateValues.getAsString("min_stock"));
-                setResult(RESULT_OK);
+                Analytics.track(app, "product.updated");
+                AvisoEstoque.minimoDefinido(app, feito.minimoAntes, feito.minimo);
                 if (MainActivity.instance != null) {
                     // Busca e filtro ficam; a lista rola até o produto editado.
-                    MainActivity.instance.showProductAfterSave(name.getText().toString().trim(), false);
+                    MainActivity.instance.showProductAfterSave(feito.nome, false);
                 }
+                Carga.fora(() -> LowStockScheduler.checkAndScheduleNotifications(app));
+            });
+    }
 
-                // A confirmação aparece na lista, ao voltar (MainActivity).
-                
-                // Verificar e agendar notificações de estoque baixo
-                try {
-                    LowStockScheduler.checkAndScheduleNotifications(this);
-                } catch (Exception e) {
-                    Log.e(TAG, "Error checking low stock notifications", e);
-                }
-
-                finish();
-            } else {
-                Toast.makeText(EditActivity.this, "Erro: Produto não encontrado para atualização.", Toast.LENGTH_SHORT).show();
-                Log.w(TAG, "No rows affected when updating product: " + productName);
-            }
-
-        } catch (Exception e) {
-            Log.e(TAG, "Error updating product", e);
-            Toast.makeText(EditActivity.this, "Erro ao atualizar produto: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+    private void salvou(Salvo feito) {
+        if (feito == null || feito.recusa != null) {
+            Feedback.show(this, feito == null ? "Não foi possível salvar o produto. Tente de novo." : feito.recusa);
+            return;
         }
-
+        // A confirmação aparece na lista, ao voltar (MainActivity).
+        setResult(RESULT_OK);
+        finish();
     }
 
     public boolean isValid() {
@@ -820,16 +668,21 @@ public class EditActivity extends BaseActivity {
         // Verificação adicional de segurança
         if (!areFieldsInitialized()) {
             Log.e(TAG, "Cannot validate: fields not initialized");
-            Toast.makeText(this, "Erro interno: campos não inicializados.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Não foi possível salvar. Tente de novo.", Toast.LENGTH_LONG).show();
             return false;
         }
 
         boolean nameOk;
         try {
-            String nameText = name.getText().toString();
-            nameOk = FormValidation.check(nameLayout,
-                    nameText == null || nameText.isEmpty() || nameText.equals("null"),
+            String nameText = name.getText().toString().trim();
+            nameOk = FormValidation.check(nameLayout, nameText.isEmpty() || nameText.equals("null"),
                     "Informe o nome do produto.");
+            // Só ao trocar o nome: quem já tem dois iguais precisa conseguir editá-los.
+            if (nameOk && !nameText.equals(productName)) {
+                nameOk = FormValidation.check(nameLayout,
+                        new ProductRepository(MainActivity.banco(this)).nameTakenByOther(nameText, productUuid),
+                        "Já existe um produto com este nome.");
+            }
         } catch (Exception e) {
             Log.e(TAG, "Error validating product name", e);
             nameOk = FormValidation.check(nameLayout, true, "Não foi possível validar o nome.");
@@ -883,353 +736,37 @@ public class EditActivity extends BaseActivity {
 
         boolean allValid = nameOk && amountOk && valueOk;
         if (!allValid) {
-            FormValidation.focusFirstError(scrollView, nameLayout, amountLayout, valueLayout);
+            FormValidation.focusFirstError(scrollView, nameLayout, amountLayout, unitLayout, valueLayout);
         }
         return allValid;
 
     }
 
     public void editTakeCameraPhoto(View v) {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
-                != PackageManager.PERMISSION_GRANTED) {
-            pendingCameraLaunch = true;
-            cameraPermissionLauncher.launch(Manifest.permission.CAMERA);
-            return;
-        }
-        openCamera();
+        foto.tirar();
     }
 
     public void editTakeGalleryPhoto(View v) {
-        // O Android Photo Picker não exige permissão de acesso à mídia (API 19+ via AndroidX)
-        openGallery();
+        foto.daGaleria();
     }
 
-    /**
-     * Abre a câmera usando FileProvider com validações robustas
-     */
-    private void openCamera() {
-        Log.d(TAG, "openCamera called");
-        
-        try {
-            // Validação crítica 1: verificar e inicializar pasta de imagens
-            if (imagesFolder == null) {
-                Log.w(TAG, "imagesFolder is null in openCamera, reinitializing");
-                initializeImageFolder();
-                
-                if (imagesFolder == null) {
-                    Log.e(TAG, "CRITICAL: Failed to initialize imagesFolder in openCamera");
-                    Toast.makeText(this, "Erro crítico: Não foi possível criar pasta de imagens", Toast.LENGTH_LONG).show();
-                    return;
-                }
-                Log.d(TAG, "imagesFolder reinitialized: " + imagesFolder.getAbsolutePath());
-            }
-            
-            // Validação crítica 2: verificar se imagesFolder é válido
-            if (!imagesFolder.exists()) {
-                Log.w(TAG, "imagesFolder does not exist, creating: " + imagesFolder.getAbsolutePath());
-                boolean created = imagesFolder.mkdirs();
-                if (!created) {
-                    Log.e(TAG, "CRITICAL: Failed to create imagesFolder in openCamera");
-                    Toast.makeText(this, "Erro crítico: Não foi possível criar pasta de imagens", Toast.LENGTH_LONG).show();
-                    return;
-                }
-            }
-
-            Intent cameraIntent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
-
-            // Gerar nome único para a foto com validação
-            String timeStamp = null;
-            try {
-                timeStamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(new Date());
-            } catch (Exception e) {
-                Log.e(TAG, "Error formatting timestamp, using fallback", e);
-                timeStamp = String.valueOf(System.currentTimeMillis());
-            }
-            
-            lastPhotoName = "es_" + timeStamp + ".jpg";
-            Log.d(TAG, "Generated photo name: " + lastPhotoName);
-            
-            // Validação crítica 3: criar arquivo com verificação de nulos
-            File imageFile = null;
-            try {
-                imageFile = new File(imagesFolder, lastPhotoName);
-            } catch (NullPointerException e) {
-                Log.e(TAG, "CRITICAL: NullPointerException creating imageFile - imagesFolder: " 
-                        + imagesFolder + ", lastPhotoName: " + lastPhotoName, e);
-                Toast.makeText(this, "Erro crítico ao preparar arquivo de foto", Toast.LENGTH_LONG).show();
-                // Limpar estado inconsistente
-                lastPhotoName = null;
-                return;
-            }
-            
-            if (imageFile == null) {
-                Log.e(TAG, "CRITICAL: imageFile is null after creation");
-                Toast.makeText(this, "Erro crítico ao preparar arquivo de foto", Toast.LENGTH_LONG).show();
-                lastPhotoName = null;
-                return;
-            }
-
-            Log.d(TAG, "Creating photo file at: " + imageFile.getAbsolutePath());
-
-            // Usar FileProvider para criar URI segura com validação
-            Uri photoUri = null;
-            try {
-                photoUri = FileProvider.getUriForFile(
-                    this,
-                    getApplicationContext().getPackageName() + ".fileprovider",
-                    imageFile
-                );
-            } catch (IllegalArgumentException e) {
-                Log.e(TAG, "FileProvider error - check fileprovider configuration and file paths", e);
-                Toast.makeText(this, "Erro de configuração ao preparar câmera", Toast.LENGTH_LONG).show();
-                lastPhotoName = null;
-                return;
-            } catch (NullPointerException e) {
-                Log.e(TAG, "CRITICAL: NullPointerException in FileProvider.getUriForFile", e);
-                Toast.makeText(this, "Erro crítico ao preparar câmera", Toast.LENGTH_LONG).show();
-                lastPhotoName = null;
-                return;
-            }
-            
-            if (photoUri == null) {
-                Log.e(TAG, "CRITICAL: photoUri is null from FileProvider");
-                Toast.makeText(this, "Erro ao preparar câmera", Toast.LENGTH_LONG).show();
-                lastPhotoName = null;
-                return;
-            }
-            
-            Log.d(TAG, "Photo URI created: " + photoUri);
-
-            cameraIntent.putExtra(MediaStore.EXTRA_OUTPUT, photoUri);
-            cameraIntent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            cameraIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-
-            try {
-                cameraLauncher.launch(cameraIntent);
-                Log.d(TAG, "Camera intent launched successfully with photo name: " + lastPhotoName);
-            } catch (android.content.ActivityNotFoundException e) {
-                Log.e(TAG, "No camera app available", e);
-                Toast.makeText(this, "Nenhum aplicativo de câmera disponível", Toast.LENGTH_LONG).show();
-                lastPhotoName = null;
-            } catch (Exception e) {
-                Log.e(TAG, "Error launching camera intent", e);
-                Toast.makeText(this, "Erro ao abrir aplicativo de câmera", Toast.LENGTH_LONG).show();
-                lastPhotoName = null;
-            }
-
-        } catch (SecurityException e) {
-            Log.e(TAG, "SecurityException in openCamera - permission denied", e);
-            Toast.makeText(this, "Erro de permissão. Verifique as permissões do app.", Toast.LENGTH_LONG).show();
-            lastPhotoName = null;
-        } catch (Exception e) {
-            Log.e(TAG, "Unexpected exception in openCamera: " + e.getClass().getName(), e);
-            Toast.makeText(this, "Erro inesperado ao abrir câmera: " + e.getMessage(), Toast.LENGTH_LONG).show();
-            lastPhotoName = null;
-        }
+    public void scanBarcode(View v) {
+        foto.lerCodigo();
     }
 
-    /**
-     * Abre a galeria de fotos
-     */
-    private void openGallery() {
-        galleryLauncher.launch(new PickVisualMediaRequest.Builder()
-                .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
-                .build());
-    }
-
-    /**
-     * Processa o resultado da câmera com verificações de segurança robustas
-     */
-    private void handleCameraResult() {
-        Log.d(TAG, "handleCameraResult called");
-        
-        try {
-            // Validação crítica 1: verificar se imagesFolder está inicializado
-            if (imagesFolder == null) {
-                Log.e(TAG, "CRITICAL: imagesFolder is null in handleCameraResult, attempting to reinitialize");
-                initializeImageFolder();
-                
-                // Verificação dupla após reinicialização
-                if (imagesFolder == null) {
-                    Log.e(TAG, "CRITICAL: imagesFolder still null after reinitialization");
-                    Toast.makeText(this, "Erro crítico: Pasta de imagens não disponível", Toast.LENGTH_LONG).show();
-                    return;
-                }
-                Log.d(TAG, "imagesFolder reinitialized successfully: " + imagesFolder.getAbsolutePath());
-            }
-            
-            // Validação crítica 2: verificar se lastPhotoName está definido
-            if (lastPhotoName == null || lastPhotoName.trim().isEmpty()) {
-                Log.e(TAG, "CRITICAL: lastPhotoName is null or empty - lastPhotoName: " + lastPhotoName);
-                Toast.makeText(this, "Erro crítico: Nome da foto não foi definido corretamente", Toast.LENGTH_LONG).show();
-                return;
-            }
-            
-            // Validação crítica 3: verificar se imagesFolder é um diretório válido
-            if (!imagesFolder.exists()) {
-                Log.w(TAG, "imagesFolder does not exist, attempting to create: " + imagesFolder.getAbsolutePath());
-                boolean created = imagesFolder.mkdirs();
-                if (!created) {
-                    Log.e(TAG, "CRITICAL: Failed to create imagesFolder");
-                    Toast.makeText(this, "Erro crítico: Não foi possível criar pasta de imagens", Toast.LENGTH_LONG).show();
-                    return;
-                }
-            }
-            
-            if (!imagesFolder.isDirectory()) {
-                Log.e(TAG, "CRITICAL: imagesFolder is not a directory: " + imagesFolder.getAbsolutePath());
-                Toast.makeText(this, "Erro crítico: Caminho de imagens inválido", Toast.LENGTH_LONG).show();
-                return;
-            }
-
-            // Log detalhado para debug
-            Log.d(TAG, "Creating File with - imagesFolder: " + imagesFolder.getAbsolutePath() 
-                    + ", lastPhotoName: " + lastPhotoName);
-
-            // Criar o arquivo com validações - agora com verificações completas
-            File imgFile = null;
-            try {
-                imgFile = new File(imagesFolder, lastPhotoName);
-            } catch (NullPointerException e) {
-                Log.e(TAG, "CRITICAL: NullPointerException when creating File - imagesFolder: " 
-                        + imagesFolder + ", lastPhotoName: " + lastPhotoName, e);
-                Toast.makeText(this, "Erro crítico ao criar referência para foto", Toast.LENGTH_LONG).show();
-                return;
-            }
-            
-            // Validação adicional do arquivo criado
-            if (imgFile == null) {
-                Log.e(TAG, "CRITICAL: imgFile is null after creation");
-                Toast.makeText(this, "Erro crítico: Arquivo de foto não foi criado", Toast.LENGTH_LONG).show();
-                return;
-            }
-            
-            Log.d(TAG, "Checking for photo at: " + imgFile.getAbsolutePath() + ", exists: " + imgFile.exists());
-
-            // Verificar se a foto foi salva
-            if (imgFile.exists() && imgFile.length() > 0) {
-                // Reduz e recodifica (WebP, até 1280 px / 250 KB) fora da thread
-                // principal; sem isso a foto de 12 MP ficaria como está.
-                photoBusy = true;
-                ImageOptimizer.importCameraFileAsync(this, imgFile, path -> {
-                    photoBusy = false;
-                    if (isFinishing() || isDestroyed()) {
-                        return;
-                    }
-                    removePhoto = false;
-                    newPhotoPath = path;
-                    if (discardGuard != null) discardGuard.markDirty();
-                    displayPhoto(newPhotoPath);
-                    Log.d(TAG, "Photo saved successfully at: " + newPhotoPath);
-                    Toast.makeText(this, "Foto capturada com sucesso", Toast.LENGTH_SHORT).show();
-                });
-            } else {
-                Log.e(TAG, "Photo file does not exist or is empty at: " + imgFile.getAbsolutePath() 
-                        + ", exists: " + imgFile.exists() 
-                        + ", length: " + (imgFile.exists() ? imgFile.length() : "N/A"));
-                Toast.makeText(this, "Erro: Foto não foi salva pela câmera. Tente novamente.", Toast.LENGTH_LONG).show();
-            }
-            
-        } catch (SecurityException e) {
-            Log.e(TAG, "SecurityException in handleCameraResult - permission denied", e);
-            Toast.makeText(this, "Erro de permissão ao acessar foto. Verifique as permissões do app.", Toast.LENGTH_LONG).show();
-        } catch (IllegalArgumentException e) {
-            Log.e(TAG, "IllegalArgumentException in handleCameraResult - invalid path", e);
-            Toast.makeText(this, "Erro: Caminho de arquivo inválido", Toast.LENGTH_LONG).show();
-        } catch (Exception e) {
-            Log.e(TAG, "Unexpected exception in handleCameraResult: " + e.getClass().getName(), e);
-            Toast.makeText(this, "Erro inesperado ao processar foto: " + e.getMessage(), Toast.LENGTH_LONG).show();
-        }
-    }
-
-    /**
-     * Processa o resultado da galeria
-     */
-    private void handleGalleryResult(Uri selectedImage) {
-        if (selectedImage == null) {
-            Toast.makeText(this, "Erro ao carregar esta imagem", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        // O Photo Picker concede acesso temporário à URI; copiamos para a pasta
-        // do app para que a imagem permaneça disponível nas próximas sessões.
-        // A cópia passa pelo otimizador (fora da thread principal).
-        photoBusy = true;
-        ImageOptimizer.importUriAsync(this, selectedImage, copiedPath -> {
-            photoBusy = false;
-            if (isFinishing() || isDestroyed()) {
-                return;
-            }
-            if (copiedPath != null) {
-                removePhoto = false;
-                newPhotoPath = copiedPath;
-                if (discardGuard != null) discardGuard.markDirty();
-                displayPhoto(copiedPath);
-            } else {
-                Toast.makeText(this, "Erro ao carregar imagem", Toast.LENGTH_SHORT).show();
-            }
-        });
-    }
-
-    /**
-     * Exibe a foto no ImageView a partir de um caminho de arquivo
-     */
     private void displayPhoto(String photoPath) {
-        try {
-            if (photo == null) {
-                Log.e(TAG, "photo is null, cannot display photo");
-                Toast.makeText(this, "Erro: Campo de foto não disponível", Toast.LENGTH_SHORT).show();
-                return;
-            }
-
+        if (PhotoPathHelper.isContentUri(photoPath)) {
+            ImageLoadHelper.loadFormPhotoFromUri(this, Uri.parse(photoPath), photo);
+        } else {
             ImageLoadHelper.loadFormPhoto(this, photoPath, photo);
-            showRemovePhotoButton(true);
-            
-            setupPhotoClickListener(photoPath);
-        } catch (Exception e) {
-            Toast.makeText(this, ERROR_DISPLAY_PHOTO, Toast.LENGTH_SHORT).show();
-            Log.e(TAG, ERROR_DISPLAY_PHOTO, e);
         }
+        showRemovePhotoButton(true);
+        abrirAoTocar(photoPath);
     }
 
-    /**
-     * Exibe a foto no ImageView a partir de uma URI
-     */
-    private void displayPhotoFromUri(Uri uri) {
-        try {
-            if (photo == null) {
-                Log.e(TAG, "photo is null, cannot display photo from URI");
-                Toast.makeText(this, "Erro: Campo de foto não disponível", Toast.LENGTH_SHORT).show();
-                return;
-            }
-
-            ImageLoadHelper.loadFormPhotoFromUri(this, uri, photo);
-            
-            setupPhotoClickListenerUri(uri);
-        } catch (Exception e) {
-            Toast.makeText(this, ERROR_DISPLAY_PHOTO, Toast.LENGTH_SHORT).show();
-            Log.e(TAG, ERROR_DISPLAY_PHOTO, e);
-        }
-    }
-
-    private void setupPhotoClickListener(String photoPath) {
-        if (photo == null) {
-            Log.e(TAG, "photo is null, cannot setup click listener");
-            return;
-        }
-        // Foto em tela cheia, dentro do app (zoom por pinça e toque duplo).
-        photo.setOnClickListener(v -> PhotoViewer.show(EditActivity.this, photoPath, currentTitle()));
-    }
-
-    /**
-     * Configura o listener para visualizar a foto em tela cheia (versão URI)
-     */
-    private void setupPhotoClickListenerUri(Uri uri) {
-        if (photo == null) {
-            Log.e(TAG, "photo is null, cannot setup click listener for URI");
-            return;
-        }
-        photo.setOnClickListener(v -> PhotoViewer.show(EditActivity.this, uri == null ? null : uri.toString(), currentTitle()));
+    /** Foto em tela cheia, dentro do app (zoom por pinça e toque duplo). */
+    private void abrirAoTocar(String photoPath) {
+        photo.setOnClickListener(v -> PhotoViewer.show(this, photoPath, currentTitle()));
     }
 
     /** Nome do produto para o título do visualizador (o digitado, se já mudou). */
@@ -1237,21 +774,4 @@ public class EditActivity extends BaseActivity {
         CharSequence typed = name == null ? null : name.getText();
         return typed != null && typed.length() > 0 ? typed.toString() : productName;
     }
-
-    /**
-     * Inicia o scanner de código de barras
-     */
-    public void scanBarcode(View v) {
-        ScanOptions options = new ScanOptions();
-        options.setDesiredBarcodeFormats(ScanOptions.ALL_CODE_TYPES);
-        options.setPrompt("Escaneie o código de barras");
-        options.setCameraId(0);
-        options.setBeepEnabled(true);
-        options.setBarcodeImageEnabled(false);
-        options.setOrientationLocked(false);
-        options.setCaptureActivity(ScannerActivity.class);
-        
-        barcodeLauncher.launch(options);
-    }
-
 }

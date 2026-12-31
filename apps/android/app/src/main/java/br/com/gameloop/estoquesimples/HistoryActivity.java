@@ -2,12 +2,10 @@ package br.com.gameloop.estoquesimples;
 
 import br.com.gameloop.estoquesimples.analytics.Analytics;
 
-import br.com.gameloop.estoquesimples.data.LocalDb;
 import br.com.gameloop.estoquesimples.data.MovementRepository;
 
 import android.database.Cursor;
 import android.os.Bundle;
-import android.util.Log;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.widget.ArrayAdapter;
@@ -15,7 +13,6 @@ import android.widget.AdapterView;
 import android.widget.ListView;
 import android.widget.Spinner;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.appcompat.widget.SearchView;
 
@@ -35,7 +32,35 @@ public class HistoryActivity extends BaseActivity {
     private TextView emptyView;
 
     /** Tudo o que veio do banco, antes de aplicar busca/filtro de tipo. */
-    private final List<HistoryAdapter.HistoryItem> allItems = new ArrayList<>();
+    private List<HistoryAdapter.HistoryItem> allItems = new ArrayList<>();
+    /** O que passou pela busca e pelo filtro; é a lista que o adapter mostra. */
+    private final List<HistoryAdapter.HistoryItem> visiveis = new ArrayList<>();
+    private HistoryAdapter adapter;
+    private Carga carga;
+    /** Quantas vêm na primeira leitura: enchem a tela enquanto o resto chega. */
+    private static final int PRIMEIRAS = 200;
+    /** O histórico inteiro já está na memória. */
+    private boolean completo;
+    private android.os.Parcelable rolagemGuardada;
+    private long sincronizacaoVista;
+    private final br.com.gameloop.estoquesimples.sync.SyncStatus.Listener aoSincronizar = estado -> {
+        if (Tela.viva(this) && !estado.running && estado.finishedAt > sincronizacaoVista) {
+            sincronizacaoVista = estado.finishedAt;
+            if (estado.recebidas > 0) {
+                carregarTudo();
+            }
+        }
+    };
+
+    private static final Operacao<Estorno> ESTORNO = new Operacao<>();
+
+    private static final class Estorno {
+        int feitos;
+        boolean lote;
+        String tipo;
+        /** Por que o estorno único não foi aceito; nulo se deu certo. */
+        String recusa;
+    }
     private String searchQuery = "";
 
     @Override
@@ -49,6 +74,15 @@ public class HistoryActivity extends BaseActivity {
         historyList = (ListView) findViewById(R.id.historyList);
         emptyView = (TextView) findViewById(R.id.emptyHistory);
         historyList.setEmptyView(emptyView);
+        adapter = new HistoryAdapter(this, visiveis);
+        historyList.setAdapter(adapter);
+        historyList.setOnItemClickListener((parent, view, position, id) -> {
+            Object obj = parent.getItemAtPosition(position);
+            if (obj instanceof HistoryAdapter.HistoryItem) {
+                showHistoryDetail((HistoryAdapter.HistoryItem) obj);
+            }
+        });
+        carga = new Carga(this, findViewById(R.id.historyArea));
 
         searchView = findViewById(R.id.historySearchView);
         searchView.setQueryHint("Buscar por produto ou " + Palavras.de(this).um + "...");
@@ -60,8 +94,11 @@ public class HistoryActivity extends BaseActivity {
 
             @Override
             public boolean onQueryTextChange(String newText) {
-                searchQuery = newText == null ? "" : newText.trim();
-                applyFilters();
+                String novo = newText == null ? "" : newText.trim();
+                if (!novo.equals(searchQuery)) {
+                    searchQuery = novo;
+                    filtrarDoTopo();
+                }
                 return true;
             }
         });
@@ -83,7 +120,10 @@ public class HistoryActivity extends BaseActivity {
         typeFilter.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, android.view.View view, int position, long id) {
-                applyFilters();
+                if (position != tipoAplicado) {
+                    tipoAplicado = position;
+                    filtrarDoTopo();
+                }
             }
 
             @Override
@@ -91,7 +131,75 @@ public class HistoryActivity extends BaseActivity {
             }
         });
 
-        loadHistory();
+        if (savedInstanceState != null) {
+            rolagemGuardada = androidx.core.os.BundleCompat.getParcelable(
+                    savedInstanceState, "rolagem", android.os.Parcelable.class);
+        }
+        ESTORNO.acompanhar(this, this::estornou);
+    }
+
+    private int tipoAplicado;
+
+    private void filtrarDoTopo() {
+        if (carga.pronta()) {
+            applyFilters();
+            historyList.setSelection(0);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        sincronizacaoVista = br.com.gameloop.estoquesimples.sync.SyncStatus.current().finishedAt;
+        br.com.gameloop.estoquesimples.sync.SyncStatus.addListener(aoSincronizar);
+        if (completo || rolagemGuardada != null) {
+            carregarTudo();
+            return;
+        }
+        final android.content.Context app = getApplicationContext();
+        carga.pedir(() -> ler(app, PRIMEIRAS), itens -> {
+            completo = itens.size() < PRIMEIRAS;
+            mostrar(itens);
+            if (!completo) {
+                carregarTudo();
+            }
+        });
+    }
+
+    @Override
+    protected void onPause() {
+        br.com.gameloop.estoquesimples.sync.SyncStatus.removeListener(aoSincronizar);
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        ESTORNO.largar(this);
+        super.onDestroy();
+    }
+
+    @Override
+    protected void onSaveInstanceState(@androidx.annotation.NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putParcelable("rolagem", rolagemGuardada != null
+                ? rolagemGuardada : historyList.onSaveInstanceState());
+    }
+
+    private void carregarTudo() {
+        final android.content.Context app = getApplicationContext();
+        carga.pedir(() -> ler(app, 0), itens -> {
+            completo = true;
+            mostrar(itens);
+        });
+    }
+
+    private void mostrar(List<HistoryAdapter.HistoryItem> itens) {
+        allItems = itens;
+        applyFilters();
+        if (rolagemGuardada != null && completo) {
+            historyList.onRestoreInstanceState(rolagemGuardada);
+            rolagemGuardada = null;
+        }
     }
 
     private static boolean casaFiltro(String filtro, HistoryAdapter.HistoryItem item) {
@@ -124,19 +232,12 @@ public class HistoryActivity extends BaseActivity {
         boolean semFiltroTipo = filtroTipo == null || FILTROS_TIPO[0].equals(filtroTipo);
         String buscaLower = MainActivity.fold(searchQuery);
 
-        List<HistoryAdapter.HistoryItem> visiveis = new ArrayList<>();
+        visiveis.clear();
         for (HistoryAdapter.HistoryItem item : allItems) {
             boolean casaTipo = semFiltroTipo || casaFiltro(filtroTipo, item);
             // Mesma regra da Início: sem acento, sem caixa ("moida" acha "Moída").
             // A busca também acha pelo cliente: "maria" lista o que a Maria levou.
-            boolean casaBusca = buscaLower.isEmpty()
-                    || MainActivity.fold(item.getProductName()).contains(buscaLower)
-                    || (item.getCustomerName() != null
-                            && MainActivity.fold(item.getCustomerName()).contains(buscaLower))
-                    || (item.getExtras() != null && item.getExtras().person() != null
-                            && MainActivity.fold(item.getExtras().person()).contains(buscaLower))
-                    || (item.getExtras() != null && item.getExtras().vehicleName != null
-                            && MainActivity.fold(item.getExtras().vehicleName).contains(buscaLower));
+            boolean casaBusca = buscaLower.isEmpty() || item.casaBusca(buscaLower);
             if (casaTipo && casaBusca) {
                 visiveis.add(item);
             }
@@ -145,6 +246,8 @@ public class HistoryActivity extends BaseActivity {
         String vazio;
         if (allItems.isEmpty()) {
             vazio = "Nenhuma movimentação registrada ainda. Entradas, saídas e ajustes aparecem aqui.";
+        } else if (!completo) {
+            vazio = "Procurando nas movimentações mais antigas…";
         } else if (!buscaLower.isEmpty()) {
             vazio = "Nenhuma movimentação de \u201c" + searchQuery.trim() + "\u201d"
                     + (semFiltroTipo ? "." : " em \u201c" + filtroTipo + "\u201d.");
@@ -153,41 +256,31 @@ public class HistoryActivity extends BaseActivity {
         }
         emptyView.setText(vazio);
 
-        historyList.setAdapter(new HistoryAdapter(this, visiveis));
-        historyList.setOnItemClickListener((parent, view, position, id) -> {
-            Object obj = parent.getItemAtPosition(position);
-            if (obj instanceof HistoryAdapter.HistoryItem) {
-                showHistoryDetail((HistoryAdapter.HistoryItem) obj);
-            }
-        });
+        adapter.notifyDataSetChanged();
     }
 
-    private void loadHistory() {
+    /** @param limite quantas ler, das mais novas; 0 lê todas */
+    private static List<HistoryAdapter.HistoryItem> ler(android.content.Context app, int limite) {
+        android.database.sqlite.SQLiteDatabase db = MainActivity.banco(app);
         List<HistoryAdapter.HistoryItem> items = new ArrayList<>();
-
-        // Garantir que o banco de dados esteja inicializado antes de consultar.
-        // Evita NullPointerException quando a Activity é recriada após a morte
-        // do processo e MainActivity.stock ainda está nulo.
-        if (!ensureDatabaseAvailable()) {
-            Log.e("HistoryActivity", "Database not available, cannot load history");
-            Toast.makeText(this, "Não foi possível carregar o histórico no momento.", Toast.LENGTH_LONG).show();
-            allItems.clear();
-            applyFilters();
-            return;
+        // Os produtos de uma vez: a unidade e a exclusão vinham de duas
+        // subconsultas por linha, 24 mil para 12 mil movimentações.
+        java.util.Map<String, String[]> produtos = new java.util.HashMap<>();
+        java.util.Map<String, Double> saldo = new java.util.HashMap<>();
+        try (Cursor c = db.rawQuery("SELECT uuid, unit, deleted_at, amount FROM Estoque WHERE uuid IS NOT NULL", null)) {
+            while (c.moveToNext()) {
+                produtos.put(c.getString(0), new String[]{c.getString(1), c.getString(2)});
+                saldo.put(c.getString(0), CurrencyHelper.parseCurrency(c.getString(3), 0));
+            }
         }
-
         Cursor cursor = null;
         try {
-            cursor = MainActivity.stock.rawQuery(
+            cursor = db.rawQuery(
                     "SELECT h.uuid, h.product_name, h.change_type, h.quantity, h.timestamp, h.note, "
-                            + "h.reverses_uuid, "
-                            + "(SELECT e.unit FROM Estoque e WHERE e.uuid = h.product_uuid) AS unit, "
-                            + "h.product_uuid, h.updated_at, "
-                            + "(SELECT e.deleted_at FROM Estoque e WHERE e.uuid = h.product_uuid) AS product_deleted, "
-                            + "h.customer_name, "
+                            + "h.reverses_uuid, h.product_uuid, h.updated_at, h.customer_name, "
                             + br.com.gameloop.estoquesimples.data.MovementColumns.EXTRAS + " "
                             + "FROM EstoqueHistorico h WHERE h.deleted_at IS NULL "
-                            + "ORDER BY h.timestamp DESC",
+                            + "ORDER BY h.timestamp DESC, h.id DESC" + (limite > 0 ? " LIMIT " + limite : ""),
                     null
             );
 
@@ -200,22 +293,20 @@ public class HistoryActivity extends BaseActivity {
                     long ts = cursor.getLong(4);
                     String note = cursor.getString(5);
                     String reversesUuid = cursor.getString(6);
-                    String unit = cursor.getString(7);
+                    String[] produto = produtos.get(cursor.getString(7));
 
                     HistoryAdapter.HistoryItem item = new HistoryAdapter.HistoryItem(
                             uuid, product, type, qty, ts, note, reversesUuid);
-                    item.setUnit(unit);
-                    item.setProductUuid(cursor.getString(8));
-                    item.setRecordedAt(cursor.isNull(9) ? 0L : cursor.getLong(9));
-                    item.setProductDeleted(!cursor.isNull(10));
-                    item.setCustomerName(cursor.isNull(11) ? null : cursor.getString(11));
-                    item.setExtras(br.com.gameloop.estoquesimples.data.MovementColumns.read(cursor, 12));
+                    item.setUnit(produto == null ? null : produto[0]);
+                    item.setProductUuid(cursor.getString(7));
+                    item.setRecordedAt(cursor.isNull(8) ? 0L : cursor.getLong(8));
+                    item.setProductDeleted(produto != null && produto[1] != null);
+                    item.setCustomerName(cursor.isNull(9) ? null : cursor.getString(9));
+                    item.setExtras(br.com.gameloop.estoquesimples.data.MovementColumns.read(cursor, 10));
+                    item.prepararBusca();
                     items.add(item);
                 } while (cursor.moveToNext());
             }
-        } catch (Exception e) {
-            Log.e("HistoryActivity", "Error loading history", e);
-            Toast.makeText(this, "Erro ao carregar o histórico.", Toast.LENGTH_LONG).show();
         } finally {
             if (cursor != null) {
                 try {
@@ -225,11 +316,8 @@ public class HistoryActivity extends BaseActivity {
         }
 
         marcarEstornadas(items);
-        calcularSaldos(items);
-
-        allItems.clear();
-        allItems.addAll(items);
-        applyFilters();
+        calcularSaldos(items, saldo);
+        return items;
     }
 
     /**
@@ -237,24 +325,8 @@ public class HistoryActivity extends BaseActivity {
      * saldo; ele é refeito de trás para frente a partir do saldo atual de cada
      * produto, desfazendo o efeito de cada movimentação mais nova.
      */
-    private void calcularSaldos(List<HistoryAdapter.HistoryItem> items) {
-        java.util.Map<String, Double> saldo = new java.util.HashMap<>();
-        Cursor c = null;
-        try {
-            c = MainActivity.stock.rawQuery("SELECT uuid, amount FROM Estoque WHERE uuid IS NOT NULL", null);
-            while (c != null && c.moveToNext()) {
-                saldo.put(c.getString(0), CurrencyHelper.parseCurrency(c.getString(1), 0));
-            }
-        } catch (Exception e) {
-            Log.e("HistoryActivity", "Error computing balances", e);
-            return;
-        } finally {
-            if (c != null) {
-                try {
-                    c.close();
-                } catch (Exception ignored) {}
-            }
-        }
+    private static void calcularSaldos(List<HistoryAdapter.HistoryItem> items,
+                                       java.util.Map<String, Double> saldo) {
         // items vêm do mais novo para o mais antigo
         for (HistoryAdapter.HistoryItem item : items) {
             String pid = item.getProductUuid();
@@ -264,32 +336,6 @@ public class HistoryActivity extends BaseActivity {
             double depois = saldo.get(pid);
             item.setBalanceAfter(depois);
             saldo.put(pid, depois - MovementRepository.signedQuantity(item.getType(), item.getQuantity()));
-        }
-    }
-
-    /**
-     * Garante que o banco de dados está disponível e aberto, tentando
-     * reinicializá-lo se necessário (process death, navegação direta, etc.).
-     */
-    private boolean ensureDatabaseAvailable() {
-        try {
-            if (MainActivity.stock != null && MainActivity.stock.isOpen()) {
-                return true;
-            }
-
-            if (MainActivity.instance != null) {
-                MainActivity.instance.openOrCreateDB();
-                if (MainActivity.stock != null && MainActivity.stock.isOpen()) {
-                    return true;
-                }
-            }
-
-            // Última tentativa: abrir o banco diretamente a partir desta Activity
-            MainActivity.stock = LocalDb.open(this);
-            return MainActivity.stock != null && MainActivity.stock.isOpen();
-        } catch (Exception e) {
-            Log.e("HistoryActivity", "Error ensuring database availability", e);
-            return false;
         }
     }
 
@@ -380,7 +426,7 @@ public class HistoryActivity extends BaseActivity {
      * o detalhe de cada item para descobrir que ele não vale mais para o
      * saldo atual.
      */
-    private void marcarEstornadas(List<HistoryAdapter.HistoryItem> items) {
+    private static void marcarEstornadas(List<HistoryAdapter.HistoryItem> items) {
         java.util.Set<String> estornadas = new java.util.HashSet<>();
         for (HistoryAdapter.HistoryItem item : items) {
             if (item.getReversesUuid() != null) {
@@ -474,20 +520,20 @@ public class HistoryActivity extends BaseActivity {
                         + "Os registros originais ficam no histórico.")
                 .setNegativeButton("Voltar", null)
                 .setPositiveButton("Estornar todos", (d, w) -> {
-                    if (!ensureDatabaseAvailable()) return;
-                    int ok = 0;
-                    synchronized (MainActivity.DB_LOCK) {
-                        MovementRepository repo = new MovementRepository(MainActivity.stock);
-                        for (HistoryAdapter.HistoryItem it : lote) {
-                            if (repo.cancel(it.getUuid(), "Estorno do ajuste em massa").success) ok++;
+                    final android.content.Context app = getApplicationContext();
+                    final List<String> uuids = new ArrayList<>();
+                    for (HistoryAdapter.HistoryItem it : lote) uuids.add(it.getUuid());
+                    ESTORNO.iniciar("Estornando " + Texto.plural(uuids.size(), "movimentação", "movimentações") + "…", () -> {
+                        android.database.sqlite.SQLiteDatabase db = MainActivity.banco(app);
+                        MovementRepository repo = new MovementRepository(db);
+                        Estorno fim = new Estorno();
+                        fim.lote = true;
+                        synchronized (MainActivity.DB_LOCK) {
+                            fim.feitos = br.com.gameloop.estoquesimples.data.Lote.aplicar(db, uuids, uuid ->
+                                    repo.cancel(uuid, "Estorno do ajuste em massa").success ? uuid : null).size();
                         }
-                    }
-                    if (MainActivity.instance != null) {
-                        MainActivity.instance.markListDirty(true);
-                    }
-                    Analytics.track(this, "movement.cancelled", Analytics.props("batch", true, "count", ok));
-                    Feedback.show(this, "Ajuste em massa estornado em " + Texto.plural(ok, "produto", "produtos") + ".");
-                    loadHistory();
+                        return fim;
+                    }, HistoryActivity::avisarInicio);
                 })
                 .show();
     }
@@ -504,8 +550,8 @@ public class HistoryActivity extends BaseActivity {
         String efeito = "";
         String alerta = "";
         String pid = item.getProductUuid();
-        if (pid != null && ensureDatabaseAvailable()) {
-            double atual = new br.com.gameloop.estoquesimples.data.ProductRepository(MainActivity.stock).currentAmount(pid);
+        if (pid != null) {
+            double atual = new br.com.gameloop.estoquesimples.data.ProductRepository(MainActivity.banco(this)).currentAmount(pid);
             double depois = atual - MovementRepository.signedQuantity(item.getType(), item.getQuantity());
             String un = item.getUnit().isEmpty() ? "" : " " + item.getUnit();
             efeito = "\n\nEstoque atual: " + CurrencyHelper.formatQuantity(atual) + un
@@ -531,29 +577,48 @@ public class HistoryActivity extends BaseActivity {
     }
 
     private void applyCancellation(HistoryAdapter.HistoryItem item) {
-        if (!ensureDatabaseAvailable()) {
-            Toast.makeText(this, "Banco de dados não disponível.", Toast.LENGTH_SHORT).show();
-            return;
-        }
+        final android.content.Context app = getApplicationContext();
+        final String uuid = item.getUuid();
+        final String tipo = item.getType();
+        ESTORNO.iniciar("Estornando…", () -> {
+            Estorno fim = new Estorno();
+            fim.tipo = tipo;
+            MovementRepository.Result result;
+            synchronized (MainActivity.DB_LOCK) {
+                result = new MovementRepository(MainActivity.banco(app))
+                        .cancel(uuid, "Estorno de " + MovementDisplay.sentenceLabel(tipo).toLowerCase());
+            }
+            fim.feitos = result.success ? 1 : 0;
+            fim.recusa = result.success ? null
+                    : result.message == null ? "Não foi possível estornar. Tente de novo." : result.message;
+            return fim;
+        }, HistoryActivity::avisarInicio);
+    }
 
-        MovementRepository.Result result;
-        synchronized (MainActivity.DB_LOCK) {
-            result = new MovementRepository(MainActivity.stock)
-                    .cancel(item.getUuid(), "Estorno de " + MovementDisplay
-                            .sentenceLabel(item.getType()).toLowerCase());
-        }
-
-        if (!result.success) {
-            Toast.makeText(this, result.message, Toast.LENGTH_LONG).show();
-            return;
-        }
-        Analytics.track(this, "movement.cancelled", Analytics.props("type", item.getType(), "batch", false));
-
-        if (MainActivity.instance != null) {
+    /** Mesmo que esta tela já tenha fechado, a Início mostra o saldo novo. */
+    private static void avisarInicio(Estorno fim) {
+        if (fim != null && fim.feitos > 0 && MainActivity.instance != null) {
             MainActivity.instance.markListDirty(true);
         }
-        Feedback.show(this, "Movimentação estornada.");
-        loadHistory();
+    }
+
+    private void estornou(Estorno fim) {
+        if (fim == null) {
+            Feedback.show(this, "Não foi possível estornar. Tente de novo.");
+            return;
+        }
+        if (fim.recusa != null) {
+            Feedback.show(this, fim.recusa);
+            return;
+        }
+        Analytics.track(this, "movement.cancelled", fim.lote
+                ? Analytics.props("batch", true, "count", fim.feitos)
+                : Analytics.props("type", fim.tipo, "batch", false));
+        Feedback.show(this, fim.lote
+                ? "Ajuste em massa estornado em " + Texto.plural(fim.feitos, "produto", "produtos") + "."
+                : "Movimentação estornada.");
+        // A lista fica onde está: quem estornou um item antigo quer vê-lo mudar.
+        carregarTudo();
     }
 
     @Override

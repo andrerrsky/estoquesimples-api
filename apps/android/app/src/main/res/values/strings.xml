@@ -60,7 +60,6 @@
     <string name="subscription_manage_web">Gerenciar na versão web</string>
     <string name="open_web_version">Abrir a versão web (já conectado)</string>
     <string name="subscription_go_account">Entrar ou criar conta para assinar</string>
-    <string name="subscription_retry">Tentar novamente</string>
     <string name="subscription_legal">A cobrança é feita pela Google Play, na conta Google deste aparelho. Cancele quando quiser no Google Play. Se cancelar, nada é apagado: a empresa volta ao plano grátis.</string>
     <string name="subscription_legacy_title">Já adquiriu a antiga Versão PRO?</string>
     <string name="subscription_legacy_body">Essa compra não está mais à venda. Se você já a fez, recupere-a aqui para manter os recursos premium neste aparelho.</string>
@@ -73,7 +72,7 @@
     <!-- Restauração da compra única antiga (não é oferta de venda) -->
     <string name="pro_restoring">Verificando compras anteriores…</string>
     <string name="pro_no_purchase_found">Nenhuma compra da antiga Versão PRO encontrada nesta conta Google.</string>
-    <string name="pro_restore_error">Erro ao verificar compras. Tente novamente mais tarde.</string>
+    <string name="pro_restore_error">Não foi possível conferir suas compras. Tente de novo mais tarde.</string>
     <string name="pro_store_not_connected">Aguarde a conexão com a loja…</string>
     <string name="pro_purchase_pending">Sua compra antiga ainda está sendo processada. O acesso PRO entra quando o pagamento for confirmado.</string>
 

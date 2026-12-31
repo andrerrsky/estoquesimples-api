@@ -58,7 +58,14 @@ public final class SectionNav {
             return true;
         }
         if (id == R.id.navigation_new) {
-            activity.startActivity(CadastroRapido.abrir(activity, MainActivity.produtosAtivos(activity), "novo"));
+            // Uma por tela: o segundo toque rápido invalida o primeiro, e só um cadastro abre.
+            android.view.View raiz = activity.getWindow().getDecorView();
+            Carga carga = (Carga) raiz.getTag(R.id.navigation_new);
+            if (carga == null) {
+                carga = new Carga(activity);
+                raiz.setTag(R.id.navigation_new, carga);
+            }
+            CadastroRapido.abrir(carga, activity, -1, "novo", activity::startActivity);
             // Continua marcando a seção atual: "Novo" não é um destino.
             return false;
         }

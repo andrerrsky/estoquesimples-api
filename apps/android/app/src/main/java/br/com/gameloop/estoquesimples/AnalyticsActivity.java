@@ -7,14 +7,12 @@ import br.com.gameloop.estoquesimples.data.MovementRepository;
 
 import android.database.Cursor;
 import android.os.Bundle;
-import android.util.Log;
 import android.util.TypedValue;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.core.content.ContextCompat;
 
@@ -37,14 +35,11 @@ import java.util.Map;
  */
 public class AnalyticsActivity extends BaseActivity {
 
-    private static final String TAG = "AnalyticsActivity";
-    
     private PremiumManager premiumManager;
     private LinearLayout contentLayout;
     private LinearLayout lockedLayout;
     
-    // Analytics data structures
-    private Map<String, ProductAnalytics> productAnalyticsMap;
+    private Carga carga;
     
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -67,6 +62,8 @@ public class AnalyticsActivity extends BaseActivity {
         contentLayout = findViewById(R.id.analyticsContentLayout);
         lockedLayout = findViewById(R.id.analyticsLockedLayout);
         
+        carga = new Carga(this, findViewById(R.id.analyticsCardsContainer));
+
         // Verificar acesso premium
         boolean liberado = premiumManager.hasPremiumAccess();
         Analytics.track(this, "analysis.viewed", Analytics.props("locked", !liberado));
@@ -116,38 +113,27 @@ public class AnalyticsActivity extends BaseActivity {
      */
     private void showPreview() {
         View card = findViewById(R.id.analyticsPreview);
-        new Thread(() -> {
-            Preview preview = null;
-            try {
-                if (ensureDatabaseAvailable()) {
-                    productAnalyticsMap = new HashMap<>();
-                    collectProductData();
-                    collectHistoryData();
-                    calculateAnalytics();
-                    preview = buildPreview(productAnalyticsMap.values(), System.currentTimeMillis());
-                }
-            } catch (Exception e) {
-                Log.w(TAG, "prévia da análise indisponível", e);
-            }
-            final Preview result = preview;
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) {
-                    return;
-                }
-                boolean show = result != null && result.hasNumbers();
-                Analytics.track(this, "analysis.preview_viewed", Analytics.props(
-                        "surface", "android",
-                        "hasNumbers", show,
-                        "stalled", result != null ? result.stalledCount : 0,
-                        "runningOut", result != null ? result.runningOutCount : 0));
-                if (!show) {
+        final android.content.Context app = getApplicationContext();
+        new Carga(this).pedir(() -> buildPreview(analisar(app).values(), System.currentTimeMillis()),
+                result -> {
+                    boolean show = result.hasNumbers();
+                    registrarPrevia(result, show);
+                    if (show) {
+                        renderPreview(result);
+                    }
+                    card.setVisibility(show ? View.VISIBLE : View.GONE);
+                }, () -> {
+                    registrarPrevia(null, false);
                     card.setVisibility(View.GONE);
-                    return;
-                }
-                renderPreview(result);
-                card.setVisibility(View.VISIBLE);
-            });
-        }, "analise-previa").start();
+                });
+    }
+
+    private void registrarPrevia(Preview result, boolean show) {
+        Analytics.track(this, "analysis.preview_viewed", Analytics.props(
+                "surface", "android",
+                "hasNumbers", show,
+                "stalled", result != null ? result.stalledCount : 0,
+                "runningOut", result != null ? result.runningOutCount : 0));
     }
 
     private static final long DAY_MS = 24L * 60 * 60 * 1000;
@@ -290,47 +276,60 @@ public class AnalyticsActivity extends BaseActivity {
         contentLayout.setVisibility(View.VISIBLE);
         lockedLayout.setVisibility(View.GONE);
         
-        // Gerar análises
-        generateAnalytics();
+        final android.content.Context app = getApplicationContext();
+        carga.pedir(() -> new Resultado(analisar(app)), this::displayAnalytics);
     }
-    
-    /**
-     * Gera as análises de estoque
-     */
-    private void generateAnalytics() {
-        try {
-            // Verificar se o banco de dados está disponível
-            if (!ensureDatabaseAvailable()) {
-                Toast.makeText(this, "Erro: Banco de dados não disponível", Toast.LENGTH_SHORT).show();
-                return;
+
+    /** Lê e calcula; roda sempre fora da tela, com um mapa só dela. */
+    private static Map<String, ProductAnalytics> analisar(android.content.Context app) {
+        android.database.sqlite.SQLiteDatabase db = MainActivity.banco(app);
+        Map<String, ProductAnalytics> mapa = new HashMap<>();
+        collectProductData(db, mapa);
+        collectHistoryData(db, mapa);
+        calculateAnalytics(mapa);
+        return mapa;
+    }
+
+    /** Os produtos já separados e em ordem: o que pede ação vem primeiro. */
+    private static final class Resultado {
+        final int total;
+        final List<ProductAnalytics> urgent = new ArrayList<>();
+        final List<ProductAnalytics> soon = new ArrayList<>();
+        final List<ProductAnalytics> fast = new ArrayList<>();
+        final List<ProductAnalytics> slow = new ArrayList<>();
+
+        Resultado(Map<String, ProductAnalytics> mapa) {
+            total = mapa.size();
+            for (ProductAnalytics analytics : mapa.values()) {
+                if ("URGENTE".equals(analytics.restockingPriority)) {
+                    urgent.add(analytics);
+                } else if ("BREVE".equals(analytics.restockingPriority)) {
+                    soon.add(analytics);
+                }
+
+                if ("Rápido".equals(analytics.movementSpeed)) {
+                    fast.add(analytics);
+                } else if ("Lento".equals(analytics.movementSpeed) || "Parado".equals(analytics.movementSpeed)) {
+                    slow.add(analytics);
+                }
             }
-            
-            // Coletar dados dos produtos
-            productAnalyticsMap = new HashMap<>();
-            collectProductData();
-            
-            // Coletar histórico de movimentações
-            collectHistoryData();
-            
-            // Calcular análises
-            calculateAnalytics();
-            
-            // Exibir resultados
-            displayAnalytics();
-            
-        } catch (Exception e) {
-            Log.e(TAG, "Error generating analytics", e);
-            Toast.makeText(this, "Erro ao gerar análises: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+            java.util.Comparator<ProductAnalytics> porDias =
+                    (a, b) -> Double.compare(a.daysUntilStockOut, b.daysUntilStockOut);
+            urgent.sort(porDias);
+            soon.sort(porDias);
+            fast.sort((a, b) -> Double.compare(b.avgDailyConsumption, a.avgDailyConsumption));
+            slow.sort((a, b) -> Double.compare(a.avgDailyConsumption, b.avgDailyConsumption));
         }
     }
-    
+
     /**
      * Coleta dados básicos dos produtos
      */
-    private void collectProductData() {
+    private static void collectProductData(android.database.sqlite.SQLiteDatabase db,
+                                           Map<String, ProductAnalytics> productAnalyticsMap) {
         Cursor cursor = null;
         try {
-            cursor = MainActivity.stock.rawQuery(
+            cursor = db.rawQuery(
                 "SELECT uuid, name, amount, value, min_stock, unit FROM Estoque WHERE "
                     + LocalDb.ACTIVE_PRODUCTS, null);
             
@@ -363,13 +362,14 @@ public class AnalyticsActivity extends BaseActivity {
     /**
      * Coleta dados do histórico de movimentações
      */
-    private void collectHistoryData() {
+    private static void collectHistoryData(android.database.sqlite.SQLiteDatabase db,
+                                           Map<String, ProductAnalytics> productAnalyticsMap) {
         Cursor cursor = null;
         try {
             // Buscar movimentações dos últimos 90 dias
             long ninetyDaysAgo = System.currentTimeMillis() - (90L * 24 * 60 * 60 * 1000);
             
-            cursor = MainActivity.stock.rawQuery(
+            cursor = db.rawQuery(
                 "SELECT product_uuid, change_type, quantity, timestamp FROM EstoqueHistorico "
                     // Empréstimo volta: contá-lo como consumo adiantaria a reposição.
                     + "WHERE timestamp > ? AND deleted_at IS NULL AND loan_to IS NULL "
@@ -407,7 +407,7 @@ public class AnalyticsActivity extends BaseActivity {
     /**
      * Calcula as análises para cada produto
      */
-    private void calculateAnalytics() {
+    private static void calculateAnalytics(Map<String, ProductAnalytics> productAnalyticsMap) {
         long currentTime = System.currentTimeMillis();
         
         for (ProductAnalytics analytics : productAnalyticsMap.values()) {
@@ -462,75 +462,54 @@ public class AnalyticsActivity extends BaseActivity {
     /**
      * Exibe as análises na interface
      */
-    private void displayAnalytics() {
+    private void displayAnalytics(Resultado res) {
         LinearLayout container = findViewById(R.id.analyticsCardsContainer);
         container.removeAllViews();
-        
-        // Separar produtos por prioridade
-        List<ProductAnalytics> urgentProducts = new ArrayList<>();
-        List<ProductAnalytics> soonProducts = new ArrayList<>();
-        List<ProductAnalytics> fastMovingProducts = new ArrayList<>();
-        List<ProductAnalytics> slowMovingProducts = new ArrayList<>();
-        
-        for (ProductAnalytics analytics : productAnalyticsMap.values()) {
-            if ("URGENTE".equals(analytics.restockingPriority)) {
-                urgentProducts.add(analytics);
-            } else if ("BREVE".equals(analytics.restockingPriority)) {
-                soonProducts.add(analytics);
-            }
-            
-            if ("Rápido".equals(analytics.movementSpeed)) {
-                fastMovingProducts.add(analytics);
-            } else if ("Lento".equals(analytics.movementSpeed) || "Parado".equals(analytics.movementSpeed)) {
-                slowMovingProducts.add(analytics);
-            }
-        }
-        
-        // Mostrar resumo geral
-        addSummaryCard(container, urgentProducts.size(), soonProducts.size(), 
-                       fastMovingProducts.size(), slowMovingProducts.size());
-        
-        // Mostrar produtos que precisam reabastecimento urgente
-        if (!urgentProducts.isEmpty()) {
-            addHeaderCard(container, getString(R.string.analytics_urgent_restock), R.color.color_error);
-            for (ProductAnalytics analytics : urgentProducts) {
-                addProductCard(container, analytics);
-            }
-        }
+        addSummaryCard(container, res);
+        addSection(container, getString(R.string.analytics_urgent_restock), R.color.color_error, res.urgent);
+        addSection(container, getString(R.string.analytics_soon_restock), R.color.color_warning, res.soon);
+        addSection(container, getString(R.string.analytics_fast_moving), R.color.color_success, res.fast);
+        addSection(container, getString(R.string.analytics_slow_moving), R.color.color_accent, res.slow);
 
-        if (!soonProducts.isEmpty()) {
-            addHeaderCard(container, getString(R.string.analytics_soon_restock), R.color.color_warning);
-            for (ProductAnalytics analytics : soonProducts) {
-                addProductCard(container, analytics);
-            }
-        }
-
-        if (!fastMovingProducts.isEmpty()) {
-            addHeaderCard(container, getString(R.string.analytics_fast_moving), R.color.color_success);
-            for (ProductAnalytics analytics : fastMovingProducts) {
-                addProductCard(container, analytics);
-            }
-        }
-
-        if (!slowMovingProducts.isEmpty()) {
-            addHeaderCard(container, getString(R.string.analytics_slow_moving), R.color.color_accent);
-            for (ProductAnalytics analytics : slowMovingProducts) {
-                addProductCard(container, analytics);
-            }
-        }
-        
         // Se não houver dados suficientes
-        if (productAnalyticsMap.isEmpty() || 
-            (urgentProducts.isEmpty() && soonProducts.isEmpty() && 
-             fastMovingProducts.isEmpty() && slowMovingProducts.isEmpty())) {
+        if (res.urgent.isEmpty() && res.soon.isEmpty() && res.fast.isEmpty() && res.slow.isEmpty()) {
             addNoDataCard(container);
         }
     }
-    
+
+    /** Um cartão por produto, de uma vez, travava a tela com catálogo grande. */
+    private static final int POR_VEZ = 10;
+
+    private void addSection(LinearLayout container, String title, int colorRes, List<ProductAnalytics> produtos) {
+        if (produtos.isEmpty()) {
+            return;
+        }
+        addHeaderCard(container, title, colorRes);
+        LinearLayout lista = new LinearLayout(this);
+        lista.setOrientation(LinearLayout.VERTICAL);
+        container.addView(lista, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        android.widget.Button mais = new android.widget.Button(this, null, 0, R.style.Widget_Estoque_Button_Secondary);
+        mais.setAllCaps(false);
+        Runnable proximos = () -> {
+            int ate = Math.min(produtos.size(), lista.getChildCount() + POR_VEZ);
+            for (int i = lista.getChildCount(); i < ate; i++) {
+                addProductCard(lista, produtos.get(i));
+            }
+            int faltam = produtos.size() - ate;
+            mais.setText("Ver mais (faltam " + faltam + ")");
+            mais.setVisibility(faltam > 0 ? View.VISIBLE : View.GONE);
+        };
+        mais.setOnClickListener(v -> proximos.run());
+        container.addView(mais, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        proximos.run();
+    }
+
     /**
      * Adiciona card com resumo geral
      */
-    private void addSummaryCard(LinearLayout container, int urgent, int soon, int fast, int slow) {
+    private void addSummaryCard(LinearLayout container, Resultado res) {
         TextView summaryView = new TextView(this);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -545,11 +524,11 @@ public class AnalyticsActivity extends BaseActivity {
         summaryView.setTextColor(ContextCompat.getColor(this, R.color.color_text));
 
         String summary = getString(R.string.analytics_summary_title) + "\n\n" +
-                "Produtos analisados: " + productAnalyticsMap.size() + "\n" +
-                "Reabastecimento urgente: " + urgent + "\n" +
-                "Reabastecer em breve: " + soon + "\n" +
-                "Movimento rápido: " + fast + "\n" +
-                "Movimento lento: " + slow;
+                "Produtos analisados: " + res.total + "\n" +
+                "Reabastecimento urgente: " + res.urgent.size() + "\n" +
+                "Reabastecer em breve: " + res.soon.size() + "\n" +
+                "Movimento rápido: " + res.fast.size() + "\n" +
+                "Movimento lento: " + res.slow.size();
 
         summaryView.setText(summary);
         container.addView(summaryView);
@@ -643,30 +622,6 @@ public class AnalyticsActivity extends BaseActivity {
         return Math.round(TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics()));
     }
-    
-    /**
-     * Garante que o banco de dados está disponível
-     */
-    private boolean ensureDatabaseAvailable() {
-        try {
-            if (MainActivity.stock != null && MainActivity.stock.isOpen()) {
-                return true;
-            }
-            
-            if (MainActivity.instance != null) {
-                MainActivity.instance.openOrCreateDB();
-                return MainActivity.stock != null && MainActivity.stock.isOpen();
-            }
-            
-            MainActivity.stock = LocalDb.open(this);
-            return MainActivity.stock != null && MainActivity.stock.isOpen();
-        } catch (Exception e) {
-            Log.e(TAG, "Error ensuring database availability", e);
-            return false;
-        }
-    }
-    
-    
     
     @Override
     protected void onResume() {

@@ -4,10 +4,9 @@ import br.com.gameloop.estoquesimples.analytics.Analytics;
 
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.database.sqlite.SQLiteDatabase;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.text.Html;
 import android.util.Log;
 import android.view.Menu;
@@ -31,13 +30,11 @@ import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.Callable;
 
 import br.com.gameloop.estoquesimples.data.CsvCodec;
 import br.com.gameloop.estoquesimples.data.DataExchange;
 import br.com.gameloop.estoquesimples.data.LocalBackup;
-import br.com.gameloop.estoquesimples.data.LocalDb;
 import br.com.gameloop.estoquesimples.data.OutboxRepository;
 import br.com.gameloop.estoquesimples.sync.ApiException;
 import br.com.gameloop.estoquesimples.sync.ExportClient;
@@ -46,15 +43,33 @@ import br.com.gameloop.estoquesimples.sync.SessionManager;
 public class ImportActivity extends BaseActivity {
 
     private static final String TAG = "ImportActivity";
-    private static final String LOG_PREFIX = "Log:\n\n";
     private static final int MAX_JSON_BYTES = 16 * 1024 * 1024;
 
     private TextView status;
     private TextView importDesc2;
     private TextView importExportDesc;
 
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private final Handler main = new Handler(Looper.getMainLooper());
+    /** O que a tela diz quando uma operação termina. */
+    private static final class Fim {
+        final String texto;
+        /** O arquivo do banco foi trocado: a conexão precisa ser renovada. */
+        final boolean bancoTrocado;
+        /** Produtos ou movimentações entraram: a lista e a nuvem precisam saber. */
+        final boolean importou;
+
+        Fim(String texto, boolean bancoTrocado, boolean importou) {
+            this.texto = texto;
+            this.bancoTrocado = bancoTrocado;
+            this.importou = importou;
+        }
+    }
+
+    /**
+     * Do processo, não da tela: girar ou sair no meio não interrompe a
+     * gravação, e a tela recriada recebe o resultado.
+     */
+    private static final Operacao<Fim> OPERACAO = new Operacao<>();
+    private static final String STATE_AVANCADO = "avancado";
 
     private ActivityResultLauncher<Intent> importFileLauncher;
     private ActivityResultLauncher<Intent> importDBLauncher;
@@ -79,7 +94,7 @@ public class ImportActivity extends BaseActivity {
         importExportDesc = findViewById(R.id.importExportDesc);
 
         if (status == null || importDesc2 == null || importExportDesc == null) {
-            Toast.makeText(this, "Erro ao carregar interface. Por favor, reinicie o aplicativo.",
+            Toast.makeText(this, "Não foi possível abrir esta tela. Feche o app e abra de novo.",
                     Toast.LENGTH_LONG).show();
             finish();
             return;
@@ -99,23 +114,59 @@ public class ImportActivity extends BaseActivity {
         View advancedContent = findViewById(R.id.advancedContent);
         android.widget.ImageView advancedChevron = findViewById(R.id.advancedChevron);
         if (advancedHeader != null && advancedContent != null) {
-            advancedHeader.setOnClickListener(v -> {
-                boolean open = advancedContent.getVisibility() != View.VISIBLE;
-                advancedContent.setVisibility(open ? View.VISIBLE : View.GONE);
-                if (advancedChevron != null) {
-                    advancedChevron.setImageResource(open ? R.drawable.ic_expand_less : R.drawable.ic_expand_more);
-                    advancedChevron.setContentDescription(open ? "Ocultar opções avançadas" : "Mostrar opções avançadas");
-                }
-            });
+            advancedHeader.setOnClickListener(v -> mostrarAvancado(advancedContent, advancedChevron,
+                    advancedContent.getVisibility() != View.VISIBLE));
+            if (savedInstanceState != null && savedInstanceState.getBoolean(STATE_AVANCADO)) {
+                mostrarAvancado(advancedContent, advancedChevron, true);
+            }
         }
 
         initializeActivityResultLaunchers();
+        OPERACAO.acompanhar(this, this::terminou);
+    }
+
+    private static void mostrarAvancado(View conteudo, android.widget.ImageView seta, boolean aberto) {
+        conteudo.setVisibility(aberto ? View.VISIBLE : View.GONE);
+        if (seta != null) {
+            seta.setImageResource(aberto ? R.drawable.ic_expand_less : R.drawable.ic_expand_more);
+            seta.setContentDescription(aberto ? "Ocultar opções avançadas" : "Mostrar opções avançadas");
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        View avancado = findViewById(R.id.advancedContent);
+        outState.putBoolean(STATE_AVANCADO, avancado != null && avancado.getVisibility() == View.VISIBLE);
     }
 
     @Override
     protected void onDestroy() {
-        executor.shutdownNow();
+        OPERACAO.largar(this);
         super.onDestroy();
+    }
+
+    private void iniciar(String mensagem, Callable<Fim> tarefa) {
+        android.content.Context app = getApplicationContext();
+        OPERACAO.iniciar(mensagem, tarefa, fim -> {
+            if (fim == null) {
+                return;
+            }
+            if (fim.bancoTrocado) {
+                reopenAfterSwap(app);
+            } else if (fim.importou) {
+                if (MainActivity.instance != null) {
+                    MainActivity.instance.refreshAfterImport();
+                }
+                syncAfterImport(app);
+            }
+        });
+    }
+
+    private void terminou(Fim fim) {
+        setImportExportDescText(fim != null ? fim.texto
+                : "Não foi possível concluir. Seu estoque não foi alterado. Tente de novo.");
+        refreshRestoreButton();
     }
 
     private void initializeActivityResultLaunchers() {
@@ -217,12 +268,10 @@ public class ImportActivity extends BaseActivity {
     }
 
     public void importDBFile(View v) {
-        int pendentes = pendingOutboxCount();
-        if (pendentes > 0) {
-            showPendingSyncDialog(pendentes);
-            return;
-        }
+        semPendencias(this::confirmarSubstituicao);
+    }
 
+    private void confirmarSubstituicao() {
         new AlertDialog.Builder(this)
                 .setTitle("Substituir todo o estoque?")
                 .setMessage("Todos os produtos e o histórico deste aparelho serão trocados pelos do "
@@ -265,15 +314,20 @@ public class ImportActivity extends BaseActivity {
     }
 
     public void exportCloudJson(View view) {
-        SessionManager session = SessionManager.get(this);
-        if (!session.isSignedIn() || session.workspaceId() == null) {
-            Toast.makeText(this, "Entre na sua conta para baixar a cópia da nuvem.",
-                    Toast.LENGTH_LONG).show();
-            startActivity(new Intent(this, AccountActivity.class));
-            return;
-        }
-        launchCreateDocument("application/json",
-                "EstoqueSimples_nuvem_" + stamp() + ".json", exportCloudLauncher);
+        android.content.Context app = getApplicationContext();
+        new Carga(this).pedir(() -> {
+            SessionManager session = SessionManager.get(app);
+            return session.isSignedIn() && session.workspaceId() != null;
+        }, conectado -> {
+            if (!conectado) {
+                Toast.makeText(this, "Entre na sua conta para baixar a cópia da nuvem.",
+                        Toast.LENGTH_LONG).show();
+                startActivity(new Intent(this, AccountActivity.class));
+                return;
+            }
+            launchCreateDocument("application/json",
+                    "EstoqueSimples_nuvem_" + stamp() + ".json", exportCloudLauncher);
+        }, this::falhaAoComecar);
     }
 
     /**
@@ -294,12 +348,10 @@ public class ImportActivity extends BaseActivity {
     }
 
     public void restoreAutomaticBackup(View view) {
-        int pendentes = pendingOutboxCount();
-        if (pendentes > 0) {
-            showPendingSyncDialog(pendentes);
-            return;
-        }
+        semPendencias(this::escolherCopia);
+    }
 
+    private void escolherCopia() {
         File[] copias = LocalBackup.list(this);
         if (copias.length == 0) {
             Toast.makeText(this, "Nenhuma cópia automática encontrada.", Toast.LENGTH_LONG).show();
@@ -328,70 +380,58 @@ public class ImportActivity extends BaseActivity {
                 .show();
     }
 
+    /** Recado de quando a troca não aconteceu. */
+    private static String textoDaFalha(LocalBackup.Resultado resultado) {
+        return resultado == LocalBackup.Resultado.ARQUIVO_INVALIDO
+                ? "Este arquivo não é uma cópia do Estoque Simples ou está danificado. Seu estoque não foi alterado."
+                : "Não foi possível concluir a troca. Seu estoque não foi alterado. "
+                        + "Confira o espaço livre do aparelho e tente de novo.";
+    }
+
     private void runRestore(File copia) {
-        executor.execute(() -> {
-            boolean ok;
-            synchronized (MainActivity.DB_LOCK) {
-                ok = LocalBackup.restore(this, copia);
+        android.content.Context app = getApplicationContext();
+        iniciar("Restaurando a cópia. Não feche o aplicativo.", () -> {
+            LocalBackup.Resultado r = LocalBackup.restore(app, copia, MainActivity.DB_LOCK);
+            if (r != LocalBackup.Resultado.OK) {
+                return new Fim(textoDaFalha(r), false, false);
             }
-            main.post(() -> {
-                if (!ok) {
-                    setImportExportDescText("Não foi possível restaurar a cópia.");
-                    Toast.makeText(this, "Falha ao restaurar a cópia.", Toast.LENGTH_LONG).show();
-                    return;
-                }
-                reopenAfterSwap();
-                Analytics.track(this, "backup.restored");
-                setImportExportDescText("Cópia restaurada. Os produtos já estão na lista.");
-                Toast.makeText(this, "Cópia restaurada.", Toast.LENGTH_LONG).show();
-            });
+            Analytics.track(app, "backup.restored");
+            return new Fim("Cópia restaurada. Os produtos já estão na lista.", true, false);
         });
     }
 
     private void handlePortableImport(Uri uri) {
-        Toast.makeText(this, "Importando...", Toast.LENGTH_SHORT).show();
-        executor.execute(() -> {
-            DataExchange.Report report;
+        android.content.Context app = getApplicationContext();
+        iniciar("Importando o arquivo…", () -> {
+            DataExchange.Report done;
             String formato = "csv";
-            try (InputStream in = getContentResolver().openInputStream(uri)) {
-                if (in == null) {
-                    main.post(() -> Toast.makeText(this, "Erro ao abrir arquivo", Toast.LENGTH_SHORT).show());
-                    return;
-                }
+            try (InputStream in = abrir(app, uri)) {
                 byte[] bytes = readCapped(in, MAX_JSON_BYTES);
                 String text = CsvCodec.stripBom(new String(bytes, StandardCharsets.UTF_8)).trim();
-                if (!ensureDatabaseAvailable()) {
-                    main.post(() -> Toast.makeText(this, "Banco de dados indisponível",
-                            Toast.LENGTH_LONG).show());
-                    return;
-                }
                 // A trava do banco é pega linha a linha dentro da importação.
                 // Segurá-la pelo arquivo inteiro deixava a tela principal
                 // parada esperando e o Android acusava "não está respondendo".
-                DataExchange exchange = new DataExchange(MainActivity.stock, MainActivity.DB_LOCK);
+                DataExchange exchange = new DataExchange(MainActivity.banco(app), MainActivity.DB_LOCK);
                 if (text.startsWith("{")) {
                     formato = "json";
-                    report = exchange.importJson(new JSONObject(text));
+                    done = exchange.importJson(new JSONObject(text));
                 } else {
-                    report = exchange.importCsv(
+                    done = exchange.importCsv(
                             new InputStreamReader(new java.io.ByteArrayInputStream(bytes),
                                     StandardCharsets.UTF_8));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "Erro ao importar arquivo", e);
-                String formatoFalho = formato;
-                Analytics.track(this, "import.failed", Analytics.props(
-                        "format", formatoFalho, "reason", "erro_de_leitura"));
-                main.post(() -> {
-                    if (status != null) {
-                        status.setText("Erro ao importar: " + e.getMessage());
-                    }
-                    Toast.makeText(this, "Erro ao importar arquivo.", Toast.LENGTH_SHORT).show();
-                });
-                return;
+                Analytics.track(app, "import.failed", Analytics.props(
+                        "format", formato, "reason", "erro_de_leitura"));
+                return new Fim(e instanceof ArquivoGrande
+                        ? "Este arquivo é grande demais para importar (máximo de 16 MB)."
+                        : "Não foi possível ler este arquivo. Confira se é um backup do Estoque Simples "
+                                + "ou uma planilha salva em CSV.",
+                        // Uma falha no meio pode ter deixado parte dos produtos.
+                        false, true);
             }
 
-            DataExchange.Report done = report;
             int aplicados = done.created + done.updated + done.movementsImported;
             // Importação que não aplica nada é falha, não conclusão: era
             // justamente o caso sem rastro nenhum até a versão 33 — o painel
@@ -401,194 +441,160 @@ public class ImportActivity extends BaseActivity {
                     ? done.failureCode
                     : (aplicados == 0 ? "nada_aplicado" : null);
             if (motivo == null) {
-                Analytics.track(this, "import.completed", Analytics.props(
+                Analytics.track(app, "import.completed", Analytics.props(
                         "format", formato, "count", done.created + done.updated,
                         "movements", done.movementsImported, "failed", done.failed));
             } else {
-                Analytics.track(this, "import.failed", Analytics.props(
+                Analytics.track(app, "import.failed", Analytics.props(
                         "format", formato, "reason", motivo, "failed", done.failed));
             }
-            boolean falhou = motivo != null;
-            main.post(() -> {
-                if (MainActivity.instance != null) {
-                    MainActivity.instance.refreshAfterImport();
-                }
-                if (status != null) {
-                    status.setText(falhou ? done.asLog() : LOG_PREFIX + done.asLog());
-                }
-                Toast.makeText(this,
-                        falhou ? "Não foi possível importar." : "Importação concluída.",
-                        Toast.LENGTH_SHORT).show();
-                if (aplicados > 0) {
-                    syncAfterImport();
-                }
-            });
+            return new Fim((motivo != null ? "Não foi possível importar.\n\n" : "Importação concluída.\n\n")
+                    + done.asLog(), false, aplicados > 0);
         });
     }
 
     private void handleDBImport(Uri uri) {
-        executor.execute(() -> {
-            boolean ok;
-            try (InputStream in = getContentResolver().openInputStream(uri)) {
-                if (in == null) {
-                    main.post(() -> {
-                        setImportExportDescText("Erro ao abrir arquivo de banco de dados");
-                        Toast.makeText(this, "Erro ao abrir arquivo de banco de dados",
-                                Toast.LENGTH_SHORT).show();
-                    });
-                    return;
-                }
-                synchronized (MainActivity.DB_LOCK) {
-                    ok = LocalBackup.importFrom(this, in);
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Erro ao importar banco de dados", e);
-                main.post(() -> {
-                    setImportExportDescText("Erro ao importar: " + e.getMessage());
-                    Toast.makeText(this, "Ocorreu um erro ao importar o banco de dados.",
-                            Toast.LENGTH_SHORT).show();
-                });
-                return;
+        android.content.Context app = getApplicationContext();
+        iniciar("Trocando o estoque pelo do arquivo. Não feche o aplicativo.", () -> {
+            LocalBackup.Resultado r;
+            try (InputStream in = abrir(app, uri)) {
+                r = LocalBackup.importFrom(app, in, MainActivity.DB_LOCK);
             }
-
-            boolean sucesso = ok;
-            main.post(() -> {
-                if (!sucesso) {
-                    Analytics.track(this, "import.failed", Analytics.props(
-                            "format", "db", "reason", "arquivo_invalido"));
-                    setImportExportDescText("O arquivo não é um banco SQLite válido.");
-                    Toast.makeText(this, "Arquivo inválido.", Toast.LENGTH_LONG).show();
-                    return;
-                }
-                reopenAfterSwap();
-                Analytics.track(this, "import.completed", Analytics.props("format", "db"));
-                setImportExportDescText("Banco de dados importado com sucesso!\n\nOs produtos já estão disponíveis na lista.");
-                Toast.makeText(this, "Banco de dados importado com sucesso!", Toast.LENGTH_SHORT).show();
-            });
+            if (r != LocalBackup.Resultado.OK) {
+                Analytics.track(app, "import.failed", Analytics.props("format", "db", "reason",
+                        r == LocalBackup.Resultado.ARQUIVO_INVALIDO ? "arquivo_invalido" : "troca_falhou"));
+                return new Fim(textoDaFalha(r), false, false);
+            }
+            Analytics.track(app, "import.completed", Analytics.props("format", "db"));
+            return new Fim("Estoque substituído pelo do arquivo.\n\nOs produtos já estão na lista.", true, false);
         });
     }
 
     private void handleDBExport(Uri uri) {
-        executor.execute(() -> {
-            if (!ensureDatabaseAvailable()) {
-                main.post(() -> Toast.makeText(this, "Banco de dados não disponível",
-                        Toast.LENGTH_LONG).show());
-                return;
+        android.content.Context app = getApplicationContext();
+        exportar(uri, "Salvando a cópia…", out -> {
+            synchronized (MainActivity.DB_LOCK) {
+                if (!LocalBackup.exportTo(MainActivity.banco(app), out)) {
+                    throw new java.io.IOException("cópia não gravada");
+                }
             }
-            boolean ok;
-            try (OutputStream out = getContentResolver().openOutputStream(uri)) {
-                if (out == null) {
-                    main.post(() -> Toast.makeText(this, "Erro ao criar arquivo de exportação",
-                            Toast.LENGTH_SHORT).show());
-                    return;
-                }
-                synchronized (MainActivity.DB_LOCK) {
-                    ok = LocalBackup.exportTo(MainActivity.stock, out);
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Erro ao exportar banco de dados", e);
-                main.post(() -> {
-                    setImportExportDescText("Erro ao exportar: " + e.getMessage());
-                    Toast.makeText(this, "Ocorreu um erro ao exportar o banco de dados.",
-                            Toast.LENGTH_SHORT).show();
-                });
-                return;
-            }
-            boolean sucesso = ok;
-            main.post(() -> {
-                if (!sucesso) {
-                    setImportExportDescText("Erro ao exportar o banco de dados.");
-                    return;
-                }
-                Analytics.track(this, "export.completed", Analytics.props("format", "db"));
-                setImportExportDescText("Banco de dados exportado com sucesso!\n\nO arquivo foi salvo no local escolhido.");
-                Toast.makeText(this, "Banco de dados exportado com sucesso!", Toast.LENGTH_SHORT).show();
-            });
+            Analytics.track(app, "export.completed", Analytics.props("format", "db"));
+            return "Cópia deste aparelho salva no local escolhido.";
         });
     }
 
     private void runExport(Uri uri, ExchangeKind kind) {
-        executor.execute(() -> {
-            if (!ensureDatabaseAvailable()) {
-                main.post(() -> Toast.makeText(this, "Banco de dados não disponível",
-                        Toast.LENGTH_LONG).show());
-                return;
-            }
-            DataExchange.Report report;
-            try (OutputStream out = getContentResolver().openOutputStream(uri)) {
-                if (out == null) {
-                    main.post(() -> Toast.makeText(this, "Erro ao criar arquivo de exportação",
-                            Toast.LENGTH_SHORT).show());
-                    return;
+        android.content.Context app = getApplicationContext();
+        exportar(uri, "Gerando o arquivo…", out -> {
+            DataExchange.Report done;
+            synchronized (MainActivity.DB_LOCK) {
+                DataExchange exchange = new DataExchange(MainActivity.banco(app));
+                if (kind == ExchangeKind.PRODUCTS_CSV) {
+                    done = exchange.exportProductsCsv(out);
+                } else if (kind == ExchangeKind.MOVEMENTS_CSV) {
+                    done = exchange.exportMovementsCsv(out);
+                } else {
+                    done = exchange.exportJson(out);
                 }
-                synchronized (MainActivity.DB_LOCK) {
-                    DataExchange exchange = new DataExchange(MainActivity.stock);
-                    if (kind == ExchangeKind.PRODUCTS_CSV) {
-                        report = exchange.exportProductsCsv(out);
-                    } else if (kind == ExchangeKind.MOVEMENTS_CSV) {
-                        report = exchange.exportMovementsCsv(out);
-                    } else {
-                        report = exchange.exportJson(out);
-                    }
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Erro ao exportar", e);
-                main.post(() -> {
-                    setImportExportDescText("Erro ao exportar: " + e.getMessage());
-                    Toast.makeText(this, "Ocorreu um erro ao exportar os dados.", Toast.LENGTH_SHORT).show();
-                });
-                return;
             }
-            DataExchange.Report done = report;
-            Analytics.track(this, "export.completed", Analytics.props(
+            Analytics.track(app, "export.completed", Analytics.props(
                     "format", kind == ExchangeKind.PRODUCTS_CSV ? "csv-produtos"
                             : kind == ExchangeKind.MOVEMENTS_CSV ? "csv-movimentacoes" : "json",
                     "count", done.exported));
-            main.post(() -> {
-                String oQue;
-                if (kind == ExchangeKind.MOVEMENTS_CSV) {
-                    oQue = Texto.plural(done.exported, "movimentação gravada", "movimentações gravadas") + " no arquivo escolhido.";
-                } else if (done.productsExported >= 0) {
-                    int movs = Math.max(0, done.exported - done.productsExported);
-                    oQue = "Backup salvo " + new SimpleDateFormat("dd/MM 'às' HH:mm", Locale.getDefault()).format(new Date())
-                            + ": " + Texto.plural(done.productsExported, "produto", "produtos")
-                            + " e " + Texto.plural(movs, "movimentação", "movimentações") + ", no arquivo escolhido.";
-                } else {
-                    oQue = Texto.plural(done.exported, "produto gravado", "produtos gravados") + " no arquivo escolhido.";
-                }
-                // Uma confirmação só (antes: texto na tela + snackbar + toast).
-                setImportExportDescText(oQue);
-            });
+            if (kind == ExchangeKind.MOVEMENTS_CSV) {
+                return Texto.plural(done.exported, "movimentação gravada", "movimentações gravadas") + " no arquivo escolhido.";
+            }
+            if (done.productsExported >= 0) {
+                int movs = Math.max(0, done.exported - done.productsExported);
+                return "Backup salvo " + new SimpleDateFormat("dd/MM 'às' HH:mm", Locale.getDefault()).format(new Date())
+                        + ": " + Texto.plural(done.productsExported, "produto", "produtos")
+                        + " e " + Texto.plural(movs, "movimentação", "movimentações") + ", no arquivo escolhido.";
+            }
+            return Texto.plural(done.exported, "produto gravado", "produtos gravados") + " no arquivo escolhido.";
         });
     }
 
     private void handleCloudExport(Uri uri) {
-        executor.execute(() -> {
+        android.content.Context app = getApplicationContext();
+        iniciar("Baixando a cópia da nuvem…", () -> {
+            JSONObject json;
             try {
-                JSONObject json = new ExportClient(this).downloadJson();
-                try (OutputStream out = getContentResolver().openOutputStream(uri)) {
-                    if (out == null) {
-                        throw new IllegalStateException("destino indisponível");
-                    }
-                    out.write(json.toString(2).getBytes(StandardCharsets.UTF_8));
-                    out.flush();
-                }
-                int produtos = json.optJSONArray("products") == null
-                        ? 0 : json.optJSONArray("products").length();
-                Analytics.track(this, "export.completed", Analytics.props("format", "cloud-json", "count", produtos));
-                main.post(() -> {
-                    setImportExportDescText("Cópia da nuvem salva: "
-                            + Texto.plural(produtos, "produto", "produtos")
-                            + " no arquivo. Isso não alterou o estoque deste aparelho.");
-                });
+                // Antes de abrir o arquivo: sem internet, nada chega a ser gravado.
+                json = new ExportClient(app).downloadJson();
             } catch (ApiException e) {
                 Log.w(TAG, "falha ao baixar cópia da nuvem", e);
-                main.post(() -> Toast.makeText(this, e.userMessage(), Toast.LENGTH_LONG).show());
-            } catch (Exception e) {
-                Log.e(TAG, "Erro ao gravar cópia da nuvem", e);
-                main.post(() -> Toast.makeText(this, "Erro ao gravar o arquivo.", Toast.LENGTH_SHORT).show());
+                apagarSobra(app, uri, false);
+                return new Fim(e.userMessage(), false, false);
             }
+            return gravar(app, uri, out -> {
+                out.write(json.toString(2).getBytes(StandardCharsets.UTF_8));
+                int produtos = json.optJSONArray("products") == null
+                        ? 0 : json.optJSONArray("products").length();
+                Analytics.track(app, "export.completed", Analytics.props("format", "cloud-json", "count", produtos));
+                return "Cópia da nuvem salva: " + Texto.plural(produtos, "produto", "produtos")
+                        + " no arquivo. Isso não alterou o estoque deste aparelho.";
+            });
         });
+    }
+
+    /** Escreve o arquivo e devolve a frase de confirmação. */
+    private interface Escrita {
+        String gravar(OutputStream destino) throws Exception;
+    }
+
+    private void exportar(Uri uri, String mensagem, Escrita escrita) {
+        android.content.Context app = getApplicationContext();
+        iniciar(mensagem, () -> gravar(app, uri, escrita));
+    }
+
+    private static Fim gravar(android.content.Context app, Uri uri, Escrita escrita) {
+        boolean abriu = false;
+        try (OutputStream out = app.getContentResolver().openOutputStream(uri)) {
+            if (out == null) {
+                throw new java.io.IOException("destino indisponível");
+            }
+            abriu = true;
+            String texto = escrita.gravar(out);
+            out.flush();
+            return new Fim(texto, false, false);
+        } catch (Exception e) {
+            Log.e(TAG, "Erro ao gravar o arquivo", e);
+            apagarSobra(app, uri, abriu);
+            return new Fim("Não foi possível salvar o arquivo. Confira o espaço livre e tente de novo.",
+                    false, false);
+        }
+    }
+
+    /**
+     * O seletor cria o arquivo antes de a exportação começar. Se ela falha,
+     * sobra um arquivo vazio ou cortado com cara de backup bom.
+     *
+     * @param escrito o destino chegou a ser aberto para gravação; se não, só é
+     *                apagado quando está vazio (a pessoa pode ter escolhido um
+     *                arquivo que já existia)
+     */
+    private static void apagarSobra(android.content.Context app, Uri uri, boolean escrito) {
+        try {
+            if (!escrito) {
+                try (android.os.ParcelFileDescriptor f =
+                             app.getContentResolver().openFileDescriptor(uri, "r")) {
+                    if (f == null || f.getStatSize() != 0L) {
+                        return;
+                    }
+                }
+            }
+            android.provider.DocumentsContract.deleteDocument(app.getContentResolver(), uri);
+        } catch (Exception e) {
+            Log.w(TAG, "arquivo incompleto não pôde ser apagado", e);
+        }
+    }
+
+    private static InputStream abrir(android.content.Context app, Uri uri) throws java.io.IOException {
+        InputStream in = app.getContentResolver().openInputStream(uri);
+        if (in == null) {
+            throw new java.io.IOException("arquivo indisponível");
+        }
+        return in;
     }
 
     private void launchCreateDocument(String mime, String title, ActivityResultLauncher<Intent> launcher) {
@@ -599,7 +605,7 @@ public class ImportActivity extends BaseActivity {
         try {
             launcher.launch(intent);
         } catch (Exception e) {
-            Toast.makeText(this, "Erro ao iniciar exportação: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Não foi possível escolher onde salvar o arquivo.", Toast.LENGTH_LONG).show();
             Log.e(TAG, "Erro ao iniciar exportação", e);
         }
     }
@@ -617,31 +623,48 @@ public class ImportActivity extends BaseActivity {
                 .show();
     }
 
-    private int pendingOutboxCount() {
-        if (!ensureDatabaseAvailable()) {
-            return 0;
-        }
-        synchronized (MainActivity.DB_LOCK) {
-            return new OutboxRepository(MainActivity.stock).pendingCount();
-        }
+    /** Segue só se nada espera para subir; senão explica por que não dá. */
+    private void semPendencias(Runnable seguir) {
+        android.content.Context app = getApplicationContext();
+        new Carga(this).pedir(() -> {
+            SQLiteDatabase db = MainActivity.banco(app);
+            synchronized (MainActivity.DB_LOCK) {
+                return new OutboxRepository(db).pendingCount();
+            }
+        }, pendentes -> {
+            if (pendentes > 0) {
+                showPendingSyncDialog(pendentes);
+            } else {
+                seguir.run();
+            }
+        }, this::falhaAoComecar);
     }
 
-    private void reopenAfterSwap() {
+    private void falhaAoComecar() {
+        Feedback.show(this, "Não foi possível abrir agora. Tente de novo.");
+    }
+
+    /** Roda sempre depois da troca, mesmo que a tela de importação não exista mais. */
+    private static void reopenAfterSwap(android.content.Context app) {
+        try {
+            MainActivity.banco(app);
+        } catch (RuntimeException e) {
+            Log.e(TAG, "banco trocado não abriu", e);
+            return;
+        }
         if (MainActivity.instance != null) {
             MainActivity.instance.openOrCreateDB();
-            MainActivity.instance.prepareList();
-            MainActivity.instance.markListDirty(true);
+            MainActivity.instance.refreshAfterImport();
         }
         // Com a conta conectada, o banco trocado é conferido com a nuvem na
         // próxima rodada (que já pedimos): baixa o que está lá e envia o que só
         // existe na cópia. Sem isso a cópia e a nuvem ficavam divergentes.
-        br.com.gameloop.estoquesimples.sync.SessionManager session =
-                br.com.gameloop.estoquesimples.sync.SessionManager.get(this);
+        SessionManager session = SessionManager.get(app);
         if (session.isSignedIn() && session.workspaceId() != null) {
             try {
                 br.com.gameloop.estoquesimples.sync.SyncEngine.markForReconcile(
-                        br.com.gameloop.estoquesimples.data.LocalDb.open(this));
-                syncAfterImport();
+                        br.com.gameloop.estoquesimples.data.LocalDb.open(app));
+                syncAfterImport(app);
             } catch (Exception e) {
                 Log.w(TAG, "não foi possível marcar a reconciliação com a nuvem", e);
             }
@@ -649,12 +672,11 @@ public class ImportActivity extends BaseActivity {
     }
 
     /** Leva o que acabou de entrar para a nuvem agora, em vez de esperar a rodada periódica. */
-    private void syncAfterImport() {
-        br.com.gameloop.estoquesimples.sync.SessionManager session =
-                br.com.gameloop.estoquesimples.sync.SessionManager.get(this);
+    private static void syncAfterImport(android.content.Context app) {
+        SessionManager session = SessionManager.get(app);
         if (session.isSignedIn() && session.workspaceId() != null) {
             br.com.gameloop.estoquesimples.sync.SyncStatus.markRequestedByUser();
-            br.com.gameloop.estoquesimples.sync.SyncBootstrap.start(this);
+            br.com.gameloop.estoquesimples.sync.SyncBootstrap.start(app);
         }
     }
 
@@ -673,23 +695,8 @@ public class ImportActivity extends BaseActivity {
         }
     }
 
-    private boolean ensureDatabaseAvailable() {
-        try {
-            if (MainActivity.stock != null && MainActivity.stock.isOpen()) {
-                return true;
-            }
-            if (MainActivity.instance != null) {
-                MainActivity.instance.openOrCreateDB();
-                if (MainActivity.stock != null && MainActivity.stock.isOpen()) {
-                    return true;
-                }
-            }
-            MainActivity.stock = LocalDb.open(this);
-            return MainActivity.stock != null && MainActivity.stock.isOpen();
-        } catch (Exception e) {
-            Log.e(TAG, "Error ensuring database availability", e);
-            return false;
-        }
+    /** Passou do limite de leitura; vira uma mensagem própria. */
+    private static final class ArquivoGrande extends java.io.IOException {
     }
 
     private static byte[] readCapped(InputStream in, int maxBytes) throws java.io.IOException {
@@ -700,7 +707,7 @@ public class ImportActivity extends BaseActivity {
         while ((read = in.read(chunk)) != -1) {
             total += read;
             if (total > maxBytes) {
-                throw new java.io.IOException("Arquivo grande demais para importar.");
+                throw new ArquivoGrande();
             }
             buffer.write(chunk, 0, read);
         }

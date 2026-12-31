@@ -67,7 +67,7 @@ final class CaminhaoNaSaida {
         novo.setText("+ Cadastrar caminhão");
         novo.setTextColor(BrandStore.color(activity, R.color.color_accent));
         novo.setTypeface(null, android.graphics.Typeface.BOLD);
-        novo.setPadding(0, CustomerUi.dp(activity, 8), 0, CustomerUi.dp(activity, 8));
+        CustomListView.alvoDeToque(novo);
         novo.setOnClickListener(v -> VehicleUi.showForm(activity, null, uuid -> {
             ler();
             for (Vehicle c : caminhoes) {

@@ -70,10 +70,10 @@
 
                     <ImageView
                         android:id="@+id/toggleIcon"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:padding="8dp"
-                        android:contentDescription="Expandir/colapsar"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:padding="12dp"
+                        android:contentDescription="Detalhes do produto"
                         android:src="@drawable/ic_expand_more"
                         android:background="?attr/selectableItemBackgroundBorderless" />
 
@@ -155,7 +155,7 @@
                             android:layout_marginTop="2dp"
                             android:text="$ 0,00"
                             android:textAppearance="@style/TextAppearance.Estoque.Value"
-                            android:maxLines="1"
+                            android:maxLines="2"
                             android:ellipsize="end" />
 
                     </LinearLayout>
@@ -222,7 +222,7 @@
                             android:text="Categoria"
                             android:textSize="13sp"
                             android:textColor="@color/color_text"
-                            android:maxLines="1"
+                            android:maxLines="2"
                             android:ellipsize="end" />
 
                     </LinearLayout>
@@ -256,7 +256,9 @@
 
                 <LinearLayout
                     android:id="@+id/btnEntrada"
-                    android:layout_width="60dp"
+                    android:layout_width="wrap_content"
+                    android:minWidth="60dp"
+                    android:minHeight="48dp"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
                     android:gravity="center"
@@ -287,7 +289,9 @@
 
                 <LinearLayout
                     android:id="@+id/btnSaida"
-                    android:layout_width="60dp"
+                    android:layout_width="wrap_content"
+                    android:minWidth="60dp"
+                    android:minHeight="48dp"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
                     android:gravity="center"
@@ -527,7 +531,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:minWidth="0dp"
-                    android:minHeight="40dp"
+                    android:minHeight="48dp"
                     android:paddingTop="8dp"
                     android:paddingBottom="8dp"
                     android:paddingLeft="12dp"

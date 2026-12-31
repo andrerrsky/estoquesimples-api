@@ -89,8 +89,7 @@ final class ClienteNaSaida {
         novo.setText("+ Cadastrar " + c.palavras.um);
         novo.setTextColor(BrandStore.color(activity, R.color.color_accent));
         novo.setTypeface(null, android.graphics.Typeface.BOLD);
-        // Área de toque confortável, com 8 dp de respiro do campo.
-        novo.setPadding(0, CustomerUi.dp(activity, 8), 0, CustomerUi.dp(activity, 8));
+        CustomListView.alvoDeToque(novo);
         novo.setOnClickListener(v -> c.cadastrar());
         container.addView(novo);
         c.linkNovo = novo;

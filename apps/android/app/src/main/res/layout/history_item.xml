@@ -14,8 +14,10 @@
 
         <LinearLayout
             android:id="@+id/typeBadge"
-            android:layout_width="@dimen/history_badge_size"
-            android:layout_height="@dimen/history_badge_size"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="@dimen/history_badge_size"
+            android:minHeight="@dimen/history_badge_size"
             android:orientation="vertical"
             android:gravity="center"
             android:background="@drawable/bg_type_badge">
@@ -38,6 +40,7 @@
                 android:textSize="8sp"
                 android:textStyle="bold"
                 android:gravity="center"
+                android:maxWidth="48sp"
                 android:maxLines="2"
                 android:layout_marginTop="2dp" />
         </LinearLayout>

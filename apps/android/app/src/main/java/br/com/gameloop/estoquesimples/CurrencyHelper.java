@@ -26,7 +26,13 @@ public final class CurrencyHelper {
 
     private static volatile String cachedSymbol = null;
     private static volatile Locale cachedLocale = null;
-    private static final ThreadLocal<DecimalFormat> FORMATTER = new ThreadLocal<>();
+    /**
+     * Um par por thread: dinheiro e quantidade. Criar um DecimalFormat por número
+     * era o que mais pesava nas listas e no PDF com milhares de linhas.
+     */
+    private static final ThreadLocal<DecimalFormat[]> FORMATTERS = new ThreadLocal<>();
+    private static final ThreadLocal<DecimalFormat> QUANTITY_STORAGE = ThreadLocal.withInitial(
+            () -> new DecimalFormat("0.####", DecimalFormatSymbols.getInstance(Locale.US)));
     private static volatile long formatVersion = 0;
     private static final ThreadLocal<Long> threadFormatVersion = new ThreadLocal<Long>() {
         @Override
@@ -50,8 +56,12 @@ public final class CurrencyHelper {
         if (cachedSymbol == null) {
             SharedPreferences prefs = context.getApplicationContext()
                     .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-            cachedSymbol = prefs.getString(KEY_CURRENCY_SYMBOL, DEFAULT_CURRENCY);
-            cachedLocale = localeForSymbol(cachedSymbol);
+            String symbol = prefs.getString(KEY_CURRENCY_SYMBOL, DEFAULT_CURRENCY);
+            // O formato antes do símbolo: outra thread que veja o símbolo já
+            // encontra o formato certo, e quem formatou cedo demais refaz o seu.
+            cachedLocale = localeForSymbol(symbol);
+            formatVersion++;
+            cachedSymbol = symbol;
         }
         return cachedSymbol;
     }
@@ -98,10 +108,7 @@ public final class CurrencyHelper {
      * (a tela de edição relia neste mesmo formato para reexibir e regravar).
      */
     public static String formatQuantity(double value) {
-        Locale locale = cachedLocale != null ? cachedLocale : Locale.US;
-        DecimalFormatSymbols symbols = DecimalFormatSymbols.getInstance(locale);
-        DecimalFormat fmt = new DecimalFormat("#,##0.####", symbols);
-        return fmt.format(value);
+        return formatters()[1].format(value);
     }
 
     /**
@@ -124,9 +131,7 @@ public final class CurrencyHelper {
      * salva, mesmo sem mudança real.
      */
     public static String quantityForStorage(double value) {
-        DecimalFormat storageFmt = new DecimalFormat("0.####");
-        storageFmt.setDecimalFormatSymbols(DecimalFormatSymbols.getInstance(Locale.US));
-        return storageFmt.format(value);
+        return QUANTITY_STORAGE.get().format(value);
     }
 
     /**
@@ -199,17 +204,21 @@ public final class CurrencyHelper {
     }
 
     private static DecimalFormat getFormatter() {
+        return formatters()[0];
+    }
+
+    private static DecimalFormat[] formatters() {
         long currentVersion = formatVersion;
-        Long tVersion = threadFormatVersion.get();
-        DecimalFormat fmt = FORMATTER.get();
-        if (fmt == null || tVersion == null || tVersion != currentVersion) {
-            Locale locale = cachedLocale != null ? cachedLocale : Locale.US;
+        DecimalFormat[] par = FORMATTERS.get();
+        if (par == null || threadFormatVersion.get() != currentVersion) {
+            Locale locale = cachedLocale != null ? cachedLocale : localeForSymbol(DEFAULT_CURRENCY);
             DecimalFormatSymbols symbols = DecimalFormatSymbols.getInstance(locale);
-            fmt = new DecimalFormat("#,##0.00", symbols);
-            FORMATTER.set(fmt);
+            par = new DecimalFormat[]{
+                    new DecimalFormat("#,##0.00", symbols), new DecimalFormat("#,##0.####", symbols)};
+            FORMATTERS.set(par);
             threadFormatVersion.set(currentVersion);
         }
-        return fmt;
+        return par;
     }
 
     private static Locale localeForSymbol(String symbol) {

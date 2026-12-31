@@ -22,7 +22,6 @@ import com.google.android.material.textfield.TextInputLayout;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import br.com.gameloop.estoquesimples.sync.AccountService;
 import br.com.gameloop.estoquesimples.sync.ApiException;
@@ -39,7 +38,7 @@ import br.com.gameloop.estoquesimples.sync.TeamClient;
  */
 public final class TeamActivity extends BaseActivity {
 
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService executor = Tela.executor();
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private final List<TeamClient.Member> membros = new ArrayList<>();
@@ -50,7 +49,8 @@ public final class TeamActivity extends BaseActivity {
     private SessionManager session;
     private ListView listView;
     private ProgressBar progress;
-    private TextView messageView;
+    private AvisoDeTela aviso;
+    private boolean ocupado;
     private TextView verifyEmailNotice;
     private ArrayAdapter<String> adapter;
 
@@ -70,7 +70,7 @@ public final class TeamActivity extends BaseActivity {
 
         listView = findViewById(R.id.teamList);
         progress = findViewById(R.id.progress);
-        messageView = findViewById(R.id.messageView);
+        aviso = new AvisoDeTela(this, findViewById(R.id.messageView), findViewById(R.id.retryButton));
         verifyEmailNotice = findViewById(R.id.verifyEmailNotice);
 
         Button convidar = findViewById(R.id.inviteButton);
@@ -80,9 +80,21 @@ public final class TeamActivity extends BaseActivity {
 
         adapter = new ArrayAdapter<>(this, R.layout.item_simple_text, new ArrayList<>());
         listView.setAdapter(adapter);
-        listView.setOnItemClickListener((parent, view, position, id) -> abrirAcoes(position));
+        listView.setOnItemClickListener((parent, view, position, id) -> {
+            if (!ocupado) {
+                abrirAcoes(position);
+            }
+        });
 
         carregar();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (aviso.voltouDeEntrar() && session.isSignedIn()) {
+            carregar();
+        }
     }
 
     @Override
@@ -105,6 +117,7 @@ public final class TeamActivity extends BaseActivity {
     // -------------------------------------------------------------------------
 
     private void carregar() {
+        aviso.limpar();
         setBusy(true);
         executor.execute(() -> {
             try {
@@ -122,7 +135,7 @@ public final class TeamActivity extends BaseActivity {
                     }
                 }
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
@@ -130,29 +143,27 @@ public final class TeamActivity extends BaseActivity {
                 });
             } catch (ApiException e) {
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    if (!ConnectivityPrompt.report(this, e, this::carregar)) {
-                        showMessage(e.userMessage());
-                    }
+                    aviso.erro(e, this::carregar);
                 });
             } catch (Exception e) {
                 android.util.Log.e("TeamActivity", "falha ao carregar a equipe", e);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    showMessage("Não foi possível falar com o servidor. Tente de novo.");
+                    aviso.mostrar(SEM_RESPOSTA, this::carregar);
                 });
             }
         });
     }
 
     private void mostrar(List<TeamClient.Member> lista, List<TeamClient.Invite> pendentes) {
-        showMessage(null);
+        aviso.limpar();
         membros.clear();
         membros.addAll(lista);
         convites.clear();
@@ -228,7 +239,8 @@ public final class TeamActivity extends BaseActivity {
         caixa.setPadding(margem, margem / 2, margem, 0);
 
         TextInputLayout emailLayout = FormValidation.addField(caixa, "E-mail de quem vai receber",
-                android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+                android.text.InputType.TYPE_CLASS_TEXT
+                        | android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
 
         final int[] escolhido = { 2 };
         String[] rotulos = new String[TeamClient.PAPEIS.length];
@@ -254,7 +266,8 @@ public final class TeamActivity extends BaseActivity {
         ajuda.setText("O que cada papel pode fazer?");
         ajuda.setTextColor(BrandStore.color(this, R.color.color_accent));
         ajuda.setTextSize(14);
-        ajuda.setPadding(0, (int) (8 * getResources().getDisplayMetrics().density), 0, 0);
+        ajuda.setMinHeight((int) (48 * getResources().getDisplayMetrics().density));
+        ajuda.setGravity(android.view.Gravity.CENTER_VERTICAL);
         ajuda.setPaintFlags(ajuda.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
         ajuda.setOnClickListener(v -> mostrarAjudaPapeis());
         caixa.addView(ajuda);
@@ -270,13 +283,16 @@ public final class TeamActivity extends BaseActivity {
                 .setPositiveButton("Enviar convite", null)
                 .show();
 
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            if (!FormValidation.required(emailLayout, "Informe o e-mail de quem você quer convidar.")) {
-                return;
-            }
+        DialogoEnvio[] envio = new DialogoEnvio[1];
+        envio[0] = new DialogoEnvio(dialog, caixa, () -> {
             String destino = emailLayout.getEditText().getText().toString().trim();
-            dialog.dismiss();
-            convidar(destino, TeamClient.PAPEIS[escolhido[0]]);
+            boolean valido = FormValidation.required(emailLayout, "Informe o e-mail de quem você quer convidar.")
+                    && FormValidation.check(emailLayout,
+                            !android.util.Patterns.EMAIL_ADDRESS.matcher(destino).matches(),
+                            "Confira o e-mail. Exemplo: nome@empresa.com.br");
+            if (valido) {
+                convidar(destino, TeamClient.PAPEIS[escolhido[0]], envio[0]);
+            }
         });
     }
 
@@ -288,14 +304,21 @@ public final class TeamActivity extends BaseActivity {
                 .show();
     }
 
-    private void convidar(String email, String papel) {
+    /** {@code envio} é o formulário aberto, ou nulo ao reenviar um convite da lista. */
+    private void convidar(String email, String papel, DialogoEnvio envio) {
         setBusy(true);
+        if (envio != null) {
+            envio.enviando("Enviando…");
+        }
         executor.execute(() -> {
             try {
                 TeamClient.Invite enviado = client.invite(email, papel);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
+                    }
+                    if (envio != null) {
+                        envio.fechar();
                     }
                     if (enviado.link != null) {
                         mostrarConviteEnviado(enviado);
@@ -306,33 +329,48 @@ public final class TeamActivity extends BaseActivity {
                 });
             } catch (ApiException e) {
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
                     if (e.isPlanBlocked()) {
+                        if (envio != null) {
+                            envio.fechar();
+                        }
                         oferecerPlanoEquipe(e.userMessage());
                         return;
                     }
                     if (e.isEmailUnverified()) {
+                        if (envio != null) {
+                            envio.falhou((String) null);
+                        }
                         session.setEmailVerified(false);
                         atualizarAvisoDeEmail();
                         EmailVerificationUi.prompt(this, accounts, executor, main,
-                                () -> convidar(email, papel));
+                                () -> convidar(email, papel, envio));
                         return;
                     }
-                    if (!ConnectivityPrompt.report(this, e, () -> convidar(email, papel))) {
-                        showMessage(e.userMessage());
+                    if (envio != null && envio.aberto() && !e.needsReauth()) {
+                        envio.falhou(e);
+                        return;
                     }
+                    if (envio != null) {
+                        envio.fechar();
+                    }
+                    aviso.erro(e, () -> convidar(email, papel, null));
                 });
             } catch (Exception e) {
                 android.util.Log.e("TeamActivity", "falha ao convidar", e);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    showMessage("Não foi possível falar com o servidor. Tente de novo.");
+                    if (envio != null && envio.aberto()) {
+                        envio.falhou(SEM_RESPOSTA);
+                    } else {
+                        aviso.mostrar(SEM_RESPOSTA, () -> convidar(email, papel, null));
+                    }
                 });
             }
         });
@@ -451,12 +489,23 @@ public final class TeamActivity extends BaseActivity {
         rotulos.add("Enviar o e-mail de novo");
         acoes.add(() -> confirmarReenvio(convite));
         rotulos.add("Cancelar convite");
-        acoes.add(() -> executar(() -> client.cancelInvite(convite.id), "Convite cancelado."));
+        acoes.add(() -> confirmarCancelamento(convite));
 
         new AlertDialog.Builder(this)
                 .setTitle("Convite para " + convite.email)
                 .setItems(rotulos.toArray(new String[0]), (dialog, which) -> acoes.get(which).run())
                 .setNegativeButton("Voltar", null)
+                .show();
+    }
+
+    private void confirmarCancelamento(TeamClient.Invite convite) {
+        new AlertDialog.Builder(this)
+                .setTitle("Cancelar o convite?")
+                .setMessage("O link e o código enviados para " + convite.email
+                        + " deixam de valer. Você pode convidar de novo quando quiser.")
+                .setNegativeButton("Voltar", null)
+                .setPositiveButton("Cancelar convite", (dialog, which) -> executar(
+                        () -> client.cancelInvite(convite.id), "Convite cancelado."))
                 .show();
     }
 
@@ -466,7 +515,7 @@ public final class TeamActivity extends BaseActivity {
                 .setMessage("O convite é renovado. O link que você já mandou para "
                         + convite.email + " deixa de valer.")
                 .setNegativeButton("Voltar", null)
-                .setPositiveButton("Enviar", (dialog, which) -> convidar(convite.email, convite.role))
+                .setPositiveButton("Enviar", (dialog, which) -> convidar(convite.email, convite.role, null))
                 .show();
     }
 
@@ -476,12 +525,13 @@ public final class TeamActivity extends BaseActivity {
 
     /** Executa uma chamada de rede e recarrega a lista com o resultado real. */
     private void executar(Acao acao, String sucesso) {
+        aviso.limpar();
         setBusy(true);
         executor.execute(() -> {
             try {
                 acao.run();
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     Toast.makeText(this, sucesso, Toast.LENGTH_SHORT).show();
@@ -489,22 +539,20 @@ public final class TeamActivity extends BaseActivity {
                 });
             } catch (ApiException e) {
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    if (!ConnectivityPrompt.report(this, e, () -> executar(acao, sucesso))) {
-                        showMessage(e.userMessage());
-                    }
+                    aviso.erro(e, () -> executar(acao, sucesso));
                 });
             } catch (Exception e) {
                 android.util.Log.e("TeamActivity", "falha na ação da equipe", e);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    showMessage("Não foi possível falar com o servidor. Tente de novo.");
+                    aviso.mostrar(SEM_RESPOSTA, () -> executar(acao, sucesso));
                 });
             }
         });
@@ -514,16 +562,14 @@ public final class TeamActivity extends BaseActivity {
         void run() throws ApiException;
     }
 
-    private void setBusy(boolean busy) {
-        progress.setVisibility(busy ? View.VISIBLE : View.GONE);
-    }
+    private static final String SEM_RESPOSTA =
+            "Não foi possível falar com o servidor. Tente de novo.";
 
-    private void showMessage(String mensagem) {
-        if (mensagem == null) {
-            messageView.setVisibility(View.GONE);
-            return;
-        }
-        messageView.setText(mensagem);
-        messageView.setVisibility(View.VISIBLE);
+    private void setBusy(boolean busy) {
+        // Durante o envio a lista não abre outra ação: dois toques em
+        // "Remover" viravam dois pedidos.
+        ocupado = busy;
+        progress.setVisibility(busy ? View.VISIBLE : View.GONE);
+        findViewById(R.id.inviteButton).setEnabled(!busy);
     }
 }

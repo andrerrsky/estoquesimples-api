@@ -3,7 +3,6 @@ package br.com.gameloop.estoquesimples;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
-import android.util.Log;
 import android.util.TypedValue;
 import android.view.MenuItem;
 import android.widget.LinearLayout;
@@ -13,7 +12,6 @@ import br.com.gameloop.estoquesimples.analytics.Analytics;
 import br.com.gameloop.estoquesimples.branding.BrandStore;
 import br.com.gameloop.estoquesimples.data.BatchRepository;
 import br.com.gameloop.estoquesimples.data.Dias;
-import br.com.gameloop.estoquesimples.data.LocalDb;
 
 /**
  * Validades: os lotes em estoque, o que vence primeiro na frente.
@@ -24,8 +22,6 @@ import br.com.gameloop.estoquesimples.data.LocalDb;
  */
 public class ExpiryActivity extends BaseActivity {
 
-    private static final String TAG = "ExpiryActivity";
-
     /** Janela de "vence logo", em dias. */
     private static final int JANELA = 30;
 
@@ -35,7 +31,12 @@ public class ExpiryActivity extends BaseActivity {
         context.startActivity(intent);
     }
 
+    /** Cartões desenhados por vez. */
+    private static final int POR_VEZ = 60;
+
     private LinearLayout container;
+    private Carga carga;
+    private int visiveis = POR_VEZ;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -46,6 +47,7 @@ public class ExpiryActivity extends BaseActivity {
             getSupportActionBar().setTitle("Validades");
         }
         container = findViewById(R.id.expiryContainer);
+        carga = new Carga(this, (android.view.View) container.getParent());
         String origem = getIntent() != null ? getIntent().getStringExtra("origem") : null;
         Analytics.track(this, "expiry.viewed",
                 Analytics.props("origin", origem == null ? "menu" : origem));
@@ -58,18 +60,23 @@ public class ExpiryActivity extends BaseActivity {
     }
 
     private void render() {
-        container.removeAllViews();
-        if (!ensureDatabaseAvailable()) {
+        if (!CustomersActivity.ensureDatabase(this)) {
+            container.removeAllViews();
             container.addView(text("Não foi possível abrir o estoque agora.",
                     R.style.TextAppearance_Estoque_Supporting));
             return;
         }
 
-        BatchRepository.Resumo resumo;
-        synchronized (MainActivity.DB_LOCK) {
-            resumo = new BatchRepository(MainActivity.stock).listar(null, JANELA);
-        }
+        // Uma consulta por produto: com muitos itens, na thread da tela travava.
+        carga.pedir(() -> {
+            synchronized (MainActivity.DB_LOCK) {
+                return new BatchRepository(MainActivity.stock).listar(null, JANELA);
+            }
+        }, this::desenhar);
+    }
 
+    private void desenhar(BatchRepository.Resumo resumo) {
+        container.removeAllViews();
         if (resumo.lotes.isEmpty()) {
             container.addView(text("Nenhum lote em estoque ainda.\n\nAo registrar uma entrada, "
                             + "informe o lote e a validade da mercadoria: o que vence primeiro "
@@ -94,8 +101,15 @@ public class ExpiryActivity extends BaseActivity {
         }
         container.addView(text(resumoTexto.toString(), R.style.TextAppearance_Estoque_Supporting));
 
-        for (BatchRepository.Lote lote : resumo.lotes) {
+        int n = Math.min(visiveis, resumo.lotes.size());
+        for (BatchRepository.Lote lote : resumo.lotes.subList(0, n)) {
             container.addView(card(lote));
+        }
+        if (n < resumo.lotes.size()) {
+            container.addView(CustomerUi.mostrarMais(this, resumo.lotes.size() - n, () -> {
+                visiveis += POR_VEZ;
+                desenhar(resumo);
+            }));
         }
     }
 
@@ -172,22 +186,5 @@ public class ExpiryActivity extends BaseActivity {
     private int dp(int value) {
         return Math.round(TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics()));
-    }
-
-    private boolean ensureDatabaseAvailable() {
-        try {
-            if (MainActivity.stock != null && MainActivity.stock.isOpen()) {
-                return true;
-            }
-            if (MainActivity.instance != null) {
-                MainActivity.instance.openOrCreateDB();
-                return MainActivity.stock != null && MainActivity.stock.isOpen();
-            }
-            MainActivity.stock = LocalDb.open(this);
-            return MainActivity.stock != null && MainActivity.stock.isOpen();
-        } catch (Exception e) {
-            Log.e(TAG, "banco indisponível", e);
-            return false;
-        }
     }
 }

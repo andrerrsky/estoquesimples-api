@@ -28,13 +28,11 @@ import com.journeyapps.barcodescanner.ScanOptions;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 import br.com.gameloop.estoquesimples.analytics.Analytics;
 import br.com.gameloop.estoquesimples.data.VehicleLoad;
 import br.com.gameloop.estoquesimples.data.ConferenceRepository;
-import br.com.gameloop.estoquesimples.data.LocalDb;
 
 /**
  * Conferência de estoque (ver docs/conferencia-de-estoque.md).
@@ -75,8 +73,59 @@ public class ConferenceActivity extends BaseActivity {
         context.startActivity(intent);
     }
 
-    private ConferenceRepository repository;
+    /**
+     * As contagens vão para o banco em ordem, por esta fila do processo: digitar
+     * não espera o disco, e sair da tela não interrompe o que falta gravar.
+     */
+    private static final java.util.concurrent.ExecutorService GRAVACOES =
+            java.util.concurrent.Executors.newSingleThreadExecutor(t -> new Thread(t, "conferencia"));
+
+    private static final Operacao<Aplicacao> APLICAR = new Operacao<>();
+
+    /** O fim de um "Aplicar ao estoque" (ou de um "Tentar de novo"). */
+    private static final class Aplicacao {
+        ConferenceRepository.Session session;
+        ConferenceRepository.ApplyResult resultado;
+        Map<String, String> motivos;
+    }
+
+    /** O que a tela precisa para desenhar qualquer etapa. */
+    private static final class Dados {
+        ConferenceRepository.Session session;
+        List<ConferenceRepository.Item> itens = new ArrayList<>();
+        int feitasNoMes;
+        List<String> categorias;
+        List<String> locais;
+        List<String> fornecedores;
+    }
+
+    private Carga carga;
+    private Carga cargaDoCodigo;
+    private EmPartes emPartes;
     private ConferenceRepository.Session session;
+    /**
+     * O escopo inteiro em memória, já com o que foi contado. Reler tudo do banco
+     * a cada tecla deixava a contagem lenta no gesto que mais se repete.
+     */
+    private List<ConferenceRepository.Item> itens = new ArrayList<>();
+    private final Map<String, Integer> posicoes = new HashMap<>();
+    /** Escreve no campo do produto, se o cartão dele estiver na tela. */
+    private final Map<String, java.util.function.DoubleConsumer> cartoes = new HashMap<>();
+    private boolean iniciando;
+    private final android.os.Handler esperaDaBusca = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable buscar = () -> {
+        if (!this.showingSummary && this.session != null) {
+            renderCounting();
+        }
+    };
+    /** No fechamento, voltar é voltar a contar — não sair e perder o contexto. */
+    private final androidx.activity.OnBackPressedCallback voltarDoResumo =
+            new androidx.activity.OnBackPressedCallback(false) {
+                @Override
+                public void handleOnBackPressed() {
+                    renderCounting();
+                }
+            };
 
     private LinearLayout container;
     private View header;
@@ -111,6 +160,7 @@ public class ConferenceActivity extends BaseActivity {
         }
 
         container = findViewById(R.id.conferenceContainer);
+        emPartes = new EmPartes(this, findViewById(R.id.conferenceScroll));
         header = findViewById(R.id.conferenceHeader);
         progress = findViewById(R.id.conferenceProgress);
         partial = findViewById(R.id.conferencePartial);
@@ -122,7 +172,9 @@ public class ConferenceActivity extends BaseActivity {
         primaryButton = findViewById(R.id.conferencePrimaryButton);
         origin = getIntent() != null ? getIntent().getStringExtra("origem") : null;
 
-        repository = new ConferenceRepository(LocalDb.open(this));
+        getOnBackPressedDispatcher().addCallback(this, voltarDoResumo);
+        carga = new Carga(this, container);
+        cargaDoCodigo = new Carga(this);
 
         search.addTextChangedListener(new TextWatcher() {
             @Override
@@ -135,10 +187,14 @@ public class ConferenceActivity extends BaseActivity {
 
             @Override
             public void afterTextChanged(Editable s) {
-                termoBusca = s.toString().trim();
-                if (!showingSummary && session != null) {
-                    renderCounting();
+                String novo = s.toString().trim();
+                if (novo.equals(termoBusca)) {
+                    return;
                 }
+                termoBusca = novo;
+                // Uma lista por palavra, não por letra.
+                esperaDaBusca.removeCallbacks(buscar);
+                esperaDaBusca.postDelayed(buscar, 250);
             }
         });
 
@@ -153,37 +209,175 @@ public class ConferenceActivity extends BaseActivity {
                     if (granted) {
                         launchScanner();
                     } else {
-                        toast("Sem acesso à câmera, dá para buscar pelo nome.");
+                        Feedback.showPermissionDenied(this, "Sem acesso à câmera. Permita nas configurações "
+                                + "do app para bipar, ou busque pelo nome.");
                     }
                 });
 
-        session = repository.openSession();
-        if (session != null) {
-            renderCounting();
-        } else {
-            renderScopeChooser();
+        boolean noResumo = false;
+        if (savedInstanceState != null) {
+            filtro = savedInstanceState.getInt(ESTADO_FILTRO, FILTRO_TUDO);
+            noResumo = savedInstanceState.getBoolean(ESTADO_RESUMO, false);
+            startedAtMillis = savedInstanceState.getLong(ESTADO_INICIO, 0L);
+            ArrayList<String> quais = savedInstanceState.getStringArrayList(ESTADO_MOTIVOS_DE);
+            ArrayList<String> motivos = savedInstanceState.getStringArrayList(ESTADO_MOTIVOS);
+            for (int i = 0; quais != null && motivos != null && i < Math.min(quais.size(), motivos.size()); i++) {
+                reasons.put(quais.get(i), motivos.get(i));
+            }
         }
+        abrir(noResumo);
+        APLICAR.acompanhar(this, this::aplicou);
+    }
+
+    private static final String ESTADO_FILTRO = "filtro";
+    private static final String ESTADO_RESUMO = "no_resumo";
+    private static final String ESTADO_INICIO = "inicio";
+    private static final String ESTADO_MOTIVOS_DE = "motivos_de";
+    private static final String ESTADO_MOTIVOS = "motivos";
+
+    @Override
+    protected void onSaveInstanceState(@androidx.annotation.NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt(ESTADO_FILTRO, filtro);
+        outState.putBoolean(ESTADO_RESUMO, showingSummary);
+        outState.putLong(ESTADO_INICIO, startedAtMillis);
+        ArrayList<String> quais = new ArrayList<>(reasons.keySet());
+        ArrayList<String> motivos = new ArrayList<>();
+        for (String uuid : quais) motivos.add(reasons.get(uuid));
+        outState.putStringArrayList(ESTADO_MOTIVOS_DE, quais);
+        outState.putStringArrayList(ESTADO_MOTIVOS, motivos);
+    }
+
+    @Override
+    protected void onDestroy() {
+        esperaDaBusca.removeCallbacks(buscar);
+        emPartes.cancelar();
+        APLICAR.largar(this);
+        super.onDestroy();
+    }
+
+    /** Lê a conferência aberta, ou as opções para começar uma. */
+    private void abrir(boolean noResumo) {
+        prepararCabecalho(false);
+        final Context app = getApplicationContext();
+        carga.trocar().pedir(() -> ler(app), dados -> {
+            receber(dados);
+            if (session == null) {
+                renderScopeChooser(dados);
+            } else if (noResumo) {
+                renderSummary();
+            } else {
+                renderCounting();
+            }
+        });
+    }
+
+    private void prepararCabecalho(boolean visivel) {
+        header.setVisibility(visivel ? View.VISIBLE : View.GONE);
+        actions.setVisibility(visivel ? View.VISIBLE : View.GONE);
+    }
+
+    private static Dados ler(Context app) throws Exception {
+        // O que ainda estava na fila entra na leitura.
+        GRAVACOES.submit(() -> { }).get();
+        ConferenceRepository repo = new ConferenceRepository(MainActivity.banco(app));
+        Dados d = new Dados();
+        d.session = repo.openSession();
+        if (d.session != null) {
+            d.itens = repo.itemsInScope(d.session);
+        } else {
+            d.feitasNoMes = repo.finishedThisMonth();
+            d.categorias = repo.scopeValues(ConferenceRepository.SCOPE_CATEGORY);
+            d.locais = repo.scopeValues(ConferenceRepository.SCOPE_LOCATION);
+            d.fornecedores = repo.scopeValues(ConferenceRepository.SCOPE_SUPPLIER);
+        }
+        return d;
+    }
+
+    /** Bipado antes de a contagem terminar de carregar (tela recriada com o leitor aberto). */
+    private String codigoPendente;
+
+    private void receber(Dados dados) {
+        session = dados.session;
+        itens = dados.itens;
+        posicoes.clear();
+        for (int i = 0; i < itens.size(); i++) {
+            posicoes.put(itens.get(i).productUuid, i);
+        }
+        if (codigoPendente != null) {
+            final String codigo = codigoPendente;
+            codigoPendente = null;
+            if (session != null) header.post(() -> onBarcode(codigo));
+        }
+    }
+
+    /** Grava o que está na tela agora, que pode ser mais novo do que o que falhou. */
+    private void regravar(String uuid) {
+        Integer i = posicoes.get(uuid);
+        if (i != null) contar(uuid, itens.get(i).counted);
+    }
+
+    /** Muda a contagem na memória, na hora, e manda gravar. */
+    private void contar(String uuid, Double valor) {
+        Integer i = posicoes.get(uuid);
+        if (i == null || session == null) {
+            return;
+        }
+        itens.set(i, itens.get(i).contado(valor));
+        final String sessao = session.uuid;
+        final Context app = getApplicationContext();
+        GRAVACOES.execute(() -> {
+            boolean gravou = true;
+            try {
+                ConferenceRepository repo = new ConferenceRepository(MainActivity.banco(app));
+                if (valor == null) {
+                    repo.clearCount(sessao, uuid);
+                } else {
+                    gravou = repo.count(sessao, uuid, valor);
+                }
+            } catch (RuntimeException e) {
+                android.util.Log.e("ConferenceActivity", "contagem não gravada", e);
+                gravou = false;
+            }
+            if (!gravou) {
+                runOnUiThread(() -> {
+                    if (Tela.viva(this)) {
+                        Feedback.showAction(this, "A última contagem não foi guardada.",
+                                "Tentar de novo", () -> regravar(uuid));
+                    }
+                });
+            }
+        });
+        updateProgress(itens);
     }
 
     @Override
     public boolean onSupportNavigateUp() {
-        finish();
+        // A seta do topo faz o mesmo que o Voltar do aparelho.
+        getOnBackPressedDispatcher().onBackPressed();
         return true;
     }
 
     // ------------------------------------------------------ etapa 1: escopo
 
-    private void renderScopeChooser() {
-        showingSummary = false;
+    private void limparEtapa(boolean resumo) {
+        showingSummary = resumo;
+        voltarDoResumo.setEnabled(resumo);
+        esperaDaBusca.removeCallbacks(buscar);
+        emPartes.cancelar();
+        cartoes.clear();
         container.removeAllViews();
-        header.setVisibility(View.GONE);
-        actions.setVisibility(View.GONE);
+    }
+
+    private void renderScopeChooser(Dados dados) {
+        limparEtapa(false);
+        prepararCabecalho(false);
 
         boolean paid = PremiumManager.getInstance(this).hasPremiumAccess();
-        int remaining = repository.freeRemainingThisMonth();
+        int remaining = Math.max(0, ConferenceRepository.FREE_MONTHLY_LIMIT - dados.feitasNoMes);
 
         if (!paid && remaining <= 0) {
-            renderBlocked();
+            renderBlocked(dados.feitasNoMes);
             return;
         }
 
@@ -208,9 +402,9 @@ public class ConferenceActivity extends BaseActivity {
         addSpace(8);
 
         addScopeButton("Tudo", ConferenceRepository.SCOPE_ALL, null, true);
-        addScopeGroup("Por categoria", ConferenceRepository.SCOPE_CATEGORY);
-        addScopeGroup("Por local", ConferenceRepository.SCOPE_LOCATION);
-        addScopeGroup("Por fornecedor", ConferenceRepository.SCOPE_SUPPLIER);
+        addScopeGroup("Por categoria", ConferenceRepository.SCOPE_CATEGORY, dados.categorias);
+        addScopeGroup("Por local", ConferenceRepository.SCOPE_LOCATION, dados.locais);
+        addScopeGroup("Por fornecedor", ConferenceRepository.SCOPE_SUPPLIER, dados.fornecedores);
 
         addSpace(24);
         addText("Contar por prateleira é mais rápido do que a loja inteira de uma vez, "
@@ -218,8 +412,7 @@ public class ConferenceActivity extends BaseActivity {
                 R.color.color_text_muted);
     }
 
-    private void addScopeGroup(String label, String scopeType) {
-        List<String> values = repository.scopeValues(scopeType);
+    private void addScopeGroup(String label, String scopeType, List<String> values) {
         if (values.isEmpty()) {
             return;
         }
@@ -247,7 +440,7 @@ public class ConferenceActivity extends BaseActivity {
         container.addView(button);
     }
 
-    private void renderBlocked() {
+    private void renderBlocked(int feitasNoMes) {
         addText("Você já fez as " + ConferenceRepository.FREE_MONTHLY_LIMIT
                 + " conferências gratuitas deste mês.", 17f, true, R.color.color_text);
         addSpace(12);
@@ -265,51 +458,78 @@ public class ConferenceActivity extends BaseActivity {
 
         Analytics.track(this, "conference.blocked", Analytics.props(
                 "origin", origin == null ? "menu" : origin,
-                "done_this_month", repository.finishedThisMonth()));
+                "done_this_month", feitasNoMes));
     }
 
     private void startSession(String scopeType, String scopeValue) {
-        session = repository.start(scopeType, scopeValue);
-        if (session == null) {
-            toast("Não foi possível iniciar a conferência.");
+        if (iniciando) {
             return;
         }
-        startedAtMillis = System.currentTimeMillis();
-        reasons.clear();
-        filtro = FILTRO_TUDO;
-        termoBusca = "";
-        search.setText("");
-        Analytics.track(this, "conference.started", Analytics.props(
-                "origin", origin == null ? "menu" : origin,
-                "scope_type", scopeType,
-                "items_in_scope", repository.itemsInScope(session).size()));
-        renderCounting();
+        iniciando = true;
+        final Context app = getApplicationContext();
+        carga.trocar().pedir(() -> {
+            ConferenceRepository repo = new ConferenceRepository(MainActivity.banco(app));
+            Dados d = new Dados();
+            // "Tentar de novo" depois de uma leitura que falhou não abre outra.
+            d.session = repo.openSession();
+            if (d.session == null) {
+                d.session = repo.start(scopeType, scopeValue);
+            }
+            if (d.session == null) {
+                throw new IllegalStateException("conferência não aberta");
+            }
+            d.itens = repo.itemsInScope(d.session);
+            return d;
+        }, dados -> {
+            iniciando = false;
+            receber(dados);
+            startedAtMillis = System.currentTimeMillis();
+            reasons.clear();
+            filtro = FILTRO_TUDO;
+            termoBusca = "";
+            search.setText("");
+            Analytics.track(this, "conference.started", Analytics.props(
+                    "origin", origin == null ? "menu" : origin,
+                    "scope_type", scopeType,
+                    "items_in_scope", itens.size()));
+            renderCounting();
+        }, () -> iniciando = false);
     }
 
     // ---------------------------------------------------- etapa 2: contagem
 
     private void renderCounting() {
-        showingSummary = false;
-        container.removeAllViews();
+        limparEtapa(false);
         header.setVisibility(View.VISIBLE);
         search.setVisibility(View.VISIBLE);
         filters.setVisibility(View.VISIBLE);
         actions.setVisibility(View.VISIBLE);
         scanButton.setVisibility(View.VISIBLE);
         primaryButton.setText("Fechar conferência");
-        primaryButton.setOnClickListener(v -> renderSummary());
+        primaryButton.setOnClickListener(v -> fechar());
         scanButton.setOnClickListener(v -> onScanRequested());
 
-        List<ConferenceRepository.Item> todos = repository.itemsInScope(session);
+        List<ConferenceRepository.Item> todos = itens;
         List<ConferenceRepository.Item> visiveis = filtrar(todos);
 
+        updateProgress(todos);
         int mostrados = Math.min(visiveis.size(), MAX_ROWS);
-        for (int i = 0; i < mostrados; i++) {
-            container.addView(buildCountCard(visiveis.get(i)));
-        }
+        emPartes.montar(mostrados, i -> {
+            // O item como está agora: o leitor pode ter contado este produto
+            // enquanto os cartões ainda entravam.
+            Integer onde = posicoes.get(visiveis.get(i).productUuid);
+            container.addView(buildCountCard(onde == null ? visiveis.get(i) : itens.get(onde)));
+        }, () -> rodapeDaContagem(todos, visiveis));
+    }
 
+    private void rodapeDaContagem(List<ConferenceRepository.Item> todos,
+                                  List<ConferenceRepository.Item> visiveis) {
         if (todos.isEmpty()) {
             addText("Nenhum produto neste escopo.", 15f, false, R.color.color_text_muted);
+        } else if (visiveis.isEmpty() && !termoBusca.isEmpty()) {
+            addText("Nenhum produto com \u201c" + termoBusca + "\u201d"
+                    + (filtro == FILTRO_TUDO ? " nesta conferência." : " neste filtro."),
+                    15f, true, R.color.color_text);
         } else if (visiveis.isEmpty()) {
             addText(filtro == FILTRO_FALTA
                             ? "Tudo conferido neste escopo."
@@ -331,13 +551,12 @@ public class ConferenceActivity extends BaseActivity {
         descartar.setTextColor(ContextCompat.getColor(this, R.color.color_error));
         descartar.setOnClickListener(v -> confirmDiscard());
         container.addView(descartar);
-
-        updateProgress(todos);
     }
 
     private List<ConferenceRepository.Item> filtrar(List<ConferenceRepository.Item> todos) {
         List<ConferenceRepository.Item> out = new ArrayList<>();
-        String busca = termoBusca.toLowerCase(Locale.getDefault());
+        // Mesma regra da busca da Início: "oleo" acha "Óleo".
+        String busca = MainActivity.fold(termoBusca);
         for (ConferenceRepository.Item item : todos) {
             if (filtro == FILTRO_FALTA && item.isCounted()) {
                 continue;
@@ -346,8 +565,7 @@ public class ConferenceActivity extends BaseActivity {
                 continue;
             }
             if (!busca.isEmpty()) {
-                String nome = item.name == null ? "" : item.name.toLowerCase(Locale.getDefault());
-                if (!nome.contains(busca)) {
+                if (!MainActivity.fold(item.name).contains(busca)) {
                     continue;
                 }
             }
@@ -376,11 +594,13 @@ public class ConferenceActivity extends BaseActivity {
         TextView chip = new TextView(this);
         chip.setText(label);
         chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        chip.setBackgroundResource(R.drawable.bg_chip_toggle);
+        chip.setBackgroundResource(R.drawable.bg_chip_toggle_touch);
+        chip.setMinHeight(dp(48));
+        chip.setGravity(Gravity.CENTER);
         chip.setSelected(filtro == valor);
         chip.setTextColor(ContextCompat.getColor(this,
                 filtro == valor ? R.color.color_text_on_brand : R.color.color_text));
-        chip.setPadding(dp(14), dp(7), dp(14), dp(7));
+        chip.setPadding(dp(14), 0, dp(14), 0);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         params.rightMargin = dp(8);
@@ -481,6 +701,8 @@ public class ConferenceActivity extends BaseActivity {
         controls.addView(menos);
 
         field.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        FormValidation.aceitarDecimal(field, false);
+        field.setContentDescription("Quantidade contada de " + item.name);
         field.setGravity(Gravity.CENTER);
         field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
         field.setHint("—");
@@ -532,16 +754,10 @@ public class ConferenceActivity extends BaseActivity {
         pintar.run();
 
         final Runnable salvar = () -> {
-            Double valor = lerCampo(field);
-            if (valor == null) {
-                repository.clearCount(session.uuid, item.productUuid);
-            } else {
-                repository.count(session.uuid, item.productUuid, valor);
-            }
-            pintar.run();
             // Só o cabeçalho é recalculado: reconstruir a lista a cada item
             // faria a tela piscar e perder o lugar no meio da contagem.
-            updateProgress(repository.itemsInScope(session));
+            contar(item.productUuid, lerCampo(field));
+            pintar.run();
         };
 
         // Os botões escrevem no campo, o que acorda o TextWatcher. Sem esta
@@ -556,6 +772,8 @@ public class ConferenceActivity extends BaseActivity {
             escrevendoPeloBotao[0] = false;
             salvar.run();
         };
+
+        cartoes.put(item.productUuid, definir);
 
         menos.setOnClickListener(v -> {
             Double atual = lerCampo(field);
@@ -619,10 +837,21 @@ public class ConferenceActivity extends BaseActivity {
                 .setMessage("A contagem feita até agora se perde e nada é alterado no estoque. "
                         + "Esta conferência não conta no limite do mês.")
                 .setPositiveButton("Descartar", (dialog, which) -> {
-                    repository.discard(session.uuid);
+                    // Um segundo diálogo confirmado: já foi descartada.
+                    if (session == null) return;
+                    final String sessao = session.uuid;
+                    final Context app = getApplicationContext();
+                    GRAVACOES.execute(() -> {
+                        try {
+                            new ConferenceRepository(MainActivity.banco(app)).discard(sessao);
+                        } catch (RuntimeException e) {
+                            // Continua aberta, e a tela mostra isso ao recarregar.
+                            android.util.Log.e("ConferenceActivity", "não descartada", e);
+                        }
+                    });
                     session = null;
                     reasons.clear();
-                    renderScopeChooser();
+                    abrir(false);
                 })
                 .setNegativeButton("Continuar contando", null)
                 .show();
@@ -657,16 +886,39 @@ public class ConferenceActivity extends BaseActivity {
      * quantidade".
      */
     private void onBarcode(String code) {
-        final ConferenceRepository.Item item = repository.findByCode(session, code);
-        if (item == null) {
-            toast("Código não encontrado neste escopo.");
+        final ConferenceRepository.Session sessao = session;
+        if (sessao == null) {
+            codigoPendente = code;
             return;
         }
+        final Context app = getApplicationContext();
+        cargaDoCodigo.pedir(() -> {
+            ConferenceRepository.Item achado =
+                    new ConferenceRepository(MainActivity.banco(app)).findByCode(sessao, code);
+            return achado == null ? "" : achado.productUuid;
+        }, uuid -> {
+            Integer onde = posicoes.get(uuid);
+            if (onde == null || session != sessao) {
+                toast("Código não encontrado neste escopo.");
+                return;
+            }
+            bipado(itens.get(onde));
+        }, () -> toast("Não foi possível buscar o código. Bipe de novo."));
+    }
 
+    private void definirContagem(String uuid, double valor) {
+        java.util.function.DoubleConsumer cartao = cartoes.get(uuid);
+        if (cartao != null) {
+            cartao.accept(valor);
+        } else {
+            contar(uuid, valor);
+        }
+    }
+
+    private void bipado(ConferenceRepository.Item item) {
         double atual = item.counted == null ? 0d : item.counted;
         final double somado = atual + 1d;
-        repository.count(session.uuid, item.productUuid, somado);
-        renderCounting();
+        definirContagem(item.productUuid, somado);
 
         new AlertDialog.Builder(this)
                 .setTitle(item.name)
@@ -679,39 +931,71 @@ public class ConferenceActivity extends BaseActivity {
     }
 
     private void promptQuantity(ConferenceRepository.Item item) {
-        EditText field = new EditText(this);
-        field.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        field.setHint("quantidade contada");
+        LinearLayout caixa = new LinearLayout(this);
+        caixa.setOrientation(LinearLayout.VERTICAL);
+        caixa.setPadding(dp(20), dp(8), dp(20), 0);
+        com.google.android.material.textfield.TextInputLayout campo = FormValidation.addField(caixa,
+                "Quantidade contada", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
 
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(item.name)
-                .setView(field)
-                .setPositiveButton("Salvar", (dialog, which) -> {
-                    double value = CurrencyHelper.parseCurrency(
-                            field.getText().toString().trim(), -1d);
-                    if (value < 0d) {
-                        toast("Quantidade inválida.");
-                        return;
-                    }
-                    repository.count(session.uuid, item.productUuid, value);
-                    renderCounting();
-                })
+                .setView(caixa)
+                .setPositiveButton("Salvar", null)
                 .setNegativeButton("Cancelar", null)
                 .show();
+        FormularioEmDialogo.proteger(dialog);
+        // Clique tratado depois do show(): com valor inválido o diálogo fica
+        // aberto, com o erro no campo.
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (!FormValidation.required(campo, "Informe a quantidade.")) {
+                return;
+            }
+            Double valor = lerCampo(campo.getEditText());
+            if (!FormValidation.check(campo, valor == null, "Digite um número, como 12 ou 1,5.")) {
+                return;
+            }
+            dialog.dismiss();
+            definirContagem(item.productUuid, valor);
+        });
     }
 
     // -------------------------------------------------- etapa 3: fechamento
 
+    /**
+     * O saldo do sistema é relido no fechamento: numa contagem longa, uma venda
+     * no meio do caminho muda o esperado.
+     */
+    private void fechar() {
+        final Context app = getApplicationContext();
+        final ConferenceRepository.Session daqui = session;
+        carga.trocar().pedir(() -> ler(app), dados -> {
+            // Contado depois do toque em fechar: o da memória é o mais novo.
+            if (daqui != null && dados.session != null && daqui.uuid.equals(dados.session.uuid)) {
+                for (int i = 0; i < dados.itens.size(); i++) {
+                    Integer antes = posicoes.get(dados.itens.get(i).productUuid);
+                    if (antes != null) {
+                        dados.itens.set(i, dados.itens.get(i).contado(itens.get(antes).counted));
+                    }
+                }
+            }
+            receber(dados);
+            if (session == null) {
+                renderScopeChooser(dados);
+            } else {
+                renderSummary();
+            }
+        });
+    }
+
     private void renderSummary() {
-        showingSummary = true;
-        container.removeAllViews();
+        limparEtapa(true);
         header.setVisibility(View.VISIBLE);
         search.setVisibility(View.GONE);
         filters.setVisibility(View.GONE);
         actions.setVisibility(View.VISIBLE);
         scanButton.setVisibility(View.GONE);
 
-        ConferenceRepository.Summary summary = repository.summarize(session);
+        ConferenceRepository.Summary summary = ConferenceRepository.Summary.of(itens);
         progress.setText(summary.counted + " de " + summary.inScope + " conferidos");
         bar.setMax(Math.max(1, summary.inScope));
         bar.setProgress(summary.counted);
@@ -743,9 +1027,8 @@ public class ConferenceActivity extends BaseActivity {
             addText("Por que a diferença?", 14f, true, R.color.color_text);
             addSpace(8);
         }
-        for (ConferenceRepository.Item item : summary.divergentItems) {
-            container.addView(buildDivergentCard(item));
-        }
+        emPartes.montar(summary.divergentItems.size(),
+                i -> container.addView(buildDivergentCard(summary.divergentItems.get(i))), null);
 
         primaryButton.setText("Aplicar ao estoque");
         primaryButton.setOnClickListener(v -> confirmApply(summary));
@@ -802,12 +1085,11 @@ public class ConferenceActivity extends BaseActivity {
             TextView chip = new TextView(this);
             chip.setText(reason);
             chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-            boolean selected = reason.equals(reasons.get(item.productUuid));
-            chip.setBackgroundResource(R.drawable.bg_chip_toggle);
-            chip.setSelected(selected);
-            chip.setTextColor(ContextCompat.getColor(this,
-                    selected ? R.color.color_text_on_brand : R.color.color_text));
-            chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+            chip.setTag(reason);
+            chip.setBackgroundResource(R.drawable.bg_chip_toggle_touch);
+            chip.setMinHeight(dp(48));
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(12), 0, dp(12), 0);
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -819,10 +1101,11 @@ public class ConferenceActivity extends BaseActivity {
                 } else {
                     reasons.put(item.productUuid, reason);
                 }
-                renderSummary();
+                marcarMotivo(chips, reasons.get(item.productUuid));
             });
             chips.addView(chip);
         }
+        marcarMotivo(chips, reasons.get(item.productUuid));
 
         HorizontalScrollView scroll = new HorizontalScrollView(this);
         scroll.setHorizontalScrollBarEnabled(false);
@@ -832,7 +1115,20 @@ public class ConferenceActivity extends BaseActivity {
         return card;
     }
 
+    /** Só os chips deste cartão: refazer a tela perdia o lugar na lista. */
+    private void marcarMotivo(LinearLayout chips, String escolhido) {
+        for (int i = 0; i < chips.getChildCount(); i++) {
+            TextView chip = (TextView) chips.getChildAt(i);
+            boolean ativo = chip.getTag().equals(escolhido);
+            chip.setSelected(ativo);
+            chip.setTextColor(ContextCompat.getColor(this,
+                    ativo ? R.color.color_text_on_brand : R.color.color_text));
+        }
+    }
+
     private void confirmApply(ConferenceRepository.Summary summary) {
+        // Toque repetido: a correção já começou, ou já terminou.
+        if (session == null || APLICAR.emAndamento()) return;
         new AlertDialog.Builder(this)
                 .setTitle("Aplicar ao estoque?")
                 .setMessage(summary.divergent + " produto(s) terão a quantidade corrigida. "
@@ -846,25 +1142,75 @@ public class ConferenceActivity extends BaseActivity {
     }
 
     private void apply(ConferenceRepository.Summary summary) {
-        ConferenceRepository.ApplyResult result = repository.finish(session, reasons);
+        final Context app = getApplicationContext();
+        final ConferenceRepository.Session sessao = session;
+        if (sessao == null) return;
+        final Map<String, String> motivos = new HashMap<>(reasons);
+        final long duracao = startedAtMillis > 0 ? System.currentTimeMillis() - startedAtMillis : 0;
+        APLICAR.iniciar("Corrigindo o estoque…", () -> {
+            GRAVACOES.submit(() -> { }).get();
+            Aplicacao fim = new Aplicacao();
+            fim.session = sessao;
+            fim.motivos = motivos;
+            synchronized (MainActivity.DB_LOCK) {
+                fim.resultado = new ConferenceRepository(MainActivity.banco(app)).finish(sessao, motivos);
+            }
+            Analytics.track(app, "conference.finished", Analytics.props(
+                    "scope_type", sessao.scopeType,
+                    "counted", summary.counted,
+                    "divergent", summary.divergent,
+                    "delta_value", summary.netValue(),
+                    "duration_ms", duracao));
+            return fim;
+        }, null);
+    }
 
-        Analytics.track(this, "conference.finished", Analytics.props(
-                "scope_type", session.scopeType,
-                "counted", summary.counted,
-                "divergent", summary.divergent,
-                "delta_value", summary.netValue(),
-                "duration_ms", startedAtMillis > 0
-                        ? System.currentTimeMillis() - startedAtMillis : 0));
-
+    private void aplicou(Aplicacao fim) {
+        if (fim == null) {
+            Feedback.show(this, "Não foi possível corrigir o estoque. Sua contagem está guardada: tente de novo.");
+            return;
+        }
         session = null;
         reasons.clear();
-
-        if (!result.success) {
-            toast(result.message == null ? "Alguns ajustes falharam." : result.message);
-        } else {
-            toast(result.applied + " produto(s) corrigido(s).");
+        if (MainActivity.instance != null) {
+            MainActivity.instance.markListDirty(false);
         }
-        renderScopeChooser();
+        abrir(false);
+        if (fim.resultado.failedItems.isEmpty()) {
+            toast(fim.resultado.message != null ? fim.resultado.message
+                    : Texto.plural(fim.resultado.applied, "produto corrigido.", "produtos corrigidos."));
+            return;
+        }
+        // Dizer quais: um aviso curto com o número não deixava refazer nada.
+        StringBuilder nomes = new StringBuilder();
+        int mostrados = Math.min(10, fim.resultado.failedItems.size());
+        for (int i = 0; i < mostrados; i++) {
+            ConferenceRepository.Item item = fim.resultado.failedItems.get(i);
+            nomes.append("\n• ").append(item.name)
+                    .append(": contado ").append(CurrencyHelper.formatQuantity(item.counted));
+        }
+        if (fim.resultado.failedItems.size() > mostrados) {
+            nomes.append("\n… e mais ").append(fim.resultado.failedItems.size() - mostrados);
+        }
+        final Context app = getApplicationContext();
+        new AlertDialog.Builder(this)
+                .setTitle("Alguns produtos não foram corrigidos")
+                .setMessage((fim.resultado.applied > 0
+                        ? Texto.plural(fim.resultado.applied, "produto corrigido", "produtos corrigidos") + ". "
+                        : "") + "Faltou corrigir:" + nomes)
+                .setCancelable(false)
+                .setPositiveButton("Tentar de novo", (d, w) -> APLICAR.iniciar("Corrigindo o estoque…", () -> {
+                    Aplicacao outra = new Aplicacao();
+                    outra.session = fim.session;
+                    outra.motivos = fim.motivos;
+                    synchronized (MainActivity.DB_LOCK) {
+                        outra.resultado = new ConferenceRepository(MainActivity.banco(app))
+                                .apply(fim.session, fim.resultado.failedItems, fim.motivos);
+                    }
+                    return outra;
+                }, null))
+                .setNegativeButton("Deixar como está", null)
+                .show();
     }
 
     // --------------------------------------------------------------- comuns
@@ -903,15 +1249,5 @@ public class ConferenceActivity extends BaseActivity {
 
     private void toast(String message) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
-    }
-
-    @Override
-    public void onBackPressed() {
-        // Do fechamento, voltar é voltar a contar — não sair e perder o contexto.
-        if (showingSummary) {
-            renderCounting();
-            return;
-        }
-        super.onBackPressed();
     }
 }

@@ -38,20 +38,23 @@ public class CustomerDetailActivity extends BaseActivity {
     private static final String EXTRA_ID = "customer_uuid";
     private static final int MENU_EDITAR = 1;
     private static final int MENU_EXCLUIR = 2;
-    /** Compras mostradas antes do "ver todas". */
+    /** Compras desenhadas por vez. */
     private static final int COMPRAS_VISIVEIS = 30;
 
     public static void open(Context context, String uuid) {
         context.startActivity(new Intent(context, CustomerDetailActivity.class).putExtra(EXTRA_ID, uuid));
     }
 
-    private static final String STATE_PERIODO = "periodo";
+    private static final String STATE_VISIVEIS = "visiveis";
 
     private LinearLayout container;
     private String uuid;
     private Palavras palavras;
     private Customer cliente;
-    private boolean todas;
+    private int visiveis = COMPRAS_VISIVEIS;
+    private Carga carga;
+    /** Todas as compras do cliente, lidas uma vez; mudar o período só recorta. */
+    private List<CustomerReport.Sale> vida = new ArrayList<>();
     /** Padrão "Tudo": a ficha abre com a história inteira do cliente. */
     private Periodo periodo = Periodo.atalho(Periodo.TUDO, System.currentTimeMillis(), TimeZone.getDefault());
 
@@ -65,6 +68,11 @@ public class CustomerDetailActivity extends BaseActivity {
             getSupportActionBar().setTitle(palavras.Um);
         }
         container = findViewById(R.id.expiryContainer);
+        carga = new Carga(this, (View) container.getParent());
+        periodo = CustomerUi.lerPeriodo(savedInstanceState, periodo);
+        if (savedInstanceState != null) {
+            visiveis = savedInstanceState.getInt(STATE_VISIVEIS, COMPRAS_VISIVEIS);
+        }
         uuid = getIntent().getStringExtra(EXTRA_ID);
         Analytics.track(this, "customer.viewed", null);
     }
@@ -72,26 +80,42 @@ public class CustomerDetailActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        render();
+        carregar();
+    }
+
+    private void carregar() {
+        if (uuid == null || !CustomersActivity.ensureDatabase(this)) {
+            sair("Não foi possível abrir o estoque agora.");
+            return;
+        }
+        carga.pedir(() -> {
+            synchronized (MainActivity.DB_LOCK) {
+                CustomerRepository repo = new CustomerRepository(MainActivity.stock);
+                Customer lido = repo.get(uuid);
+                return new Object[]{lido, lido == null
+                        ? new ArrayList<CustomerReport.Sale>() : repo.sales(0L, Periodo.SEM_FIM, uuid)};
+            }
+        }, lidos -> {
+            cliente = (Customer) lidos[0];
+            if (cliente == null) {
+                // Excluído em outro aparelho: fechar sem dizer nada parecia defeito.
+                sair("Este " + palavras.um + " não está mais na lista.");
+                return;
+            }
+            @SuppressWarnings("unchecked")
+            List<CustomerReport.Sale> compras = (List<CustomerReport.Sale>) lidos[1];
+            vida = compras;
+            render();
+        });
+    }
+
+    private void sair(String motivo) {
+        android.widget.Toast.makeText(this, motivo, android.widget.Toast.LENGTH_LONG).show();
+        finish();
     }
 
     private void render() {
         container.removeAllViews();
-        if (!CustomersActivity.ensureDatabase(this) || uuid == null) {
-            finish();
-            return;
-        }
-        List<CustomerReport.Sale> vida;
-        synchronized (MainActivity.DB_LOCK) {
-            CustomerRepository repo = new CustomerRepository(MainActivity.stock);
-            cliente = repo.get(uuid);
-            vida = cliente == null ? new ArrayList<>() : repo.sales(0L, Periodo.SEM_FIM, uuid);
-        }
-        if (cliente == null) {
-            // Excluído em outro aparelho enquanto a ficha estava aberta.
-            finish();
-            return;
-        }
         // As compras de um cliente são poucas: lê a vida toda uma vez e recorta
         // o período aqui. "Cliente desde" e "última compra" usam a vida toda.
         long primeira = Long.MAX_VALUE;
@@ -111,7 +135,7 @@ public class CustomerDetailActivity extends BaseActivity {
 
         View chips = PeriodChips.build(this, periodo, "customer_detail", p -> {
             periodo = p;
-            todas = false;
+            visiveis = COMPRAS_VISIVEIS;
             render();
         });
         container.addView(CustomerUi.topo(this, chips, CustomerUi.ANTES_DA_SECAO));
@@ -206,7 +230,7 @@ public class CustomerDetailActivity extends BaseActivity {
 
     private void historico(List<CustomerReport.Sale> compras) {
         container.addView(CustomerUi.secao(this, palavras.Saidas));
-        int n = todas ? compras.size() : Math.min(COMPRAS_VISIVEIS, compras.size());
+        int n = Math.min(visiveis, compras.size());
         for (int i = 0; i < n; i++) {
             CustomerReport.Sale s = compras.get(i);
             container.addView(CustomerUi.linha(this,
@@ -215,16 +239,10 @@ public class CustomerDetailActivity extends BaseActivity {
                     s.value > 0 ? CurrencyHelper.formatCurrency(this, s.value) : null, null));
         }
         if (n < compras.size()) {
-            TextView mais = text("Ver todas (" + compras.size() + ")",
-                    R.style.TextAppearance_Estoque_Section);
-            mais.setTextColor(BrandStore.color(this, R.color.color_accent));
-            mais.setGravity(Gravity.CENTER);
-            mais.setPadding(0, dp(12), 0, dp(12));
-            mais.setOnClickListener(v -> {
-                todas = true;
+            container.addView(CustomerUi.mostrarMais(this, compras.size() - n, () -> {
+                visiveis += COMPRAS_VISIVEIS * 2;
                 render();
-            });
-            container.addView(CustomerUi.topo(this, mais, CustomerUi.ENTRE_ITENS));
+            }));
         }
         TextView dica = text("Estornos não entram na conta.", R.style.TextAppearance_Estoque_Caption);
         container.addView(CustomerUi.topo(this, dica, CustomerUi.ENTRE_BLOCOS));
@@ -235,17 +253,8 @@ public class CustomerDetailActivity extends BaseActivity {
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
-        outState.putString(STATE_PERIODO, periodo.chave);
-    }
-
-    @Override
-    protected void onRestoreInstanceState(Bundle state) {
-        super.onRestoreInstanceState(state);
-        String chave = state.getString(STATE_PERIODO);
-        // O intervalo livre não volta (o calendário pode ser reaberto); os atalhos voltam.
-        if (chave != null && !Periodo.DATAS.equals(chave)) {
-            periodo = Periodo.atalho(chave, System.currentTimeMillis(), TimeZone.getDefault());
-        }
+        CustomerUi.salvarPeriodo(outState, periodo);
+        outState.putInt(STATE_VISIVEIS, visiveis);
     }
 
     private TextView botao(String rotulo, View.OnClickListener click) {
@@ -309,7 +318,7 @@ public class CustomerDetailActivity extends BaseActivity {
             return true;
         }
         if (id == MENU_EDITAR && cliente != null) {
-            CustomerUi.showForm(this, cliente, null, "customer_detail", (u, nome) -> render());
+            CustomerUi.showForm(this, cliente, null, "customer_detail", (u, nome) -> carregar());
             return true;
         }
         if (id == MENU_EXCLUIR && cliente != null) {

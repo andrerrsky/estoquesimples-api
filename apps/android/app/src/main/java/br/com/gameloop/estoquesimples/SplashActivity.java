@@ -38,8 +38,9 @@ import br.com.gameloop.estoquesimples.sync.RemoteConfig;
  *       inútil porque o servidor não respondeu.</li>
  *   <li><b>Não pisca.</b> A tela fica no ar por pelo menos
  *       {@link #TEMPO_MINIMO_MS}, senão a abertura parece um defeito.</li>
- *   <li><b>Não trava.</b> A consulta tem {@link #TIMEOUT_MS} para responder; o
- *       que vier depois vale só para a próxima abertura.</li>
+ *   <li><b>Não trava.</b> A abertura não espera a consulta: o que vier depois
+ *       do tempo mínimo vale para a próxima. Só um aparelho já bloqueado
+ *       aguarda até {@link #TIMEOUT_MS}, porque a resposta pode liberá-lo.</li>
  *   <li><b>Decide pelo que já sabe.</b> O valor guardado da última consulta
  *       vale de imediato, então um aparelho bloqueado não ganha uma janela de
  *       uso enquanto a rede não responde.</li>
@@ -50,7 +51,7 @@ public final class SplashActivity extends AppCompatActivity {
     /** Tempo mínimo de tela, para a abertura não parecer um engasgo. */
     static final long TEMPO_MINIMO_MS = 900L;
 
-    /** Depois disto, segue sem resposta: a verificação não pode travar o app. */
+    /** Quanto um aparelho já bloqueado espera pela resposta que pode liberá-lo. */
     static final long TIMEOUT_MS = 3_500L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -125,7 +126,9 @@ public final class SplashActivity extends AppCompatActivity {
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         if (executor != null) {
-            executor.shutdownNow();
+            // shutdown, e não shutdownNow: a consulta termina em segundo plano
+            // para o valor já estar guardado na próxima abertura.
+            executor.shutdown();
         }
         super.onDestroy();
     }
@@ -159,7 +162,7 @@ public final class SplashActivity extends AppCompatActivity {
     }
 
     private void verificar() {
-        RemoteConfig config = new RemoteConfig(this);
+        RemoteConfig config = new RemoteConfig(getApplicationContext());
 
         // O que já se sabe vale de imediato: se este aparelho já estava
         // bloqueado, não há motivo para esperar a rede para dizer isso. Mas
@@ -178,8 +181,11 @@ public final class SplashActivity extends AppCompatActivity {
             handler.post(() -> agendarDecisao(decisaoFinal(config), true));
         });
 
-        // Rede lenta não prende ninguém: passado o teto, decide com o que há.
-        handler.postDelayed(() -> agendarDecisao(decisaoFinal(config), true), TIMEOUT_MS);
+        // Quem não estava bloqueado não espera a rede: abre com o valor guardado
+        // e o que o servidor responder vale para a próxima abertura. Só quem já
+        // estava bloqueado aguarda a resposta, que pode liberá-lo.
+        handler.postDelayed(() -> agendarDecisao(decisaoFinal(config), true),
+                config.isUpdateBlocking() ? TIMEOUT_MS : TEMPO_MINIMO_MS);
     }
 
     /** O que fazer depois de ouvir o servidor. */

@@ -46,13 +46,28 @@ final class AssinaturaDialog {
             mostrar(activity, box, aviso, local, pessoa);
             return;
         }
+        android.widget.Button acao = new android.widget.Button(activity, null, 0,
+                R.style.Widget_Estoque_Button_Secondary);
+        acao.setAllCaps(false);
+        acao.setVisibility(android.view.View.GONE);
+        box.addView(CustomerUi.topo(activity, acao, 12));
+        aviso.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        buscar(activity, dialog, box, aviso, acao, movementUuid, pessoa);
+    }
+
+    private static void buscar(Activity activity, AlertDialog dialog, LinearLayout box, TextView aviso,
+                               android.widget.Button acao, String movementUuid, String pessoa) {
+        aviso.setText("Carregando a assinatura…");
+        acao.setVisibility(android.view.View.GONE);
         new Thread(() -> {
+            boolean entrar = false;
             Signature vinda = null;
             String erro = "Não foi possível abrir a assinatura. Confira a internet e tente de novo.";
             try {
                 SessionManager session = SessionManager.get(activity.getApplicationContext());
                 String empresa = session.workspaceId();
                 if (empresa == null || !session.isSignedIn()) {
+                    entrar = true;
                     erro = "Entre na sua conta para ver esta assinatura.";
                 } else {
                     JSONArray tracos = new ApiClient().get("/v1/workspaces/" + empresa + "/movements/"
@@ -60,15 +75,30 @@ final class AssinaturaDialog {
                     vinda = Signature.parse(tracos);
                     if (!vinda.isEmpty()) guardar(movementUuid, vinda.toJson());
                 }
-            } catch (ApiException | RuntimeException e) {
+            } catch (ApiException e) {
+                Log.w("AssinaturaDialog", "assinatura não lida", e);
+                entrar = e.needsReauth() && !e.isAccountBlocked();
+                erro = e.actionMessage();
+            } catch (RuntimeException e) {
                 Log.w("AssinaturaDialog", "assinatura não lida", e);
             }
             Signature resultado = vinda;
             String mensagem = erro;
+            boolean pedeEntrada = entrar;
             activity.runOnUiThread(() -> {
-                if (activity.isFinishing() || !dialog.isShowing()) return;
+                if (!Tela.viva(activity) || !dialog.isShowing()) return;
                 if (resultado == null || resultado.isEmpty()) {
                     aviso.setText(mensagem);
+                    acao.setText(pedeEntrada ? "Entrar" : "Tentar de novo");
+                    acao.setVisibility(android.view.View.VISIBLE);
+                    acao.setOnClickListener(v -> {
+                        if (pedeEntrada) {
+                            dialog.dismiss();
+                            activity.startActivity(new android.content.Intent(activity, AccountActivity.class));
+                        } else {
+                            buscar(activity, dialog, box, aviso, acao, movementUuid, pessoa);
+                        }
+                    });
                 } else {
                     mostrar(activity, box, aviso, resultado, pessoa);
                 }

@@ -30,6 +30,8 @@ public final class ReorderPlanner {
         public final double amount;
         public final double minStock;
         public final String supplier;
+        /** Identifica o item ao recriar a tela: nome e fornecedor podem se repetir. */
+        public String uuid;
         /** Quantidade a pedir; começa com a sugestão e a pessoa pode mudar. */
         public double quantity;
         /** Desmarcado = fica fora da mensagem. */

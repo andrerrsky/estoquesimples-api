@@ -30,6 +30,7 @@ public class VehiclesActivity extends BaseActivity {
 
     private LinearLayout container;
     private boolean contada;
+    private Carga carga;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -40,6 +41,7 @@ public class VehiclesActivity extends BaseActivity {
             getSupportActionBar().setTitle("Caminhões");
         }
         container = findViewById(R.id.expiryContainer);
+        carga = new Carga(this, (View) container.getParent());
         contada = savedInstanceState != null;
     }
 
@@ -51,15 +53,20 @@ public class VehiclesActivity extends BaseActivity {
     }
 
     private void render() {
-        container.removeAllViews();
         if (!CustomersActivity.ensureDatabase(this)) {
+            container.removeAllViews();
             container.addView(CustomerUi.vazio(this, "Não foi possível abrir o estoque agora."));
             return;
         }
-        List<Vehicle> caminhoes;
-        synchronized (MainActivity.DB_LOCK) {
-            caminhoes = new VehicleRepository(MainActivity.stock).list();
-        }
+        carga.pedir(() -> {
+            synchronized (MainActivity.DB_LOCK) {
+                return new VehicleRepository(MainActivity.stock).list();
+            }
+        }, this::desenhar);
+    }
+
+    private void desenhar(List<Vehicle> caminhoes) {
+        container.removeAllViews();
         if (!contada) {
             contada = true;
             Analytics.track(this, "vehicles.viewed", Analytics.props("vehicles", caminhoes.size()));

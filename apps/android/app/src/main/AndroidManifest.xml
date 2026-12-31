@@ -62,8 +62,13 @@
             </intent-filter>
         </activity>
 
+        <!-- configChanges: telas com formulário em diálogo. Recriá-las ao girar
+             fechava o diálogo e apagava o que estava digitado (inclusive a
+             assinatura). Nenhuma tem layout próprio para paisagem; a margem
+             lateral, que muda em telas largas, é refeita em BaseActivity. -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:exported="true"
             android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
         <activity 
@@ -76,6 +81,7 @@
             android:windowSoftInputMode="stateVisible|adjustResize" />
         <activity 
             android:name=".EditActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity 
@@ -111,12 +117,14 @@
             android:parentActivityName=".MainActivity" />
         <activity
             android:name=".SupportNewActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:label="Nova solicitação"
             android:exported="false"
             android:parentActivityName=".SupportActivity"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".SupportTicketActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:label="Solicitação"
             android:exported="false"
             android:launchMode="singleTop"
@@ -142,11 +150,13 @@
             android:parentActivityName=".MainActivity" />
         <activity
             android:name=".CustomersActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:label="Clientes"
             android:exported="false"
             android:parentActivityName=".MainActivity" />
         <activity
             android:name=".CustomerDetailActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:label="Cliente"
             android:exported="false"
             android:parentActivityName=".CustomersActivity" />
@@ -162,21 +172,25 @@
             android:parentActivityName=".MainActivity" />
         <activity
             android:name=".LoansActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:label="Empréstimos"
             android:exported="false"
             android:parentActivityName=".MainActivity" />
         <activity
             android:name=".VehiclesActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:label="Caminhões"
             android:exported="false"
             android:parentActivityName=".MainActivity" />
         <activity
             android:name=".VehicleDetailActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:label="Caminhão"
             android:exported="false"
             android:parentActivityName=".VehiclesActivity" />
         <activity
             android:name=".ConferenceActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:label="Conferência de estoque"
             android:exported="false"
             android:parentActivityName=".MainActivity" />
@@ -187,22 +201,26 @@
             android:parentActivityName=".MainActivity" />
         <activity
             android:name=".AccountActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:label="Conta e nuvem"
             android:exported="false"
             android:parentActivityName=".MainActivity"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ConflictsActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:label="Conflitos"
             android:exported="false"
             android:parentActivityName=".AccountActivity" />
         <activity
             android:name=".TeamActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:label="Equipe"
             android:exported="false"
             android:parentActivityName=".AccountActivity" />
         <activity
             android:name=".SubscriptionActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:label="@string/subscription_title"
             android:exported="false"
             android:parentActivityName=".AccountActivity" />

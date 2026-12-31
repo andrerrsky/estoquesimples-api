@@ -37,6 +37,22 @@ public class HistoryAdapter extends BaseAdapter {
         private Double balanceAfter;
         private long recordedAt;
         private boolean productDeleted;
+        /** Nome, cliente, quem retirou e caminhão, já sem acento e em minúsculas. */
+        private String busca = "";
+
+        /** Uma vez, fora da tela: refazer isto a cada tecla travava a busca. */
+        void prepararBusca() {
+            StringBuilder sb = new StringBuilder(MainActivity.fold(productName));
+            if (customerName != null) sb.append('\n').append(MainActivity.fold(customerName));
+            if (extras != null && extras.person() != null) sb.append('\n').append(MainActivity.fold(extras.person()));
+            if (extras != null && extras.vehicleName != null) sb.append('\n').append(MainActivity.fold(extras.vehicleName));
+            busca = sb.toString();
+        }
+
+        boolean casaBusca(String termo) {
+            return busca.contains(termo);
+        }
+
         /** Cliente da saída (cópia do nome guardada na própria movimentação). */
         private String customerName;
 

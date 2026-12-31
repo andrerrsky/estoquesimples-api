@@ -25,7 +25,6 @@ import android.util.Log;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
-import android.text.Html;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
@@ -41,8 +40,6 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import com.github.mikephil.charting.charts.HorizontalBarChart;
 import com.github.mikephil.charting.data.PieEntry;
@@ -51,25 +48,30 @@ public class ReportsActivity extends BaseActivity {
 
     private static final int PERMISSION_REQUEST_CODE = 100;
 
-    private final ExecutorService pdfExecutor = Executors.newSingleThreadExecutor();
-    private android.app.ProgressDialog pdfProgressDialog;
-    private volatile boolean isExportingPdf = false;
+    /**
+     * O PDF é gerado fora da tela: girar no meio jogava o arquivo pronto fora
+     * sem dizer nada.
+     */
+    private static final Operacao<Pdf> PDF = new Operacao<>();
+
+    private static final class Pdf {
+        File arquivo;
+        ReportType tipo;
+        Period periodo;
+        /** O que dizer quando não deu certo. */
+        String erro;
+    }
+
+    private Carga carga;
 
     private HorizontalBarChart chart;
     private View chartEmptyState;
-
-    private String higherAmoutProductText;
-    private String lowerAmoutProductText;
-    private double higherAmoutProductValue;
-    private double lowerAmoutProductValue;
 
     private TextView higher;
     private TextView lower;
     private TextView totalProducts;
     private TextView totalItems;
     private TextView totalValue;
-    /** Custo, margem e lucro: produtos em generateData, saídas em calculateEntryExitTotals. */
-    private ProfitSummary profit = new ProfitSummary();
     private TextView averageValue;
     private TextView totalEntryValue;
     private TextView totalExitValue;
@@ -195,12 +197,21 @@ public class ReportsActivity extends BaseActivity {
             // Verificar se os campos obrigatórios foram inicializados
             if (!areFieldsInitialized()) {
                 Log.e("ReportsActivity", "Critical fields not initialized");
-                Toast.makeText(this, "Erro ao carregar interface. Por favor, reinicie o aplicativo.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Não foi possível abrir os relatórios. Feche o app e abra de novo.", Toast.LENGTH_LONG).show();
                 finish();
                 return;
             }
 
-            generateData();
+            carga = new Carga(this, findViewById(R.id.reportsContent));
+            if (savedInstanceState != null) {
+                // Girar com o pedido de permissão aberto trocava o relatório
+                // escolhido pelo completo.
+                pendingReportType = ReportType.valueOf(savedInstanceState.getString("relatorio", "COMPLETO"));
+                pendingPeriod = Period.valueOf(savedInstanceState.getString("periodo", "TUDO"));
+            }
+            final android.content.Context app = getApplicationContext();
+            carga.pedir(() -> ler(app), this::pintar);
+            PDF.acompanhar(this, this::pdfPronto);
 
         // Configurar botões de exportação de PDF
         btnExportPdf.setOnClickListener(new View.OnClickListener() {
@@ -285,13 +296,8 @@ public class ReportsActivity extends BaseActivity {
 
         } catch (Exception e) {
             Log.e("ReportsActivity", "Critical error in onCreate", e);
-            Toast.makeText(this, "Erro ao inicializar tela de relatórios: " + e.getMessage(), Toast.LENGTH_LONG).show();
-            // Tentar mostrar pelo menos um estado vazio
-            try {
-                showEmptyState();
-            } catch (Exception ex) {
-                Log.e("ReportsActivity", "Error showing empty state", ex);
-            }
+            Toast.makeText(this, "Não foi possível abrir os relatórios. Tente de novo.", Toast.LENGTH_LONG).show();
+            finish();
         }
 
     }
@@ -338,13 +344,15 @@ public class ReportsActivity extends BaseActivity {
 
     @Override
     protected void onDestroy() {
+        PDF.largar(this);
         super.onDestroy();
-        dismissPdfProgressDialog();
-        try {
-            pdfExecutor.shutdownNow();
-        } catch (Exception e) {
-            Log.e("ReportsActivity", "Error shutting down PDF executor", e);
-        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(@androidx.annotation.NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString("relatorio", pendingReportType.name());
+        outState.putString("periodo", pendingPeriod.name());
     }
 
     @Override
@@ -386,130 +394,92 @@ public class ReportsActivity extends BaseActivity {
         return sb.toString();
     }
 
-    private void generateData() {
-
-        List<PieEntry> entries = new ArrayList<>();
-
-        // Verificar e inicializar banco de dados se necessário
-        if (!ensureDatabaseAvailable()) {
-            Log.e("ReportsActivity", "Database is not available and could not be initialized");
-            Toast.makeText(this, "Erro: Banco de dados não disponível", Toast.LENGTH_LONG).show();
-            showEmptyState();
-            return;
-        }
-
-        Cursor cursor = null;
-        try {
-            cursor = MainActivity.stock.rawQuery("SELECT name, amount, value, min_stock, category, unit, cost FROM Estoque WHERE " + LocalDb.ACTIVE_PRODUCTS, null);
-
-        int cursorCount = cursor.getCount();
-        double totalItemsCount = 0;
-        double totalValueSum = 0.0;
-        profit = new ProfitSummary();
-        List<String> lowStockProducts = new ArrayList<>();
-        // Mais urgente primeiro: o que já zerou, depois o mais longe do mínimo.
-        List<double[]> urgencia = new ArrayList<>();
-        java.util.Map<String, Integer> categoryMap = new java.util.HashMap<>();
+    /** Tudo o que a tela mostra, calculado fora da thread dela. */
+    private static final class Resumo {
+        int produtos;
+        double itens;
+        double valor;
+        final ProfitSummary lucro = new ProfitSummary();
+        final List<PieEntry> maiores = new ArrayList<>();
+        /** Linhas "• Nome: 2 (mín. 5)", o mais urgente primeiro. */
+        final List<String> repor = new ArrayList<>();
+        final List<java.util.Map.Entry<String, Integer>> categorias = new ArrayList<>();
         // Somar "45 un + 3,75 kg + 12 pct" num número só não significa nada:
         // o total é mostrado por unidade.
-        java.util.Map<String, Double> porUnidade = new java.util.LinkedHashMap<>();
-        int quantidadesQuebradas = 0;
+        final java.util.Map<String, Double> porUnidade = new java.util.LinkedHashMap<>();
+        int quantidadesQuebradas;
+        double entradas;
+        double saidas;
+        double outros;
+    }
 
-        if(cursor.moveToFirst()) {
+    private static Resumo ler(android.content.Context app) {
+        android.database.sqlite.SQLiteDatabase db = MainActivity.banco(app);
+        Resumo r = new Resumo();
+        List<PieEntry> valores = new ArrayList<>();
+        List<String> linhas = new ArrayList<>();
+        // Mais urgente primeiro: o que já zerou, depois o mais longe do mínimo.
+        List<double[]> urgencia = new ArrayList<>();
+        java.util.Map<String, Integer> porCategoria = new java.util.HashMap<>();
+        try (Cursor c = db.rawQuery("SELECT name, amount, value, min_stock, category, unit, cost FROM Estoque WHERE "
+                + LocalDb.ACTIVE_PRODUCTS, null)) {
+            while (c.moveToNext()) {
+                String nome = c.getString(0);
+                double quantidade = CurrencyHelper.parseCurrency(c.getString(1), 0);
+                double valor = CurrencyHelper.parseCurrency(c.getString(2), 0.0);
+                double minimo = CurrencyHelper.parseCurrency(c.getString(3), 0);
+                String categoria = c.getString(4);
+                String unidade = c.getString(5);
 
-            String columnName = cursor.getString(0);
-            double columnAmount = CurrencyHelper.parseCurrency(cursor.getString(1), 0);
-            double columnValue = CurrencyHelper.parseCurrency(cursor.getString(2), 0.0);
-            double columnMinStock = CurrencyHelper.parseCurrency(cursor.getString(3), 0);
-            String columnCategory = cursor.getString(4);
-
-            if (columnAmount * columnValue > 0) {
-                entries.add(new PieEntry((float) (columnAmount * columnValue), columnName));
+                r.produtos++;
+                r.itens += quantidade;
+                r.valor += quantidade * valor;
+                r.lucro.addProduct(quantidade, valor, Product.costOf(c.getString(6)));
+                if (quantidade * valor > 0) {
+                    valores.add(new PieEntry((float) (quantidade * valor), nome));
+                }
+                somarPorUnidade(r.porUnidade, unidade, quantidade);
+                if (Unidades.inteira(unidade) && Unidades.fracionada(quantidade)) {
+                    r.quantidadesQuebradas++;
+                }
+                if (quantidade <= 0 || (minimo > 0 && quantidade <= minimo)) {
+                    urgencia.add(new double[]{minimo > 0 ? quantidade / minimo : 0, linhas.size()});
+                    linhas.add("• " + nome + ": " + CurrencyHelper.formatQuantity(quantidade)
+                            + (minimo > 0 ? " (mín. " + CurrencyHelper.formatQuantity(minimo) + ")" : " (sem estoque)"));
+                }
+                if (categoria != null && !categoria.isEmpty() && !categoria.equals("null")) {
+                    porCategoria.put(categoria, porCategoria.getOrDefault(categoria, 0) + 1);
+                }
             }
-
-            higherAmoutProductText = "<b>Maior</b> quantidade no estoque: <b>" + columnName + " (" + CurrencyHelper.formatQuantity(columnAmount) + ")</b>";
-            lowerAmoutProductText = "<b>Menor</b> quantidade no estoque: <b>" + columnName + " (" + CurrencyHelper.formatQuantity(columnAmount) + ")</b>";
-
-            higherAmoutProductValue = columnAmount;
-            lowerAmoutProductValue = columnAmount;
-            
-            totalItemsCount += columnAmount;
-            totalValueSum += (columnAmount * columnValue);
-            profit.addProduct(columnAmount, columnValue, Product.costOf(cursor.getString(6)));
-            somarPorUnidade(porUnidade, cursor.getString(5), columnAmount);
-            if (Unidades.inteira(cursor.getString(5)) && Unidades.fracionada(columnAmount)) quantidadesQuebradas++;
-
-            // Verificar estoque baixo
-            if(columnAmount <= 0 || (columnMinStock > 0 && columnAmount <= columnMinStock)) {
-                lowStockProducts.add(columnName + ": " + CurrencyHelper.formatQuantity(columnAmount)
-                        + (columnMinStock > 0 ? " (mín. " + CurrencyHelper.formatQuantity(columnMinStock) + ")" : " (sem estoque)"));
-                urgencia.add(new double[]{columnMinStock > 0 ? columnAmount / columnMinStock : 0, lowStockProducts.size() - 1});
-            }
-
-            // Contar por categoria
-            if(columnCategory != null && !columnCategory.isEmpty() && !columnCategory.equals("null")) {
-                categoryMap.put(columnCategory, categoryMap.getOrDefault(columnCategory, 0) + 1);
-            }
-
-            while (cursor.moveToNext()) {
-
-                columnName = cursor.getString(0);
-                columnAmount = CurrencyHelper.parseCurrency(cursor.getString(1), 0);
-                columnValue = CurrencyHelper.parseCurrency(cursor.getString(2), 0.0);
-                columnMinStock = CurrencyHelper.parseCurrency(cursor.getString(3), 0);
-                columnCategory = cursor.getString(4);
-
-                if(columnAmount > higherAmoutProductValue) {
-                    higherAmoutProductValue = columnAmount;
-                    higherAmoutProductText = "<b>Maior</b> quantidade no estoque: <b>" + columnName + " (" + CurrencyHelper.formatQuantity(columnAmount) + ")</b>";
-                }
-
-                if(columnAmount < lowerAmoutProductValue) {
-                    lowerAmoutProductValue = columnAmount;
-                    lowerAmoutProductText = "<b>Menor</b> quantidade no estoque: <b>" + columnName + " (" + CurrencyHelper.formatQuantity(columnAmount) + ")</b>";
-                }
-
-                if (columnAmount * columnValue > 0) {
-                    entries.add(new PieEntry((float) (columnAmount * columnValue), columnName));
-                }
-                
-                totalItemsCount += columnAmount;
-                totalValueSum += (columnAmount * columnValue);
-            profit.addProduct(columnAmount, columnValue, Product.costOf(cursor.getString(6)));
-                somarPorUnidade(porUnidade, cursor.getString(5), columnAmount);
-                if (Unidades.inteira(cursor.getString(5)) && Unidades.fracionada(columnAmount)) quantidadesQuebradas++;
-
-                // Verificar estoque baixo
-                if(columnAmount <= 0 || (columnMinStock > 0 && columnAmount <= columnMinStock)) {
-                    lowStockProducts.add(columnName + ": " + CurrencyHelper.formatQuantity(columnAmount)
-                        + (columnMinStock > 0 ? " (mín. " + CurrencyHelper.formatQuantity(columnMinStock) + ")" : " (sem estoque)"));
-                    urgencia.add(new double[]{columnMinStock > 0 ? columnAmount / columnMinStock : 0, lowStockProducts.size() - 1});
-                }
-
-                // Contar por categoria
-                if(columnCategory != null && !columnCategory.isEmpty() && !columnCategory.equals("null")) {
-                    categoryMap.put(columnCategory, categoryMap.getOrDefault(columnCategory, 0) + 1);
-                }
-
-            }
-
         }
+        java.util.Collections.sort(urgencia, (a, b) -> Double.compare(a[0], b[0]));
+        for (double[] u : urgencia) {
+            r.repor.add(linhas.get((int) u[1]));
+        }
+        java.util.Collections.sort(valores, (a, b) -> Float.compare(b.getValue(), a.getValue()));
+        r.maiores.addAll(valores.subList(0, Math.min(8, valores.size())));
+        r.categorias.addAll(porCategoria.entrySet());
+        java.util.Collections.sort(r.categorias, (a, b) -> b.getValue().compareTo(a.getValue()));
+        somarMovimentacoes(db, r);
+        return r;
+    }
 
+    private void pintar(Resumo r) {
         // Atualizar estatísticas gerais
-        totalProducts.setText("Total de produtos: " + cursorCount);
-        totalItems.setText("Itens em estoque: " + descreverPorUnidade(porUnidade, totalItemsCount)
-                + (quantidadesQuebradas > 0
-                        ? " · " + Texto.plural(quantidadesQuebradas, "produto", "produtos") + " com quantidade a corrigir"
+        totalProducts.setText("Total de produtos: " + r.produtos);
+        totalItems.setText("Itens em estoque: " + descreverPorUnidade(r.porUnidade, r.itens)
+                + (r.quantidadesQuebradas > 0
+                        ? " · " + Texto.plural(r.quantidadesQuebradas, "produto", "produtos") + " com quantidade a corrigir"
                         : ""));
-        totalValue.setText(getString(R.string.report_total_value, CurrencyHelper.formatCurrency(this, totalValueSum)));
+        totalValue.setText(getString(R.string.report_total_value, CurrencyHelper.formatCurrency(this, r.valor)));
         
         // "Valor médio por produto" não ajudava ninguém a decidir nada; o que
         // o dono quer saber é quantos itens precisa repor.
-        averageValue.setText("Produtos para repor: " + lowStockProducts.size());
-        if (!lowStockProducts.isEmpty()) {
+        averageValue.setText("Produtos para repor: " + r.repor.size());
+        if (!r.repor.isEmpty()) {
             // Do número à ação: a lista de reposição já sai com o pedido
             // por fornecedor pronto para o WhatsApp.
-            averageValue.setText("Produtos para repor: " + lowStockProducts.size() + "  ·  Montar pedido ›");
+            averageValue.setText("Produtos para repor: " + r.repor.size() + "  ·  Montar pedido ›");
             averageValue.setTextColor(ContextCompat.getColor(this, R.color.color_brand_ink));
             averageValue.setOnClickListener(v -> ReorderActivity.open(this, "relatorios"));
         } else {
@@ -517,20 +487,19 @@ public class ReportsActivity extends BaseActivity {
         }
 
         // Calcular valor total de entradas e saídas
-        calculateEntryExitTotals();
+        pintarMovimentacoes(r);
 
         // Configurar gráfico. Fatias com quantidade zero não desenham nada —
         // o MPAndroidChart trata isso como dados válidos e deixa o card em
         // branco, então o estado vazio é um overlay próprio.
-        if (entries.isEmpty()) {
+        if (r.maiores.isEmpty()) {
             mostrarDistribuicaoVazia();
         } else {
             mostrarDistribuicaoGrafico();
             // Barras com os maiores valores em estoque: a pizza virava uma
             // fatia "Outros" de 60% e quatro fatias sem rótulo — nada para decidir.
-            List<PieEntry> ordenadas = new ArrayList<>(entries);
-            java.util.Collections.sort(ordenadas, (a, c2) -> Float.compare(c2.getValue(), a.getValue()));
-            int quantas = Math.min(8, ordenadas.size());
+            List<PieEntry> ordenadas = r.maiores;
+            int quantas = ordenadas.size();
             ArrayList<com.github.mikephil.charting.data.BarEntry> barras = new ArrayList<>();
             final ArrayList<String> rotulos = new ArrayList<>();
             // Índice 0 desenha embaixo: o maior entra por último para ficar no topo.
@@ -580,154 +549,41 @@ public class ReportsActivity extends BaseActivity {
             chart.animateY(800);
         }
 
-        // Análise de estoque
-        if(cursorCount > 0) {
+        lowStockList.setVisibility(View.VISIBLE);
+        if (r.repor.isEmpty()) {
+            lowStockList.setText("Nenhum produto para repor agora.");
+        } else {
+            dividerLowStock.setVisibility(View.VISIBLE);
+            lowStockWarning.setVisibility(View.VISIBLE);
+            lowStockWarning.setText("Alerta: " + Texto.plural(r.repor.size(), "produto", "produtos") + " com estoque baixo");
+            mostrarRepor(r.repor, REPOR_POR_VEZ);
+        }
 
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
-                higher.setText(Html.fromHtml(higherAmoutProductText, Html.FROM_HTML_MODE_LEGACY));
-                lower.setText(Html.fromHtml(lowerAmoutProductText, Html.FROM_HTML_MODE_LEGACY));
-            } else {
-                higher.setText(Html.fromHtml(higherAmoutProductText));
-                lower.setText(Html.fromHtml(lowerAmoutProductText));
-            }
-
-            // Alertas de estoque baixo
-            if(!lowStockProducts.isEmpty()) {
-                dividerLowStock.setVisibility(android.view.View.VISIBLE);
-                lowStockWarning.setVisibility(android.view.View.VISIBLE);
-                lowStockList.setVisibility(android.view.View.VISIBLE);
-                
-                lowStockWarning.setText("Alerta: " + Texto.plural(lowStockProducts.size(), "produto", "produtos") + " com estoque baixo");
-                
-                java.util.Collections.sort(urgencia, (a, b) -> Double.compare(a[0], b[0]));
-                StringBuilder lowStockText = new StringBuilder();
-                for(double[] u : urgencia) {
-                    lowStockText.append("• ").append(lowStockProducts.get((int) u[1])).append("\n");
-                }
-                lowStockList.setText(lowStockText.toString().trim());
-            }
-
-            // Mostrar categorias se houver
-            if(!categoryMap.isEmpty()) {
-                categoryTitle.setVisibility(android.view.View.VISIBLE);
-                categorySection.setVisibility(android.view.View.VISIBLE);
-                
-                StringBuilder categoryText = new StringBuilder();
-                List<java.util.Map.Entry<String, Integer>> categorias = new ArrayList<>(categoryMap.entrySet());
-                java.util.Collections.sort(categorias, (a, b) -> b.getValue().compareTo(a.getValue()));
-                for(java.util.Map.Entry<String, Integer> entry : categorias) {
-                    categoryText.append("• ").append(entry.getKey())
+        // Mostrar categorias se houver
+        if (!r.categorias.isEmpty()) {
+            categoryTitle.setVisibility(View.VISIBLE);
+            categorySection.setVisibility(View.VISIBLE);
+            StringBuilder categoryText = new StringBuilder();
+            for (java.util.Map.Entry<String, Integer> entry : r.categorias) {
+                categoryText.append("• ").append(entry.getKey())
                         .append(": ").append(Texto.plural(entry.getValue(), "produto", "produtos"))
                         .append("\n");
-                }
-                categoriesList.setText(categoryText.toString().trim());
             }
-
-        } else {
-
-            higher.setText("Sem informações no momento.");
-            lower.setText("");
-
-        }
-
-        } catch (Exception e) {
-            Log.e("ReportsActivity", "Error generating report data", e);
-            Toast.makeText(this, "Erro ao gerar relatório: " + e.getMessage(), Toast.LENGTH_LONG).show();
-            showEmptyState();
-        } finally {
-            if (cursor != null) {
-                try {
-                    cursor.close();
-                } catch (Exception e) {
-                    Log.e("ReportsActivity", "Error closing cursor", e);
-                }
-            }
-        }
-
-    }
-
-    /**
-     * Garante que o banco de dados está disponível e aberto
-     * Tenta inicializar se necessário
-     */
-    private boolean ensureDatabaseAvailable() {
-        try {
-            // Verificar se o banco já está disponível e aberto
-            if (MainActivity.stock != null && MainActivity.stock.isOpen()) {
-                return true;
-            }
-
-            // Se MainActivity.instance está disponível, tentar inicializar o banco
-            if (MainActivity.instance != null) {
-                Log.d("ReportsActivity", "Attempting to initialize database through MainActivity");
-                MainActivity.instance.openOrCreateDB();
-                
-                // Verificar se a inicialização foi bem-sucedida
-                if (MainActivity.stock != null && MainActivity.stock.isOpen()) {
-                    Log.d("ReportsActivity", "Database initialized successfully");
-                    return true;
-                }
-            }
-
-            // Última tentativa: tentar abrir o banco de dados diretamente
-            Log.d("ReportsActivity", "Attempting to open database directly");
-            MainActivity.stock = LocalDb.open(this);
-            
-            if (MainActivity.stock != null && MainActivity.stock.isOpen()) {
-                Log.d("ReportsActivity", "Database opened successfully");
-                return true;
-            }
-
-            Log.e("ReportsActivity", "All attempts to open database failed");
-            return false;
-
-        } catch (Exception e) {
-            Log.e("ReportsActivity", "Error ensuring database availability", e);
-            return false;
+            categoriesList.setText(categoryText.toString().trim());
         }
     }
 
-    /**
-     * Mostra um estado vazio quando não há dados ou há erro
-     */
-    private void showEmptyState() {
-        try {
-            String sym = CurrencyHelper.getCurrencySymbol(this);
-            higher.setText("Sem informações disponíveis no momento.");
-            lower.setText("");
-            totalProducts.setText("Total de Produtos: 0");
-            totalItems.setText("Total de Itens: 0");
-            totalValue.setText(getString(R.string.report_total_value_zero, sym));
-            averageValue.setText("Produtos para repor: 0");
-            if (totalEntryValue != null) {
-                totalEntryValue.setText(getString(R.string.total_entry_value_zero, sym));
-            }
-            if (totalExitValue != null) {
-                totalExitValue.setText(getString(R.string.total_exit_value_zero, sym));
-            }
-            
-            // Esconder avisos e seções opcionais
-            if (dividerLowStock != null) {
-                dividerLowStock.setVisibility(View.GONE);
-            }
-            if (lowStockWarning != null) {
-                lowStockWarning.setVisibility(View.GONE);
-            }
-            if (lowStockList != null) {
-                lowStockList.setVisibility(View.GONE);
-            }
-            if (categoryTitle != null) {
-                categoryTitle.setVisibility(View.GONE);
-            }
-            if (categorySection != null) {
-                categorySection.setVisibility(View.GONE);
-            }
-            
-            // Limpar gráfico
-            mostrarDistribuicaoVazia();
-        } catch (Exception e) {
-            Log.e("ReportsActivity", "Error showing empty state", e);
-        }
+    /** Um texto com milhares de linhas levava segundos só para ser medido. */
+    private static final int REPOR_POR_VEZ = 20;
+
+    private void mostrarRepor(List<String> linhas, int quantas) {
+        int mostradas = Math.min(quantas, linhas.size());
+        lowStockList.setText(android.text.TextUtils.join("\n", linhas.subList(0, mostradas)));
+        TextView mais = findViewById(R.id.lowStockMore);
+        int faltam = linhas.size() - mostradas;
+        mais.setVisibility(faltam > 0 ? View.VISIBLE : View.GONE);
+        mais.setText("Ver mais (faltam " + faltam + ")");
+        mais.setOnClickListener(v -> mostrarRepor(linhas, mostradas + 50));
     }
 
     private void mostrarDistribuicaoVazia() {
@@ -754,48 +610,36 @@ public class ReportsActivity extends BaseActivity {
      * histórico de movimentações, multiplicando quantidade pelo valor
      * unitário atual do produto.
      */
-    private void calculateEntryExitTotals() {
-        double totalEntry = 0.0;
-        double totalExit = 0.0;
-        double totalOutros = 0.0;
-        Cursor historyCursor = null;
-        try {
-            historyCursor = MainActivity.stock.rawQuery(
+    private static void somarMovimentacoes(android.database.sqlite.SQLiteDatabase db, Resumo r) {
+        try (Cursor c = db.rawQuery(
                 "SELECT h.change_type, h.quantity, e.value, e.cost " +
                 "FROM EstoqueHistorico h " + LocalDb.JOIN_MOVEMENT_PRODUCT + " " +
                 // Emprestar e receber de volta não é vender nem comprar.
                 "WHERE h.deleted_at IS NULL AND h.loan_to IS NULL",
-                null);
+                null)) {
+            while (c.moveToNext()) {
+                String changeType = c.getString(0);
+                double qty = CurrencyHelper.parseCurrency(c.getString(1), 0);
+                double unitVal = CurrencyHelper.parseCurrency(c.getString(2), 0.0);
+                double lineTotal = Math.abs(qty) * unitVal;
 
-            if (historyCursor.moveToFirst()) {
-                do {
-                    String changeType = historyCursor.getString(0);
-                    double qty = CurrencyHelper.parseCurrency(historyCursor.getString(1), 0);
-                    double unitVal = CurrencyHelper.parseCurrency(historyCursor.getString(2), 0.0);
-                    double lineTotal = Math.abs(qty) * unitVal;
-
-                    boolean compraVenda = MovementRepository.ENTRADA.equalsIgnoreCase(changeType)
-                            || MovementRepository.SAIDA.equalsIgnoreCase(changeType)
-                            || "compra".equalsIgnoreCase(changeType) || "venda".equalsIgnoreCase(changeType);
-                    if (!compraVenda) {
-                        // cadastro inicial, importação, ajuste, estorno: fecham a conta
-                        totalOutros += MovementRepository.signedQuantity(changeType, qty) * unitVal;
-                    } else if (isEntrada(changeType, qty)) {
-                        totalEntry += lineTotal;
-                    } else if (isSaida(changeType, qty)) {
-                        totalExit += lineTotal;
-                        profit.addExit(qty, unitVal, Product.costOf(historyCursor.getString(3)));
-                    }
-                } while (historyCursor.moveToNext());
-            }
-        } catch (Exception e) {
-            Log.e("ReportsActivity", "Error calculating entry/exit totals", e);
-        } finally {
-            if (historyCursor != null) {
-                try { historyCursor.close(); } catch (Exception ignored) {}
+                if (!isCompraOuVenda(changeType)) {
+                    // cadastro inicial, importação, ajuste, estorno: fecham a conta
+                    r.outros += MovementRepository.signedQuantity(changeType, qty) * unitVal;
+                } else if (isEntrada(changeType, qty)) {
+                    r.entradas += lineTotal;
+                } else if (isSaida(changeType, qty)) {
+                    r.saidas += lineTotal;
+                    r.lucro.addExit(qty, unitVal, Product.costOf(c.getString(3)));
+                }
             }
         }
+    }
 
+    private void pintarMovimentacoes(Resumo r) {
+        double totalEntry = r.entradas;
+        double totalExit = r.saidas;
+        double totalOutros = r.outros;
         if (totalEntryValue != null) {
             totalEntryValue.setText(getString(R.string.total_entry_value,
                     CurrencyHelper.formatCurrency(this, totalEntry)));
@@ -814,7 +658,7 @@ public class ReportsActivity extends BaseActivity {
                     + "\nSaldo líquido das movimentações: " + CurrencyHelper.formatCurrency(this, liquido)
                     + "\n(difere do valor do estoque quando produtos foram excluídos ou o valor unitário mudou)");
         }
-        renderProfit();
+        renderProfit(r.lucro);
     }
 
     /**
@@ -825,7 +669,7 @@ public class ReportsActivity extends BaseActivity {
      * produtos ficaram de fora, para ninguém tomar decisão com um lucro
      * maior do que o real.
      */
-    private void renderProfit() {
+    private void renderProfit(ProfitSummary profit) {
         TextView view = findViewById(R.id.profitSummary);
         if (view == null || profit == null) {
             return;
@@ -884,7 +728,8 @@ public class ReportsActivity extends BaseActivity {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 exportToPdf();
             } else {
-                Toast.makeText(this, "Permissão negada. Não é possível exportar o PDF.", Toast.LENGTH_LONG).show();
+                Feedback.showPermissionDenied(this,
+                        "Sem permissão para salvar o PDF. Permita o acesso a arquivos nas configurações do app.");
             }
         }
     }
@@ -954,77 +799,39 @@ public class ReportsActivity extends BaseActivity {
     // A geração e gravação do arquivo é feita em uma thread de background
     // (Executor) para evitar ANR por I/O na main thread.
     private void exportToPdf() {
-        if (isExportingPdf) {
-            Toast.makeText(this, "Exportação já em andamento...", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        // Garantir banco disponível na main thread (pode exibir Toast/inicializar UI)
-        if (!ensureDatabaseAvailable()) {
-            Toast.makeText(this, "Erro: Banco de dados não disponível para exportação", Toast.LENGTH_LONG).show();
-            Log.e("ReportsActivity", "Database is not available for PDF export");
-            return;
-        }
-
-        isExportingPdf = true;
-
-        // Mostrar indicador de progresso
-        pdfProgressDialog = new android.app.ProgressDialog(this);
-        pdfProgressDialog.setMessage("Gerando PDF, aguarde...");
-        pdfProgressDialog.setCancelable(false);
-        pdfProgressDialog.show();
-
-        pdfExecutor.execute(() -> {
-            File resultFile = null;
-            String errorMessage = null;
+        final ReportType tipo = pendingReportType;
+        final Period periodo = pendingPeriod;
+        PDF.iniciar("Gerando PDF, aguarde…", () -> {
+            Pdf pdf = new Pdf();
+            pdf.tipo = tipo;
+            pdf.periodo = periodo;
             try {
-                resultFile = buildAndWritePdf();
+                pdf.arquivo = buildAndWritePdf(tipo, periodo);
             } catch (SecurityException e) {
                 Log.e("ReportsActivity", "Permission error exporting PDF", e);
-                errorMessage = "Permissão negada ao salvar o PDF.";
+                pdf.erro = "O app não tem permissão para salvar o PDF neste aparelho.";
             } catch (IOException e) {
                 Log.e("ReportsActivity", "I/O error exporting PDF", e);
-                errorMessage = "Erro de armazenamento ao salvar o PDF: " + e.getMessage();
+                pdf.erro = "Não foi possível salvar o PDF. Veja se há espaço livre no aparelho e tente de novo.";
             } catch (Exception e) {
                 Log.e("ReportsActivity", "Error exporting PDF", e);
-                errorMessage = "Erro ao exportar PDF: " + e.getMessage();
+                pdf.erro = "Não foi possível gerar o PDF. Tente de novo.";
             }
-
-            final File finalFile = resultFile;
-            final String finalError = errorMessage;
-            runOnUiThread(() -> {
-                isExportingPdf = false;
-                dismissPdfProgressDialog();
-
-                if (isFinishing() || isDestroyed()) {
-                    return;
-                }
-
-                if (finalFile != null) {
-                    Analytics.track(ReportsActivity.this, "report.generated", Analytics.props(
-                            "format", "pdf",
-                            "type", pendingReportType != null ? pendingReportType.name().toLowerCase() : null,
-                            "period", pendingPeriod != null ? pendingPeriod.name().toLowerCase() : null));
-                    showPdfExportedDialog(finalFile);
-                } else {
-                    Toast.makeText(ReportsActivity.this,
-                            finalError != null ? finalError : "Erro ao exportar PDF.",
-                            Toast.LENGTH_LONG).show();
-                }
-            });
-        });
+            return pdf;
+        }, null);
     }
 
-    private void dismissPdfProgressDialog() {
-        try {
-            if (pdfProgressDialog != null && pdfProgressDialog.isShowing()) {
-                pdfProgressDialog.dismiss();
-            }
-        } catch (Exception e) {
-            Log.e("ReportsActivity", "Error dismissing progress dialog", e);
-        } finally {
-            pdfProgressDialog = null;
+    private void pdfPronto(Pdf pdf) {
+        if (pdf == null || pdf.arquivo == null) {
+            Feedback.show(this, pdf == null || pdf.erro == null
+                    ? "Não foi possível gerar o PDF. Tente de novo." : pdf.erro);
+            return;
         }
+        Analytics.track(this, "report.generated", Analytics.props(
+                "format", "pdf",
+                "type", pdf.tipo.name().toLowerCase(Locale.ROOT),
+                "period", pdf.periodo.name().toLowerCase(Locale.ROOT)));
+        showPdfExportedDialog(pdf.arquivo);
     }
 
     /**
@@ -1032,9 +839,7 @@ public class ReportsActivity extends BaseActivity {
      * @return o arquivo gerado
      * @throws Exception em caso de falha de banco, armazenamento ou escrita
      */
-    private File buildAndWritePdf() throws Exception {
-        ReportType type = pendingReportType != null ? pendingReportType : ReportType.COMPLETO;
-        Period period = pendingPeriod != null ? pendingPeriod : Period.TUDO;
+    private File buildAndWritePdf(ReportType type, Period period) throws Exception {
 
         // Criar o diretório de destino
         File pdfDir;
@@ -1051,11 +856,6 @@ public class ReportsActivity extends BaseActivity {
         // Criar nome do arquivo com data e hora
         String timeStamp = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.getDefault()).format(new Date());
         File pdfFile = new File(pdfDir, fileNamePrefix(type) + timeStamp + ".pdf");
-
-        // Verificar se o banco de dados está disponível
-        if (MainActivity.stock == null || !MainActivity.stock.isOpen()) {
-            throw new IllegalStateException("Banco de dados não disponível para exportação");
-        }
 
         PdfReportBuilder builder = new PdfReportBuilder();
         try {
@@ -1172,7 +972,7 @@ public class ReportsActivity extends BaseActivity {
 
         Cursor c = null;
         try {
-            c = MainActivity.stock.rawQuery(
+            c = MainActivity.banco(this).rawQuery(
                     "SELECT name, amount, value, category, unit FROM Estoque " +
                             "WHERE " + LocalDb.ACTIVE_PRODUCTS + " ORDER BY category COLLATE NOCASE, name COLLATE NOCASE",
                     null);
@@ -1243,7 +1043,7 @@ public class ReportsActivity extends BaseActivity {
         b.heading("PRODUTOS COM MAIOR VALOR EM ESTOQUE");
         Cursor c = null;
         try {
-            c = MainActivity.stock.rawQuery("SELECT name, amount, value, unit FROM Estoque WHERE " + LocalDb.ACTIVE_PRODUCTS, null);
+            c = MainActivity.banco(this).rawQuery("SELECT name, amount, value, unit FROM Estoque WHERE " + LocalDb.ACTIVE_PRODUCTS, null);
             List<ProductValue> list = new ArrayList<>();
             if (c != null && c.moveToFirst()) {
                 do {
@@ -1294,7 +1094,7 @@ public class ReportsActivity extends BaseActivity {
         ProfitSummary custos = new ProfitSummary();
         java.util.Map<String, Double> porUnidade = new java.util.LinkedHashMap<>();
         try {
-            c = MainActivity.stock.rawQuery("SELECT amount, value, unit, min_stock, cost FROM Estoque WHERE " + LocalDb.ACTIVE_PRODUCTS, null);
+            c = MainActivity.banco(this).rawQuery("SELECT amount, value, unit, min_stock, cost FROM Estoque WHERE " + LocalDb.ACTIVE_PRODUCTS, null);
             if (c != null) {
                 totalProducts = c.getCount();
                 if (c.moveToFirst()) {
@@ -1344,7 +1144,7 @@ public class ReportsActivity extends BaseActivity {
         ProfitSummary lucro = new ProfitSummary();
         Cursor c = null;
         try {
-            c = MainActivity.stock.rawQuery(
+            c = MainActivity.banco(this).rawQuery(
                     "SELECT h.change_type, h.quantity, e.value, e.cost " +
                             "FROM EstoqueHistorico h " + LocalDb.JOIN_MOVEMENT_PRODUCT + " " +
                             "WHERE h.timestamp >= ? AND h.deleted_at IS NULL AND h.loan_to IS NULL",
@@ -1394,7 +1194,7 @@ public class ReportsActivity extends BaseActivity {
         try {
             // Mais urgente primeiro (zerados, depois os mais longe do mínimo),
             // igual à tela.
-            c = MainActivity.stock.rawQuery(
+            c = MainActivity.banco(this).rawQuery(
                     "SELECT name, amount, min_stock, supplier, location, unit FROM Estoque " +
                             "WHERE " + LocalDb.ACTIVE_PRODUCTS
                             + " ORDER BY CASE WHEN CAST(min_stock AS REAL) > 0 THEN CAST(amount AS REAL) / CAST(min_stock AS REAL) ELSE 0 END, name COLLATE NOCASE",
@@ -1444,7 +1244,7 @@ public class ReportsActivity extends BaseActivity {
         b.heading("LISTA DETALHADA DE PRODUTOS");
         Cursor c = null;
         try {
-            c = MainActivity.stock.rawQuery(
+            c = MainActivity.banco(this).rawQuery(
                     "SELECT name, description, amount, value, category, sku, barcode, supplier, location, min_stock, unit " +
                             "FROM Estoque WHERE " + LocalDb.ACTIVE_PRODUCTS + " ORDER BY name COLLATE NOCASE",
                     null);
@@ -1524,7 +1324,7 @@ public class ReportsActivity extends BaseActivity {
         java.util.Set<String> estornadas = new java.util.HashSet<>();
         Cursor r = null;
         try {
-            r = MainActivity.stock.rawQuery(
+            r = MainActivity.banco(this).rawQuery(
                     "SELECT reverses_uuid FROM EstoqueHistorico WHERE reverses_uuid IS NOT NULL AND deleted_at IS NULL", null);
             while (r != null && r.moveToNext()) {
                 estornadas.add(r.getString(0));
@@ -1533,7 +1333,7 @@ public class ReportsActivity extends BaseActivity {
             closeCursor(r);
         }
         try {
-            c = MainActivity.stock.rawQuery(
+            c = MainActivity.banco(this).rawQuery(
                     "SELECT h.product_name, h.change_type, h.quantity, h.timestamp, h.note, e.value, e.unit, h.uuid, " +
                             "h.loan_to, h.loan_movement_id, h.taken_by " +
                             "FROM EstoqueHistorico h " + LocalDb.JOIN_MOVEMENT_PRODUCT + " " +
@@ -1659,11 +1459,11 @@ public class ReportsActivity extends BaseActivity {
                 || "compra".equalsIgnoreCase(changeType) || "venda".equalsIgnoreCase(changeType);
     }
 
-    private boolean isEntrada(String changeType, double quantity) {
+    private static boolean isEntrada(String changeType, double quantity) {
         return MovementRepository.signedQuantity(changeType, quantity) > 0;
     }
 
-    private boolean isSaida(String changeType, double quantity) {
+    private static boolean isSaida(String changeType, double quantity) {
         return MovementRepository.signedQuantity(changeType, quantity) < 0;
     }
 
@@ -1959,7 +1759,7 @@ public class ReportsActivity extends BaseActivity {
             if (pdfUri == null) {
                 Log.e("ReportsActivity", "Failed to create URI for PDF file");
                 Toast.makeText(this, 
-                    "Erro ao criar referência para o arquivo PDF.", 
+                    "Não foi possível abrir o arquivo. Ele está em Downloads/EstoqueSimples.", 
                     Toast.LENGTH_LONG).show();
                 return;
             }
@@ -1968,7 +1768,7 @@ public class ReportsActivity extends BaseActivity {
             if (!FileUriHelper.isUriSafe(pdfUri)) {
                 Log.e("ReportsActivity", "Created URI is not safe for sharing: " + pdfUri);
                 Toast.makeText(this, 
-                    "Erro de segurança ao abrir PDF.", 
+                    "Não foi possível abrir o arquivo. Ele está em Downloads/EstoqueSimples.", 
                     Toast.LENGTH_LONG).show();
                 return;
             }
@@ -1990,12 +1790,12 @@ public class ReportsActivity extends BaseActivity {
         } catch (android.os.FileUriExposedException e) {
             Log.e("ReportsActivity", "FileUriExposedException when opening PDF", e);
             Toast.makeText(this, 
-                "Erro de segurança: Não é possível compartilhar arquivo diretamente.\nPor favor, atualize o aplicativo.", 
+                "Não foi possível abrir o arquivo. Ele está em Downloads/EstoqueSimples.", 
                 Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Log.e("ReportsActivity", "Error opening PDF file", e);
             Toast.makeText(this, 
-                "Erro ao abrir PDF: " + e.getMessage(), 
+                "Não foi possível abrir o arquivo. Ele está em Downloads/EstoqueSimples.", 
                 Toast.LENGTH_LONG).show();
         }
     }
@@ -2009,7 +1809,7 @@ public class ReportsActivity extends BaseActivity {
             if (pdfUri == null) {
                 Log.e("ReportsActivity", "Failed to create URI for sharing PDF file");
                 Toast.makeText(this, 
-                    "Erro ao criar referência para o arquivo PDF.", 
+                    "Não foi possível abrir o arquivo. Ele está em Downloads/EstoqueSimples.", 
                     Toast.LENGTH_LONG).show();
                 return;
             }
@@ -2018,7 +1818,7 @@ public class ReportsActivity extends BaseActivity {
             if (!FileUriHelper.isUriSafe(pdfUri)) {
                 Log.e("ReportsActivity", "Created URI is not safe for sharing: " + pdfUri);
                 Toast.makeText(this, 
-                    "Erro de segurança ao compartilhar PDF.", 
+                    "Não foi possível compartilhar. O arquivo está em Downloads/EstoqueSimples.", 
                     Toast.LENGTH_LONG).show();
                 return;
             }
@@ -2042,12 +1842,12 @@ public class ReportsActivity extends BaseActivity {
         } catch (android.os.FileUriExposedException e) {
             Log.e("ReportsActivity", "FileUriExposedException when sharing PDF", e);
             Toast.makeText(this, 
-                "Erro de segurança: Não é possível compartilhar arquivo diretamente.\nPor favor, atualize o aplicativo.", 
+                "Não foi possível abrir o arquivo. Ele está em Downloads/EstoqueSimples.", 
                 Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Log.e("ReportsActivity", "Error sharing PDF file", e);
             Toast.makeText(this, 
-                "Erro ao compartilhar PDF: " + e.getMessage(), 
+                "Não foi possível compartilhar. O arquivo está em Downloads/EstoqueSimples.", 
                 Toast.LENGTH_LONG).show();
         }
     }

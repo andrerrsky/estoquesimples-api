@@ -10,7 +10,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
@@ -37,15 +36,23 @@ public final class LocalBackup {
     private LocalBackup() {
     }
 
+    /** O que aconteceu com a troca do banco. */
+    public enum Resultado {
+        OK,
+        /** O arquivo escolhido não é um banco do app, ou está corrompido. */
+        ARQUIVO_INVALIDO,
+        /** Sem espaço, sem cópia de segurança… O estoque atual não foi tocado. */
+        FALHOU
+    }
+
+    /** Uma troca por vez, e o nome do temporário é sempre o mesmo. */
+    private static final Object TROCA = new Object();
+
+    /** Quantas vezes esperar outra gravação terminar antes de desistir. */
+    private static final int TENTATIVAS_DE_CONSOLIDAR = 20;
+
     /**
-     * Copia o arquivo do banco para a pasta privada do app.
-     *
-     * O WAL é integrado antes da cópia. Sem isso, o arquivo copiado pode não
-     * conter as últimas transações — elas ainda estariam no diário à parte, que
-     * não seria copiado junto, e o backup nasceria desatualizado.
-     */
-    /**
-     * Integra o WAL ao arquivo do banco.
+     * Integra o WAL ao arquivo do banco e o esvazia.
      *
      * Por rawQuery com leitura do resultado: o pragma devolve uma linha, e o
      * Android recusa {@code execSQL} para comandos que devolvem linhas ("Queries
@@ -53,19 +60,56 @@ public final class LocalBackup {
      * Ler a primeira linha é o que faz o cursor (preguiçoso) executar de fato.
      */
     private static void checkpoint(SQLiteDatabase db) {
-        try (android.database.Cursor cursor = db.rawQuery("PRAGMA wal_checkpoint(FULL)", null)) {
+        try (android.database.Cursor cursor = db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null)) {
             cursor.moveToFirst();
         }
     }
 
-    public static File create(Context context, SQLiteDatabase db, String motivo) {
-        try {
-            checkpoint(db);
-        } catch (Exception e) {
-            Log.w(TAG, "não foi possível consolidar o diário antes da cópia", e);
-        }
-
+    /**
+     * Copia o banco em uso, inteiro e de um instante só.
+     *
+     * O WAL é integrado antes; sem isso a cópia nasceria sem as últimas
+     * gravações. E a cópia corre dentro de uma transação de escrita, que não
+     * grava nada: ela só impede que outra parte do app altere o arquivo
+     * enquanto ele é lido, o que deixaria a cópia misturada.
+     */
+    private static void copiarBanco(SQLiteDatabase db, Destino destino) throws IOException {
         File origem = new File(db.getPath());
+        File wal = new File(db.getPath() + "-wal");
+        for (int i = 0; ; i++) {
+            try {
+                checkpoint(db);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "não foi possível consolidar o diário", e);
+            }
+            db.beginTransactionNonExclusive();
+            try {
+                if (wal.length() == 0L) {
+                    try (FileInputStream entrada = new FileInputStream(origem)) {
+                        destino.receber(entrada);
+                    }
+                    return;
+                }
+            } finally {
+                db.endTransaction();
+            }
+            if (i >= TENTATIVAS_DE_CONSOLIDAR) {
+                throw new IOException("o diário do banco não pôde ser consolidado");
+            }
+            android.os.SystemClock.sleep(100L);
+        }
+    }
+
+    private interface Destino {
+        void receber(InputStream conteudo) throws IOException;
+    }
+
+    /**
+     * Copia o arquivo do banco para a pasta privada do app.
+     *
+     * @return a cópia íntegra, ou {@code null} se não foi possível fazê-la.
+     */
+    public static File create(Context context, SQLiteDatabase db, String motivo) {
         File pasta = new File(context.getFilesDir(), PASTA);
         if (!pasta.exists() && !pasta.mkdirs()) {
             Log.e(TAG, "não foi possível criar a pasta de cópias");
@@ -74,20 +118,21 @@ public final class LocalBackup {
 
         String carimbo = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
         File destino = new File(pasta, "estoque-" + carimbo + "-" + motivo + ".db");
+        // Só ganha o nome definitivo depois de completa: a lista de cópias
+        // nunca oferece um arquivo pela metade, nem se o app morrer no meio.
+        File parcial = new File(pasta, destino.getName() + ".tmp");
 
-        try (FileChannel entrada = new FileInputStream(origem).getChannel();
-             FileChannel saida = new FileOutputStream(destino).getChannel()) {
-            saida.transferFrom(entrada, 0, entrada.size());
+        try {
+            copiarBanco(db, conteudo -> TrocaDeArquivo.copiar(conteudo, parcial));
+            if (!parcial.renameTo(destino)) {
+                throw new IOException("a cópia não pôde ser concluída");
+            }
             Log.i(TAG, "cópia criada em " + destino.getName());
             prune(pasta);
             return destino;
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             Log.e(TAG, "falha ao copiar o banco", e);
-            // Um destino pela metade é pior que nenhum: seria restaurado como
-            // se estivesse íntegro.
-            if (destino.exists() && !destino.delete()) {
-                Log.w(TAG, "cópia incompleta não pôde ser removida");
-            }
+            deleteQuietly(parcial);
             return null;
         }
     }
@@ -115,47 +160,94 @@ public final class LocalBackup {
      * cometer e, sem isso, seria tão irreversível quanto o problema que a
      * restauração veio consertar.
      *
-     * <p>A conexão é fechada e os arquivos {@code -wal} e {@code -shm} são
-     * apagados junto: eles descrevem transações do banco que está sendo
-     * substituído e, aplicados sobre o arquivo novo, o corromperiam. O app
-     * precisa ser reiniciado depois — nenhuma tela pode continuar usando a
-     * conexão antiga.
-     *
-     * @return {@code true} se o arquivo foi substituído.
+     * <p>Quem chama precisa renovar {@code MainActivity.stock}: a conexão
+     * antiga é fechada na troca.
      */
-    public static boolean restore(Context context, File copia) {
+    public static Resultado restore(Context context, File copia, Object trava) {
         if (copia == null || !copia.isFile() || copia.length() == 0L) {
             Log.e(TAG, "cópia inexistente ou vazia");
-            return false;
+            return Resultado.ARQUIVO_INVALIDO;
         }
         if (!isOwnedCopy(context, copia)) {
             Log.e(TAG, "cópia fora da pasta de backups ou inválida");
-            return false;
+            return Resultado.ARQUIVO_INVALIDO;
         }
-
-        File destino = context.getDatabasePath(LocalDb.DATABASE_NAME);
-
-        try {
-            LocalBackup.create(context, LocalDb.open(context), "antes-de-restaurar");
-        } catch (Exception e) {
-            Log.w(TAG, "não foi possível guardar o estado atual antes de restaurar", e);
-        }
-
-        LocalDb.closeForFileSwap();
-
-        try (FileChannel entrada = new FileInputStream(copia).getChannel();
-             FileChannel saida = new FileOutputStream(destino).getChannel()) {
-            saida.transferFrom(entrada, 0, entrada.size());
+        try (FileInputStream entrada = new FileInputStream(copia)) {
+            return substituir(context, entrada, trava);
         } catch (IOException e) {
-            Log.e(TAG, "falha ao restaurar a cópia", e);
+            Log.e(TAG, "falha ao ler a cópia", e);
+            return Resultado.FALHOU;
+        }
+    }
+
+    /**
+     * O único caminho que troca o banco. O conteúdo novo é gravado ao lado,
+     * conferido, e só então assume o lugar; até esse instante o banco atual
+     * não é tocado. Sem a cópia de segurança do estado atual, nada é trocado:
+     * é ela que a tela promete antes de a pessoa confirmar.
+     *
+     * @param trava a trava do banco. Só é pega depois que o conteúdo já está
+     *              no aparelho: o arquivo pode vir devagar de um serviço de
+     *              nuvem, e as telas esperam por ela.
+     */
+    private static Resultado substituir(Context context, InputStream conteudo, Object trava) {
+        synchronized (TROCA) {
+            File banco = context.getDatabasePath(LocalDb.DATABASE_NAME);
+            File novo = new File(banco.getPath() + ".novo");
+            try {
+                TrocaDeArquivo.copiar(conteudo, novo);
+                if (!bancoValido(novo)) {
+                    return Resultado.ARQUIVO_INVALIDO;
+                }
+                synchronized (trava) {
+                    if (create(context, LocalDb.open(context), "antes-de-restaurar") == null) {
+                        return Resultado.FALHOU;
+                    }
+                    LocalDb.trocarArquivo(context, novo);
+                }
+                Log.i(TAG, "banco substituído");
+                return Resultado.OK;
+            } catch (IOException | RuntimeException e) {
+                Log.e(TAG, "falha ao substituir o banco; o atual foi mantido", e);
+                return Resultado.FALHOU;
+            } finally {
+                deleteQuietly(novo);
+                try {
+                    TrocaDeArquivo.apagarDiario(novo);
+                } catch (IOException e) {
+                    Log.w(TAG, "sobra do arquivo temporário", e);
+                }
+            }
+        }
+    }
+
+    /**
+     * Abre o candidato e confere se está inteiro e se é um banco do app. O
+     * cabeçalho sozinho aceitava um arquivo cortado no meio do download.
+     */
+    private static boolean bancoValido(File arquivo) throws IOException {
+        if (!isSqliteFile(arquivo)) {
+            Log.e(TAG, "arquivo não é um banco SQLite");
             return false;
         }
-
-        deleteQuietly(new File(destino.getPath() + "-wal"));
-        deleteQuietly(new File(destino.getPath() + "-shm"));
-
-        Log.i(TAG, "cópia restaurada de " + copia.getName());
-        return true;
+        // O tratador vazio importa: o padrão do Android apaga o arquivo.
+        try (SQLiteDatabase db = SQLiteDatabase.openDatabase(arquivo.getPath(), null,
+                SQLiteDatabase.OPEN_READWRITE | SQLiteDatabase.NO_LOCALIZED_COLLATORS, corrompido -> { })) {
+            try (android.database.Cursor c = db.rawQuery("PRAGMA quick_check(1)", null)) {
+                if (!c.moveToFirst() || !"ok".equalsIgnoreCase(c.getString(0))) {
+                    Log.e(TAG, "banco corrompido");
+                    return false;
+                }
+            }
+            try (android.database.Cursor c = db.rawQuery(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? COLLATE NOCASE",
+                    new String[]{LocalDb.TABLE_PRODUCTS})) {
+                return c.moveToFirst();
+            }
+        } catch (android.database.SQLException e) {
+            Log.e(TAG, "banco não abre", e);
+            return false;
+        }
     }
 
     /**
@@ -186,67 +278,21 @@ public final class LocalBackup {
      */
     public static boolean exportTo(SQLiteDatabase db, OutputStream destino) {
         try {
-            checkpoint(db);
-        } catch (Exception e) {
-            Log.w(TAG, "não foi possível consolidar o diário antes da exportação", e);
-        }
-
-        File origem = new File(db.getPath());
-        try (FileInputStream entrada = new FileInputStream(origem)) {
-            copy(entrada, destino);
+            copiarBanco(db, conteudo -> copy(conteudo, destino));
             destino.flush();
             return true;
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             Log.e(TAG, "falha ao exportar o banco", e);
             return false;
         }
     }
 
     /**
-     * Substitui o banco local pelo conteúdo do fluxo.
-     *
-     * Recusa arquivo que não começa com o cabeçalho SQLite, copia o estado
-     * atual para a pasta de backups e apaga {@code -wal}/{@code -shm} para o
-     * diário antigo não se aplicar sobre o arquivo novo.
-     *
-     * @return {@code true} se o arquivo foi substituído. Quem chama precisa
-     *         reabrir a conexão ({@code MainActivity.openOrCreateDB}).
+     * Substitui o banco local pelo conteúdo do fluxo, com as mesmas garantias
+     * de {@link #restore}.
      */
-    public static boolean importFrom(Context context, InputStream origem) {
-        File temp = new File(context.getCacheDir(), "estoque-import.tmp");
-        try {
-            try (FileOutputStream saida = new FileOutputStream(temp)) {
-                copy(origem, saida);
-            }
-            if (!isSqliteFile(temp)) {
-                Log.e(TAG, "arquivo não é um banco SQLite");
-                return false;
-            }
-
-            try {
-                LocalBackup.create(context, LocalDb.open(context), "antes-de-restaurar");
-            } catch (Exception e) {
-                Log.w(TAG, "não foi possível guardar o estado atual antes de importar", e);
-            }
-
-            LocalDb.closeForFileSwap();
-
-            File destino = context.getDatabasePath(LocalDb.DATABASE_NAME);
-            try (FileChannel entrada = new FileInputStream(temp).getChannel();
-                 FileChannel saida = new FileOutputStream(destino).getChannel()) {
-                saida.transferFrom(entrada, 0, entrada.size());
-            }
-
-            deleteQuietly(new File(destino.getPath() + "-wal"));
-            deleteQuietly(new File(destino.getPath() + "-shm"));
-            Log.i(TAG, "banco substituído a partir de arquivo externo");
-            return true;
-        } catch (IOException e) {
-            Log.e(TAG, "falha ao importar o banco", e);
-            return false;
-        } finally {
-            deleteQuietly(temp);
-        }
+    public static Resultado importFrom(Context context, InputStream origem, Object trava) {
+        return substituir(context, origem, trava);
     }
 
     private static boolean isSqliteFile(File arquivo) throws IOException {

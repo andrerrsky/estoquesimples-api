@@ -329,6 +329,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:textAppearance="@style/TextAppearance.Estoque.Error"
+            android:accessibilityLiveRegion="polite"
             android:visibility="gone" />
 
         <Button
@@ -337,7 +338,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/field_gap"
-            android:text="@string/subscription_retry"
+            android:text="Tentar de novo"
             android:visibility="gone" />
 
         <ProgressBar
@@ -386,6 +387,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/field_gap"
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"

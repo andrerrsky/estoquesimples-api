@@ -161,10 +161,12 @@ public final class SupportClient {
         return tickets;
     }
 
-    public Ticket create(String subject, String message, String category,
+    /** @param envioId identifica este envio: repetir com o mesmo não abre outra solicitação. */
+    public Ticket create(String envioId, String subject, String message, String category,
                          String contactEmail, String contactName) throws ApiException {
         try {
             JSONObject body = new JSONObject()
+                    .put("id", envioId)
                     .put("installId", session.deviceId())
                     .put("subject", subject)
                     .put("message", message)
@@ -177,7 +179,7 @@ public final class SupportClient {
             if (contactName != null && !contactName.isEmpty()) {
                 body.put("contactName", contactName);
             }
-            return new Ticket(api.post("/v1/support/tickets", body, token()).body);
+            return new Ticket(api.postIdempotent("/v1/support/tickets", body, token(), envioId).body);
         } catch (JSONException e) {
             throw local(e);
         }
@@ -199,12 +201,15 @@ public final class SupportClient {
         return new Thread(new Ticket(ticket == null ? new JSONObject() : ticket), messages);
     }
 
-    public Ticket reply(String ticketId, String message) throws ApiException {
+    /** @param envioId identifica esta mensagem: repetir com o mesmo não a grava duas vezes. */
+    public Ticket reply(String envioId, String ticketId, String message) throws ApiException {
         try {
             JSONObject body = new JSONObject()
+                    .put("id", envioId)
                     .put("installId", session.deviceId())
                     .put("message", message);
-            JSONObject response = api.post("/v1/support/tickets/" + ticketId + "/messages", body, token()).body;
+            JSONObject response = api.postIdempotent("/v1/support/tickets/" + ticketId + "/messages",
+                    body, token(), envioId).body;
             JSONObject ticket = response.optJSONObject("ticket");
             return new Ticket(ticket == null ? new JSONObject() : ticket);
         } catch (JSONException e) {

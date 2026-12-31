@@ -40,12 +40,18 @@ public final class AppMenu {
         }
         MenuItem trocar = menu.findItem(R.id.menu_switch_workspace);
         if (trocar != null) {
+            // peek: o menu é montado na abertura, e criar a sessão aqui prendia
+            // a tela. Ele é conferido de novo cada vez que se abre.
             br.com.gameloop.estoquesimples.sync.SessionManager session =
-                    br.com.gameloop.estoquesimples.sync.SessionManager.get(activity);
-            boolean temEmpresa = session.isSignedIn() && session.workspaceId() != null;
-            trocar.setVisible(temEmpresa);
-            if (temEmpresa && session.workspaceName() != null) {
-                trocar.setTitle("Trocar de empresa (" + session.workspaceName() + ")");
+                    br.com.gameloop.estoquesimples.sync.SessionManager.peek();
+            boolean entrou = session != null && session.isSignedIn();
+            trocar.setVisible(entrou);
+            if (entrou && session.workspaceId() == null) {
+                // Conta sem empresa: sem este caminho ela não tinha saída.
+                trocar.setTitle("Escolher ou criar empresa");
+            } else if (entrou) {
+                trocar.setTitle(session.workspaceName() == null ? "Trocar de empresa"
+                        : "Trocar de empresa (" + session.workspaceName() + ")");
             }
         }
     }

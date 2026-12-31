@@ -3,6 +3,7 @@ package br.com.gameloop.estoquesimples;
 import br.com.gameloop.estoquesimples.branding.BrandStore;
 import br.com.gameloop.estoquesimples.analytics.Analytics;
 
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
@@ -15,6 +16,7 @@ import android.text.Spanned;
 import android.text.style.AbsoluteSizeSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.MenuItem;
 import android.view.View;
@@ -37,7 +39,6 @@ import org.json.JSONObject;
 
 import java.util.List;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -75,7 +76,7 @@ public class SubscriptionActivity extends BaseActivity {
     /** Separa o prefixo (símbolo/código da moeda) do valor numérico formatado pela Play Store. */
     private static final Pattern PRICE_PATTERN = Pattern.compile("^([^0-9]*)([0-9][0-9.,]*)(.*)$");
 
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService executor = Tela.executor();
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private SessionManager session;
@@ -129,11 +130,15 @@ public class SubscriptionActivity extends BaseActivity {
      */
     private boolean playOwnedByOtherWorkspace;
 
+    private static final String TAG = "SubscriptionActivity";
+    private static final String SEM_PLAY =
+            "Não conseguimos falar com a Play Store. Confira a internet e toque em “Tentar de novo”.";
+
     private final Runnable playConnectTimeout = () -> {
-        if (isFinishing() || (playBilling != null && playBilling.isReady())) {
+        if (!Tela.viva(this) || (playBilling != null && playBilling.isReady())) {
             return;
         }
-        showMessage("Não conseguimos falar com a Play Store. Confira a internet e toque em Tentar novamente.");
+        showMessage(SEM_PLAY);
         retryButton.setVisibility(View.VISIBLE);
         setBusy(false);
     };
@@ -238,7 +243,12 @@ public class SubscriptionActivity extends BaseActivity {
                 // Assinatura da web: abre a tela do plano lá, já conectado.
                 WebHandoff.open(this, "/app/plano", this::setBusy);
             } else {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(PLAY_MANAGE_URL)));
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(PLAY_MANAGE_URL)));
+                } catch (ActivityNotFoundException e) {
+                    showMessage("Não foi possível abrir a Play Store neste aparelho. Abra a Play "
+                            + "Store, toque na sua foto e em “Pagamentos e assinaturas”.");
+                }
             }
         });
         webButton.setOnClickListener(v -> WebHandoff.open(this, "/app", this::setBusy));
@@ -260,7 +270,7 @@ public class SubscriptionActivity extends BaseActivity {
             public void onReady() {
                 main.post(() -> {
                     main.removeCallbacks(playConnectTimeout);
-                    if (isFinishing()) {
+                    if (!Tela.viva(SubscriptionActivity.this)) {
                         return;
                     }
                     showMessage(null);
@@ -274,11 +284,12 @@ public class SubscriptionActivity extends BaseActivity {
             public void onError(String message) {
                 main.post(() -> {
                     main.removeCallbacks(playConnectTimeout);
-                    if (isFinishing()) {
+                    if (!Tela.viva(SubscriptionActivity.this)) {
                         return;
                     }
                     offerLoadFailed = true;
-                    showMessage(message);
+                    Log.w(TAG, "Play Store indisponível: " + message);
+                    showMessage(SEM_PLAY);
                     retryButton.setVisibility(View.VISIBLE);
                     setBusy(false);
                 });
@@ -293,7 +304,7 @@ public class SubscriptionActivity extends BaseActivity {
         legacyQueryInFlight = true;
         LegacyProBilling.runQuery(this, false, (result, message) -> {
             legacyQueryInFlight = false;
-            if (isFinishing()) {
+            if (!Tela.viva(this)) {
                 return;
             }
             if (result == LegacyProBilling.Result.RECOGNIZED) {
@@ -439,7 +450,7 @@ public class SubscriptionActivity extends BaseActivity {
         }
         playChecked = true;
         playBilling.queryPurchases((purchases, error) -> main.post(() -> {
-            if (isFinishing() || error != null || entitlements.isPaid() || linkingInFlight) {
+            if (!Tela.viva(this) || error != null || entitlements.isPaid() || linkingInFlight) {
                 return;
             }
             // A assinatura desta conta Google é de outra empresa: vincular
@@ -510,7 +521,7 @@ public class SubscriptionActivity extends BaseActivity {
             return;
         }
         playBilling.queryOffer(preferredOfferTag(), (offer, error) -> main.post(() -> {
-            if (isFinishing()) {
+            if (!Tela.viva(this)) {
                 return;
             }
             if (error != null) {
@@ -652,7 +663,7 @@ public class SubscriptionActivity extends BaseActivity {
             try {
                 entitlements.refresh();
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
@@ -662,19 +673,19 @@ public class SubscriptionActivity extends BaseActivity {
                 });
             } catch (ApiException e) {
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
                     renderFromLocal();
                     if (!ConnectivityPrompt.report(this, e, this::refreshEntitlementInBackground)) {
-                        showMessage(e.userMessage());
+                        showMessage(e.actionMessage());
                         retryButton.setVisibility(View.VISIBLE);
                     }
                 });
             } catch (Exception e) {
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
@@ -733,7 +744,7 @@ public class SubscriptionActivity extends BaseActivity {
         // para outra empresa, a Play responderia só "erro 5".
         setBusy(true);
         playBilling.queryPurchases((purchases, error) -> main.post(() -> {
-            if (isFinishing()) {
+            if (!Tela.viva(this)) {
                 return;
             }
             setBusy(false);
@@ -749,6 +760,11 @@ public class SubscriptionActivity extends BaseActivity {
 
     private void launchPlaySubscribe() {
         if (currentOffer == null || playBilling == null || !playBilling.isReady()) {
+            // A Play caiu entre o toque e a conferência: em silêncio, o botão
+            // de assinar parecia quebrado.
+            offerLoadFailed = true;
+            showMessage(SEM_PLAY);
+            retryButton.setVisibility(View.VISIBLE);
             return;
         }
         String obfuscated = PlayBilling.obfuscatedAccountId(session.workspaceId());
@@ -756,7 +772,9 @@ public class SubscriptionActivity extends BaseActivity {
         if (result.getResponseCode() != BillingClient.BillingResponseCode.OK) {
             Analytics.track(this, "purchase.failed",
                     Analytics.props("reason", "launch", "code", result.getResponseCode()));
-            showMessage("Não foi possível abrir a compra: " + result.getDebugMessage());
+            // O texto da Play vem em inglês e técnico: fica no registro.
+            Log.w(TAG, "compra não abriu: " + result.getResponseCode() + " " + result.getDebugMessage());
+            showMessage("Não foi possível abrir a compra. Nada foi cobrado. Tente de novo.");
             retryButton.setVisibility(View.VISIBLE);
         } else {
             // A oferta da compra vai junto nos eventos (`offer` = bf2026).
@@ -784,6 +802,9 @@ public class SubscriptionActivity extends BaseActivity {
         if (billingResult.getResponseCode() == BillingClient.BillingResponseCode.USER_CANCELED) {
             Analytics.track(this, "purchase.failed", Analytics.props("reason", "user_canceled"));
             main.post(() -> {
+                if (!Tela.viva(this)) {
+                    return;
+                }
                 setBusy(false);
                 Toast.makeText(this, "Compra cancelada.", Toast.LENGTH_SHORT).show();
             });
@@ -798,6 +819,9 @@ public class SubscriptionActivity extends BaseActivity {
             Analytics.track(this, "purchase.failed",
                     Analytics.props("reason", "already_owned", "code", code));
             main.post(() -> {
+                if (!Tela.viva(this)) {
+                    return;
+                }
                 setBusy(false);
                 playOwnedByOtherWorkspace = true;
                 showSubscribeOnWeb(null);
@@ -809,8 +833,13 @@ public class SubscriptionActivity extends BaseActivity {
             Analytics.track(this, "purchase.failed",
                     Analytics.props("reason", "billing_error", "code", billingResult.getResponseCode()));
             main.post(() -> {
+                if (!Tela.viva(this)) {
+                    return;
+                }
                 setBusy(false);
-                showMessage("Erro na compra: " + billingResult.getDebugMessage());
+                Log.w(TAG, "compra com erro: " + code + " " + billingResult.getDebugMessage());
+                showMessage("A compra não foi concluída. Confira a forma de pagamento na Play Store "
+                        + "e tente de novo.");
                 retryButton.setVisibility(View.VISIBLE);
             });
             return;
@@ -822,6 +851,9 @@ public class SubscriptionActivity extends BaseActivity {
             }
             if (purchase.getPurchaseState() == Purchase.PurchaseState.PENDING) {
                 main.post(() -> {
+                    if (!Tela.viva(this)) {
+                        return;
+                    }
                     setBusy(false);
                     noticeView.setVisibility(View.VISIBLE);
                     noticeView.setText("Pagamento em processamento. Assim que o Google confirmar, "
@@ -834,8 +866,13 @@ public class SubscriptionActivity extends BaseActivity {
             }
             if (purchase.getPurchaseState() == Purchase.PurchaseState.PURCHASED) {
                 pending.save(purchase.getPurchaseToken());
-                main.post(this::updatePendingNotice);
-                linkToken(purchase.getPurchaseToken(), true);
+                main.post(() -> {
+                    // Sem tela, o comprovante guardado é retomado na próxima abertura.
+                    if (Tela.viva(this)) {
+                        updatePendingNotice();
+                        linkToken(purchase.getPurchaseToken(), true);
+                    }
+                });
                 return;
             }
         }
@@ -853,7 +890,7 @@ public class SubscriptionActivity extends BaseActivity {
         }
         setBusy(true);
         playBilling.queryPurchases((purchases, error) -> main.post(() -> {
-            if (isFinishing()) {
+            if (!Tela.viva(this)) {
                 return;
             }
             if (error != null) {
@@ -890,7 +927,7 @@ public class SubscriptionActivity extends BaseActivity {
         setBusy(true);
         showMessage(getString(R.string.pro_restoring));
         LegacyProBilling.runQuery(this, true, (result, message) -> {
-            if (isFinishing()) {
+            if (!Tela.viva(this)) {
                 return;
             }
             legacyQueryInFlight = false;
@@ -950,7 +987,7 @@ public class SubscriptionActivity extends BaseActivity {
 
                 main.post(() -> {
                     linkingInFlight = false;
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
@@ -962,7 +999,7 @@ public class SubscriptionActivity extends BaseActivity {
             } catch (ApiException e) {
                 main.post(() -> {
                     linkingInFlight = false;
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     handleLinkFailure(e, purchaseToken, enqueueOnTransient);
@@ -970,11 +1007,11 @@ public class SubscriptionActivity extends BaseActivity {
             } catch (Exception e) {
                 main.post(() -> {
                     linkingInFlight = false;
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    showMessage("Não foi possível confirmar a assinatura. Tente novamente.");
+                    showMessage("Não foi possível confirmar a assinatura. Tente de novo.");
                     retryButton.setVisibility(View.VISIBLE);
                 });
             }
@@ -983,7 +1020,7 @@ public class SubscriptionActivity extends BaseActivity {
 
     private void handleLinkFailure(ApiException e, String purchaseToken, boolean enqueueOnTransient) {
         setBusy(false);
-        String message = e.userMessage();
+        String message = e.actionMessage();
         if (isPermanentLinkError(e)) {
             pending.recordPermanentError(message);
             showMessage(message);

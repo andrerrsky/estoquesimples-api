@@ -26,16 +26,31 @@ public final class FieldSuggestions {
     private FieldSuggestions() {
     }
 
-    public static void attach(SQLiteDatabase db, AutoCompleteTextView category,
+    /** Lê o catálogo fora da tela: são três varreduras a cada formulário aberto. */
+    public static void attach(android.app.Activity activity, AutoCompleteTextView category,
                               AutoCompleteTextView unit, AutoCompleteTextView supplier) {
+        final android.content.Context app = activity.getApplicationContext();
+        new Carga(activity).pedir(() -> {
+            SQLiteDatabase db = MainActivity.banco(app);
+            List<List<String>> listas = new ArrayList<>();
+            listas.add(distinct(db, "category", null));
+            listas.add(distinct(db, "unit", UNIDADES_COMUNS));
+            listas.add(distinct(db, "supplier", null));
+            return listas;
+        }, listas -> ligar(category, listas.get(0), unit, listas.get(1), supplier, listas.get(2)));
+    }
+
+    private static void ligar(AutoCompleteTextView category, List<String> categorias,
+                              AutoCompleteTextView unit, List<String> unidades,
+                              AutoCompleteTextView supplier, List<String> fornecedores) {
         if (category != null) {
-            bind(category, distinct(db, "category", null));
+            bind(category, categorias);
         }
         if (unit != null) {
-            bind(unit, distinct(db, "unit", UNIDADES_COMUNS));
+            bind(unit, unidades);
         }
         if (supplier != null) {
-            bind(supplier, distinct(db, "supplier", null));
+            bind(supplier, fornecedores);
         }
     }
 

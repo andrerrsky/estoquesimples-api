@@ -2,11 +2,8 @@ package br.com.gameloop.estoquesimples;
 
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Typeface;
 import android.os.Bundle;
-import android.text.Editable;
 import android.text.InputType;
-import android.text.TextWatcher;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.Menu;
@@ -52,6 +49,18 @@ public class CustomersActivity extends BaseActivity {
     private EditText busca;
     private Palavras palavras;
     private String ordem = CustomerRepository.SORT_NAME;
+    /** Cartões desenhados por vez: com muitos cadastros, desenhar todos travava a tela. */
+    private static final int POR_VEZ = 60;
+    /** Espera a pessoa parar de digitar antes de ler o banco. */
+    private static final long ATRASO_BUSCA_MS = 250;
+    private static final String STATE_ORDEM = "ordem";
+    private static final String STATE_BUSCA = "busca";
+    private static final String STATE_VISIVEIS = "visiveis";
+    private int visiveis = POR_VEZ;
+    private Carga carga;
+    private View linhaOrdens;
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable buscar = this::renderLista;
     private final TextView[] chips = new TextView[3];
 
     @Override
@@ -68,6 +77,18 @@ public class CustomersActivity extends BaseActivity {
         Analytics.track(this, "customer.list_viewed",
                 Analytics.props("origin", origem == null ? "menu" : origem));
         montarCabecalho();
+        carga = new Carga(this, lista);
+        if (savedInstanceState != null) {
+            ordem = savedInstanceState.getString(STATE_ORDEM, ordem);
+            visiveis = savedInstanceState.getInt(STATE_VISIVEIS, POR_VEZ);
+            pintarChips();
+            busca.setText(savedInstanceState.getString(STATE_BUSCA));
+        }
+        busca.addTextChangedListener(new CampoMudou(() -> {
+            visiveis = POR_VEZ;
+            main.removeCallbacks(buscar);
+            main.postDelayed(buscar, ATRASO_BUSCA_MS);
+        }));
         // A busca não abre o teclado sozinha ao entrar na tela.
         container.setFocusableInTouchMode(true);
         container.requestFocus();
@@ -77,6 +98,20 @@ public class CustomersActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         render();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString(STATE_ORDEM, ordem);
+        outState.putString(STATE_BUSCA, busca.getText().toString());
+        outState.putInt(STATE_VISIVEIS, visiveis);
+    }
+
+    @Override
+    protected void onDestroy() {
+        main.removeCallbacks(buscar);
+        super.onDestroy();
     }
 
     private void montarCabecalho() {
@@ -89,13 +124,8 @@ public class CustomersActivity extends BaseActivity {
         busca.setPadding(p, p, p, p);
         busca.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
         busca.setCompoundDrawablePadding(dp(8));
-        busca.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
-            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
-            @Override public void afterTextChanged(Editable s) {
-                renderLista();
-            }
-        });
+        // O texto de dentro some ao digitar; o leitor de tela precisa do nome.
+        busca.setContentDescription("Buscar " + palavras.um);
         container.addView(busca);
 
         LinearLayout ordens = new LinearLayout(this);
@@ -103,16 +133,19 @@ public class CustomersActivity extends BaseActivity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(CustomerUi.ENTRE_BLOCOS);
-        ordens.setLayoutParams(lp);
+        // Rolagem lateral: com fonte grande, as três ordens não cabem na tela.
+        android.widget.HorizontalScrollView rolagem = new android.widget.HorizontalScrollView(this);
+        rolagem.setHorizontalScrollBarEnabled(false);
+        rolagem.setLayoutParams(lp);
+        rolagem.addView(ordens);
+        linhaOrdens = rolagem;
         String[] rotulos = {"A–Z", palavras.ou("Compram mais", "Retiram mais"), "Recentes"};
         String[] chaves = {CustomerRepository.SORT_NAME, CustomerRepository.SORT_VALUE,
                 CustomerRepository.SORT_RECENT};
         for (int i = 0; i < 3; i++) {
             TextView chip = new TextView(this);
             chip.setText(rotulos[i]);
-            chip.setBackgroundResource(R.drawable.bg_chip_toggle);
-            chip.setPadding(dp(14), dp(8), dp(14), dp(8));
-            chip.setTypeface(null, Typeface.BOLD);
+            CustomerUi.chip(chip, dp(14));
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             cp.rightMargin = dp(8);
@@ -120,13 +153,14 @@ public class CustomersActivity extends BaseActivity {
             final String chave = chaves[i];
             chip.setOnClickListener(v -> {
                 ordem = chave;
+                visiveis = POR_VEZ;
                 pintarChips();
                 renderLista();
             });
             chips[i] = chip;
             ordens.addView(chip);
         }
-        container.addView(ordens);
+        container.addView(rolagem);
         pintarChips();
 
         lista = new LinearLayout(this);
@@ -158,20 +192,35 @@ public class CustomersActivity extends BaseActivity {
     }
 
     private void renderLista() {
-        if (lista == null || MainActivity.stock == null) {
+        if (MainActivity.stock == null) {
             return;
         }
-        lista.removeAllViews();
-        List<Customer> clientes;
-        int total;
-        synchronized (MainActivity.DB_LOCK) {
-            CustomerRepository repo = new CustomerRepository(MainActivity.stock);
-            total = repo.count();
-            clientes = repo.list(busca.getText().toString(), ordem);
+        final String termo = busca.getText().toString();
+        final String ordenar = ordem;
+        // A leitura soma as compras de todos: fora da thread da tela.
+        carga.pedir(() -> {
+            synchronized (MainActivity.DB_LOCK) {
+                CustomerRepository repo = new CustomerRepository(MainActivity.stock);
+                return new Lidos(repo.count(), repo.list(termo, ordenar));
+            }
+        }, lidos -> desenhar(lidos.total, lidos.clientes));
+    }
+
+    private static final class Lidos {
+        final int total;
+        final List<Customer> clientes;
+
+        Lidos(int total, List<Customer> clientes) {
+            this.total = total;
+            this.clientes = clientes;
         }
+    }
+
+    private void desenhar(int total, List<Customer> clientes) {
+        lista.removeAllViews();
         boolean vazio = total == 0;
         busca.setVisibility(vazio ? View.GONE : View.VISIBLE);
-        ((View) chips[0].getParent()).setVisibility(vazio ? View.GONE : View.VISIBLE);
+        linhaOrdens.setVisibility(vazio ? View.GONE : View.VISIBLE);
 
         if (vazio) {
             lista.addView(estadoVazio());
@@ -191,8 +240,15 @@ public class CustomersActivity extends BaseActivity {
             lista.addView(CustomerUi.vazio(this, "Nenhum " + palavras.um + " encontrado."));
             return;
         }
-        for (Customer c : clientes) {
-            lista.addView(card(c));
+        int n = Math.min(visiveis, clientes.size());
+        for (int i = 0; i < n; i++) {
+            lista.addView(card(clientes.get(i)));
+        }
+        if (n < clientes.size()) {
+            lista.addView(CustomerUi.mostrarMais(this, clientes.size() - n, () -> {
+                visiveis += POR_VEZ;
+                desenhar(total, clientes);
+            }));
         }
     }
 

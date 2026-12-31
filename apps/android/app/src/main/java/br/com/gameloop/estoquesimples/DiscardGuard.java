@@ -60,6 +60,25 @@ final class DiscardGuard {
         dirty = true;
     }
 
+    private static final String ESTADO = "formulario_alterado";
+
+    /** Chamar no onSaveInstanceState: girar não pode fazer o Voltar esquecer de perguntar. */
+    void guardar(android.os.Bundle estado) {
+        estado.putBoolean(ESTADO, dirty);
+    }
+
+    /** Chamar com o savedInstanceState, depois de {@link #watch}. */
+    void recuperar(android.os.Bundle estado) {
+        if (estado != null && estado.getBoolean(ESTADO, false)) {
+            dirty = true;
+        }
+    }
+
+    /** O que foi digitado já foi para outro lugar (gravado, outra tela). */
+    void limpar() {
+        dirty = false;
+    }
+
     /** Fecha a tela na hora se nada foi digitado; senão, pergunta antes. */
     void confirmLeave() {
         if (!dirty) {
