@@ -356,22 +356,19 @@ export function GoogleSignIn({
           </div>
         )}
       </div>
-      {state === 'ready' && (
-        <>
-          <p className="google-signin__note">
-            Do Google usamos só o seu nome e e-mail; nada é publicado na sua conta.
-            {signup && (
-              <>
-                {' '}
-                Ao continuar, você concorda com os <Link to="/termos">Termos de Uso</Link> e a <Link to="/privacidade">Política de Privacidade</Link>.
-              </>
-            )}
-          </p>
-          <div className="divider-or" role="separator">
-            <span>{divider}</span>
-          </div>
-        </>
-      )}
+      {/* Já com o botão ainda carregando: se o texto esperasse, o formulário desceria debaixo do dedo. */}
+      <p className="google-signin__note">
+        Do Google usamos só o seu nome e e-mail; nada é publicado na sua conta.
+        {signup && (
+          <>
+            {' '}
+            Ao continuar, você concorda com os <Link to="/termos">Termos de Uso</Link> e a <Link to="/privacidade">Política de Privacidade</Link>.
+          </>
+        )}
+      </p>
+      <div className="divider-or" role="separator">
+        <span>{divider}</span>
+      </div>
     </div>
   );
 }

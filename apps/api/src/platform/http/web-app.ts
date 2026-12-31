@@ -290,10 +290,18 @@ export async function registerWebApp(app: FastifyInstance): Promise<void> {
     const raw = Buffer.from(html, 'utf8');
     return { ...index, cacheControl, etag: etagFor(raw), raw, gzip: gzipSync(raw, { level: 6 }), brotli: null };
   };
+  // Entrar e Criar conta: o código dessas telas só seria descoberto depois de
+  // baixar e rodar o da aplicação. Avisado no HTML, chega junto.
+  const authScripts = [...files.keys()]
+    .filter((name) => /^\/assets\/(?:AuthPages|form-errors|google-signin)-[\w-]+\.js$/.test(name))
+    .map((name) => `    <link rel="modulepreload" crossorigin href="${name}" />\n`)
+    .join('');
   const publicPages = new Map<string, StaticFile>();
   for (const path of PUBLIC_APP_PATHS) {
     const html = distDir ? publicPageHtml(indexTemplate, path) : null;
-    if (html) publicPages.set(path, htmlFile(html, 'no-cache'));
+    if (!html) continue;
+    const auth = path === '/entrar' || path === '/criar-conta';
+    publicPages.set(path, htmlFile(auth ? html.replace('</head>', `${authScripts}  </head>`) : html, 'no-cache'));
   }
   const privateIndex = distDir ? htmlFile(privateAppHtml(indexTemplate), 'no-store') : { ...index, cacheControl: 'no-store' };
   // Chave do IndexNow (Bing e outros): o buscador confere este arquivo antes de aceitar os avisos.
