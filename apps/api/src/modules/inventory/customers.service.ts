@@ -95,7 +95,7 @@ export class CustomersService {
           : sql`lower(c.name)`;
     const rows = await tx.execute<Row>(sql`
       ${salesCte(workspaceId)}
-      SELECT c.*, s.purchases, s.units, s.value, s.last_purchase_at
+      SELECT c.*, s.purchases, s.units, s.value, s.last_purchase_at, count(*) OVER ()::int AS full_total
       FROM customers c
       LEFT JOIN (
         SELECT customer_id, count(*)::int AS purchases, sum(qty) AS units, sum(val) AS value, max(occurred_at) AS last_purchase_at
@@ -105,7 +105,7 @@ export class CustomersService {
       ORDER BY ${order}
       LIMIT 2000
     `);
-    return { items: rows.rows.map(customerView), total: rows.rows.length };
+    return { items: rows.rows.map(customerView), total: num(rows.rows[0]?.['full_total']) };
   }
 
   /**

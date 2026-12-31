@@ -22,6 +22,9 @@ export const inviteSchema = z.object({
   link: z.string().nullable(),
 });
 
+/** `emailSent: false`: o convite vale, mas o e-mail não saiu; quem convidou manda o link. */
+export const createdInviteSchema = inviteSchema.extend({ emailSent: z.boolean() });
+
 export const invitesResponseSchema = z.object({
   invites: z.array(inviteSchema),
 });

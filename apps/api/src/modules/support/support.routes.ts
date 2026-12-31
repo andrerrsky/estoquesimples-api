@@ -142,7 +142,7 @@ export async function registerSupportRoutes(app: FastifyInstance): Promise<void>
       },
     },
     async (request, reply) => {
-      const result = await service.addUserMessage(await identity(request, request.body.installId), request.params.ticketId, request.body.message);
+      const result = await service.addUserMessage(await identity(request, request.body.installId), request.params.ticketId, request.body.message, request.body.id);
       return reply.code(201).send(result);
     },
   );

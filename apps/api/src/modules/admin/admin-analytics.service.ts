@@ -1,5 +1,6 @@
 import { sql, type SQL } from 'drizzle-orm';
 
+import { mapLimit } from '../../platform/concurrency.js';
 import type { AppServices } from '../../platform/http/context.js';
 import { ANALYTICS_EVENT_CATALOG, DEFAULT_FUNNEL } from '../analytics/analytics.events.js';
 import {
@@ -180,15 +181,15 @@ export class AdminAnalyticsService {
     const span = range.to.getTime() - range.from.getTime();
     const previous = { from: new Date(range.from.getTime() - span), to: range.from };
 
-    const values = await Promise.all(
-      METRICS.map(async (metric) => {
+    const values = await mapLimit(
+      METRICS,
+      3,
+      async (metric) => {
         // Só recebe o recorte quem declarou como o aplica.
         const applied = platform !== undefined && metric.platformNote !== undefined;
         const scope = applied ? platform : undefined;
-        const [current, prior] = await Promise.all([
-          this.scalar(metric.query(range, scope)),
-          this.scalar(metric.query(previous, scope)),
-        ]);
+        const current = await this.scalar(metric.query(range, scope));
+        const prior = await this.scalar(metric.query(previous, scope));
         return {
           key: metric.key,
           label: metric.label,
@@ -200,7 +201,7 @@ export class AdminAnalyticsService {
           platformApplied: applied,
           platformNote: metric.platformNote ?? null,
         };
-      }),
+      },
     );
 
     return {
@@ -417,8 +418,10 @@ export class AdminAnalyticsService {
     const identityOnPlatform = platform
       ? sql`AND (CASE WHEN e.user_id IS NOT NULL THEN ${userOnPlatform(sql`e.user_id`, platform)} ELSE e.platform = ${platform} END)`
       : sql``;
-    const steps = await Promise.all(
-      DEFAULT_FUNNEL.map(async (step) => {
+    const steps = await mapLimit(
+      DEFAULT_FUNNEL,
+      3,
+      async (step) => {
         const count = await this.scalar(sql`
           SELECT count(DISTINCT identity)::int AS v FROM (
             SELECT coalesce(
@@ -432,7 +435,7 @@ export class AdminAnalyticsService {
           ) t WHERE identity IS NOT NULL
         `);
         return { key: step.key, label: step.label, event: step.event, count };
-      }),
+      },
     );
 
     // Complementa com fontes que existem mesmo sem eventos: cadastro,

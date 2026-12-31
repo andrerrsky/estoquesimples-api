@@ -178,6 +178,9 @@ export class SupportService {
     // enfileirado e o atendimento segue exatamente como era.
     const aiOn = (await this.settings()).aiAutoReplyEnabled;
 
+    const repeated = body.id ? await this.repeatedTicket(identity, body.id) : null;
+    if (repeated) return this.toUserView(repeated);
+
     const openCount = await this.db
       .select({ count: sql<number>`count(*)::int` })
       .from(supportTickets)
@@ -196,6 +199,7 @@ export class SupportService {
       const inserted = await tx
         .insert(supportTickets)
         .values({
+          ...(body.id ? { id: body.id } : {}),
           userId: identity.userId,
           installId: identity.installId,
           workspaceId,
@@ -238,6 +242,15 @@ export class SupportService {
     });
 
     return this.toUserView(ticket);
+  }
+
+  /** Solicitação já gravada com este id (reenvio depois de perder a resposta). De outra pessoa, recusa. */
+  private async repeatedTicket(identity: SupportIdentity, id: string): Promise<SupportTicket | null> {
+    const rows = await this.db.select().from(supportTickets).where(eq(supportTickets.id, id)).limit(1);
+    if (!rows[0]) return null;
+    const mine = await this.db.select().from(supportTickets).where(and(eq(supportTickets.id, id), this.visibleWhere(identity))).limit(1);
+    if (!mine[0]) throw conflict(ErrorCode.CONFLICT, 'Não foi possível abrir a solicitação. Tente de novo.');
+    return mine[0];
   }
 
   /**
@@ -365,13 +378,18 @@ export class SupportService {
     };
   }
 
-  async addUserMessage(identity: SupportIdentity, ticketId: string, text: string) {
+  async addUserMessage(identity: SupportIdentity, ticketId: string, text: string, messageId?: string) {
     await this.claimAnonymous(identity);
     const aiOn = (await this.settings()).aiAutoReplyEnabled;
     const now = new Date();
     const result = await this.db.transaction(async (tx) => {
       const ticket = await this.lockVisible(tx, identity, ticketId);
-      const inserted = await tx.insert(supportMessages).values({ ticketId, author: 'user', body: text }).returning();
+      if (messageId) {
+        // Reenvio: a mensagem já está na conversa. Nada de nova resposta nem aviso.
+        const [repeated] = await tx.select().from(supportMessages).where(and(eq(supportMessages.id, messageId), eq(supportMessages.ticketId, ticketId)));
+        if (repeated) return { ticket, message: repeated, repeated: true };
+      }
+      const inserted = await tx.insert(supportMessages).values({ ...(messageId ? { id: messageId } : {}), ticketId, author: 'user', body: text }).returning();
       if (aiOn && inserted[0]) await this.enqueueAiReply(tx, ticketId, inserted[0].id);
       const updated = await tx
         .update(supportTickets)
@@ -386,8 +404,9 @@ export class SupportService {
         })
         .where(eq(supportTickets.id, ticketId))
         .returning();
-      return { ticket: updated[0] ?? ticket, message: inserted[0] };
+      return { ticket: updated[0] ?? ticket, message: inserted[0], repeated: false };
     });
+    if (result.repeated && result.message) return { ticket: this.toUserView(result.ticket), message: this.toUserMessage(result.message) };
 
     await new AnalyticsService(this.services).trackServerEvent({
       name: AnalyticsEventName.SUPPORT_MESSAGE_SENT,
@@ -599,16 +618,21 @@ export class SupportService {
     };
   }
 
-  async reply(actor: AdminActor, ticketId: string, body: string, internal: boolean) {
+  async reply(actor: AdminActor, ticketId: string, body: string, internal: boolean, messageId?: string) {
     const now = new Date();
     const admin = await this.db.select({ name: platformAdmins.name }).from(platformAdmins).where(eq(platformAdmins.id, actor.adminId)).limit(1);
     const adminName = admin[0]?.name?.trim().split(/\s+/)[0] ?? 'Suporte';
 
-    const { ticket, message } = await this.db.transaction(async (tx) => {
+    const { ticket, message, repeated } = await this.db.transaction(async (tx) => {
       const current = await this.lock(tx, ticketId);
+      if (messageId) {
+        // Reenvio: o cliente já recebeu esta resposta e não deve ser avisado outra vez.
+        const [already] = await tx.select().from(supportMessages).where(and(eq(supportMessages.id, messageId), eq(supportMessages.ticketId, ticketId)));
+        if (already) return { ticket: current, message: already, repeated: true };
+      }
       const inserted = await tx
         .insert(supportMessages)
-        .values({ ticketId, author: 'admin', adminId: actor.adminId, adminName, body, internal, notifyStatus: internal ? null : 'pending' })
+        .values({ ...(messageId ? { id: messageId } : {}), ticketId, author: 'admin', adminId: actor.adminId, adminName, body, internal, notifyStatus: internal ? null : 'pending' })
         .returning();
       const saved = inserted[0];
       if (!saved) throw new Error('Falha ao gravar mensagem');
@@ -642,10 +666,10 @@ export class SupportService {
         targetId: ticketId,
         metadata: { number: current.number, length: body.length, userId: current.userId, reopened: current.status === 'resolved' && !internal },
       });
-      return { ticket: updated, message: saved };
+      return { ticket: updated, message: saved, repeated: false };
     });
 
-    if (internal) return { ticket: this.toAdminView(entityToRow(ticket)), message: this.toAdminMessage(message) };
+    if (internal || repeated) return { ticket: this.toAdminView(entityToRow(ticket)), message: this.toAdminMessage(message) };
 
     const notify = await this.notifyUser(ticket, {
       title: `Resposta do suporte · #${ticket.number}`,

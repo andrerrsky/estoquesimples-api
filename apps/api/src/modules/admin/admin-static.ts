@@ -92,7 +92,7 @@ export async function registerAdminStatic(app: FastifyInstance): Promise<void> {
     return reply.code(404).send({
       error: {
         code: ErrorCode.NOT_FOUND,
-        message: `Rota não encontrada: ${request.method} ${request.url}`,
+        message: 'Este endereço não existe.',
         correlationId: request.id,
       },
     });

@@ -15,7 +15,9 @@ import {
 import { hkdfSync, randomUUID } from 'node:crypto';
 
 import type { Env } from '../config/env.js';
+import { registerCompression } from './compression.js';
 import { clientKey } from './login-throttle.js';
+import { useMessagesInPortuguese } from './zod-messages.js';
 
 import { registerAdminRoutes } from '../../modules/admin/admin.routes.js';
 import { adminAuthPlugin } from '../../modules/admin/admin-auth.plugin.js';
@@ -102,6 +104,7 @@ export async function buildServer(services: AppServices): Promise<FastifyInstanc
 
   app.decorate('services', services);
 
+  useMessagesInPortuguese();
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
@@ -110,6 +113,8 @@ export async function buildServer(services: AppServices): Promise<FastifyInstanc
   // que é registrado depois deles, e nesses hosts nem a documentação nem o
   // painel podem responder. Sem `WEB_APP_HOSTS`, nada muda nesta instância.
   await registerWebApp(app);
+
+  registerCompression(app);
 
   await app.register(helmet, {
     // Em produção a API só responde JSON (a documentação fica desligada):

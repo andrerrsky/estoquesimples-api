@@ -463,12 +463,12 @@ export async function registerAdminUsersRoutes(app: FastifyInstance): Promise<vo
         summary: 'Adiciona uma nota de suporte',
         hide: true,
         params: userParams,
-        body: z.object({ body: z.string().trim().min(1).max(4000) }).strict(),
+        body: z.object({ id: z.string().uuid().optional(), body: z.string().trim().min(1).max(4000) }).strict(),
         response: { 201: noteSchema, ...commonAdminErrors },
       },
     },
     async (request, reply) => {
-      const note = await service.addNote(adminActor(request), { userId: request.params.userId }, request.body.body);
+      const note = await service.addNote(adminActor(request), { userId: request.params.userId }, request.body.body, request.body.id);
       return reply.code(201).send(note);
     },
   );

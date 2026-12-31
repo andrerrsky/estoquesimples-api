@@ -24,6 +24,7 @@ const PG_UNIQUE_VIOLATION = '23505';
 const PG_FOREIGN_KEY_VIOLATION = '23503';
 const PG_CHECK_VIOLATION = '23514';
 const PG_INSUFFICIENT_PRIVILEGE = '42501';
+const PG_QUERY_CANCELED = '57014';
 
 export function registerErrorHandler(app: FastifyInstance): void {
   const env = app.services.env;
@@ -33,8 +34,7 @@ export function registerErrorHandler(app: FastifyInstance): void {
     const body: ErrorBody = {
       error: {
         code: ErrorCode.NOT_FOUND,
-        // Só o caminho: a query string pode trazer tokens, que não voltam na resposta nem vão para logs.
-        message: `Rota não encontrada: ${request.method} ${request.url.split('?')[0]}`,
+        message: 'Este endereço não existe.',
         correlationId: request.id,
       },
     };
@@ -85,6 +85,8 @@ export function registerErrorHandler(app: FastifyInstance): void {
           correlationId,
         },
       };
+      const retryAfter = error.extra?.['retryAfterSeconds'];
+      if (typeof retryAfter === 'number') reply.header('retry-after', Math.max(1, Math.ceil(retryAfter)));
       return reply.code(error.statusCode).send(body);
     }
 
@@ -97,7 +99,7 @@ export function registerErrorHandler(app: FastifyInstance): void {
       const body: ErrorBody = {
         error: {
           code: ErrorCode.VALIDATION_FAILED,
-          message: 'Dados inválidos na requisição.',
+          message: 'Confira os dados informados.',
           details,
           correlationId,
         },
@@ -129,7 +131,7 @@ export function registerErrorHandler(app: FastifyInstance): void {
       const body: ErrorBody = {
         error: {
           code: ErrorCode.PAYLOAD_TOO_LARGE,
-          message: 'Requisição excede o tamanho máximo permitido.',
+          message: 'O que você enviou é grande demais.',
           correlationId,
         },
       };
@@ -154,7 +156,7 @@ export function registerErrorHandler(app: FastifyInstance): void {
       const body: ErrorBody = {
         error: {
           code: ErrorCode.MALFORMED_JSON,
-          message: 'Corpo da requisição não é um JSON válido.',
+          message: 'Não foi possível ler os dados enviados.',
           correlationId,
         },
       };
@@ -163,6 +165,16 @@ export function registerErrorHandler(app: FastifyInstance): void {
 
     const pgCode = pgErrorCode(error);
     if (pgCode) {
+      // Consulta cortada pelo tempo limite (ver `createDb`): é passageiro.
+      if (pgCode === PG_QUERY_CANCELED) {
+        request.log.error({ err: error }, 'consulta passou do tempo limite');
+        remember(request, error, 503, ErrorCode.SERVICE_UNAVAILABLE);
+        const body: ErrorBody = {
+          error: { code: ErrorCode.SERVICE_UNAVAILABLE, message: 'O servidor demorou demais. Tente novamente em instantes.', correlationId },
+        };
+        return reply.code(503).send(body);
+      }
+
       // RLS negando a operação chega aqui. Tratamos como 403 e logamos como
       // erro: significa que uma camada acima deveria ter barrado antes.
       if (pgCode === PG_INSUFFICIENT_PRIVILEGE) {
@@ -206,7 +218,8 @@ export function registerErrorHandler(app: FastifyInstance): void {
       const body: ErrorBody = {
         error: {
           code: fastifyError.code ?? ErrorCode.VALIDATION_FAILED,
-          message: fastifyError.message,
+          // O texto do Fastify é técnico e em inglês; o código continua no `code`.
+          message: 'Não foi possível atender ao pedido. Confira os dados e tente de novo.',
           correlationId,
         },
       };

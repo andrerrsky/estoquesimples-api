@@ -326,6 +326,7 @@ export async function registerAdminWorkspacesRoutes(app: FastifyInstance): Promi
         params: workspaceParams,
         body: z
           .object({
+            id: z.string().uuid().optional(),
             // Um ano é o teto: acima disso não é cortesia, é plano dado.
             days: z.coerce.number().int().min(1).max(365),
             // 'basico' é a chave do plano pago (o painel o exibe como "Equipe").
@@ -494,12 +495,12 @@ export async function registerAdminWorkspacesRoutes(app: FastifyInstance): Promi
         summary: 'Adiciona uma nota de suporte à empresa',
         hide: true,
         params: workspaceParams,
-        body: z.object({ body: z.string().trim().min(1).max(4000) }).strict(),
+        body: z.object({ id: z.string().uuid().optional(), body: z.string().trim().min(1).max(4000) }).strict(),
         response: { 201: noteSchema, ...commonAdminErrors },
       },
     },
     async (request, reply) => {
-      const note = await notes.addNote(adminActor(request), { workspaceId: request.params.workspaceId }, request.body.body);
+      const note = await notes.addNote(adminActor(request), { workspaceId: request.params.workspaceId }, request.body.body, request.body.id);
       return reply.code(201).send(note);
     },
   );

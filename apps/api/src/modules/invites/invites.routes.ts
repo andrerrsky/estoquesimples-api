@@ -10,6 +10,7 @@ import { requestMeta } from '../auth/auth.routes.js';
 import { InvitesService } from './invites.service.js';
 import {
   acceptInviteBodySchema,
+  createdInviteSchema,
   createInviteBodySchema,
   inviteSchema,
   inviteTokenParamsSchema,
@@ -54,7 +55,7 @@ export async function registerInviteRoutes(app: FastifyInstance): Promise<void> 
         security: [{ bearerAuth: [] }],
         params: workspaceParams,
         body: createInviteBodySchema,
-        response: { 201: inviteSchema, ...commonErrors },
+        response: { 201: createdInviteSchema, ...commonErrors },
       },
     },
     async (request, reply) => {
