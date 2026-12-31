@@ -38,8 +38,9 @@ export function OptionsPage() {
   const save = useMutation({
     mutationFn: ({ control, value }: { control: Control; value: boolean }) =>
       api.patch(`/v1/workspaces/${workspaceId}`, {
-        // `settings` é substituído inteiro: o que já estava lá precisa voltar.
-        settings: { ...workspace.settings, [control]: value },
+        // A API junta com o que já existe: mandar só o que mudou não desfaz uma
+        // opção trocada em outra aba.
+        settings: { [control]: value },
       }),
     onSuccess: async (_result, { control, value }) => {
       await refresh();

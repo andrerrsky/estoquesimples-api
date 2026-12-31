@@ -22,6 +22,9 @@ export function createDb(env: Env): DbHandle {
     // O Railway encerra conexões ociosas; expirá-las antes evita ECONNRESET.
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
+    // Consulta presa segura uma das poucas conexões e para todo mundo atrás
+    // dela. As migrations têm conexão e limite próprios.
+    statement_timeout: 60_000,
   });
 
   // Sem este handler, um erro num cliente ocioso derruba o processo.

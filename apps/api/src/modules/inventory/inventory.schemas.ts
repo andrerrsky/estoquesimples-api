@@ -169,6 +169,8 @@ export const cancelMovementBodySchema = z.object({ note: z.string().trim().max(2
 
 export const bulkBodySchema = z
   .object({
+    /** Gerado por quem envia: repetir o mesmo envio não soma o ajuste de novo. */
+    id: z.string().uuid().optional(),
     productIds: z.array(z.string().uuid()).min(1).max(500),
     action: z.discriminatedUnion('type', [
       z.object({ type: z.literal('adjust'), delta: quantity.refine((v) => v !== 0, 'Quantidade inválida.'), note: z.string().trim().max(200).optional() }).strict(),

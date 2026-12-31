@@ -438,3 +438,30 @@ O servidor só entrega a casca da SPA para as rotas que o roteador conhece
 responde 404 com a tela "não encontrado" (antes era 200 + noindex, que o Google
 trata como soft 404). `/Plataformas` e `/criar-conta/` dão 301 para a forma
 canônica, como o blog já fazia.
+
+## Formulários, camadas e falhas (31/12/2026)
+
+O levantamento completo está em [REVISAO-UX-2026-12.md](REVISAO-UX-2026-12.md).
+O que uma tela nova precisa usar, em vez de resolver sozinha:
+
+- **Camadas** (`components/overlay.ts`): diálogo, gaveta, leitor e foto usam
+  `useLayer`. Esc e Voltar fecham só a de cima, o foco volta para onde estava e
+  o digitado só some depois de perguntar. Página com formulário usa
+  `UnsavedGuard`.
+- **Erro de campo** (`Field` + `lib/form-errors.ts`): `splitServerError` põe a
+  recusa da API no campo certo; `focusFirstError` leva a pessoa até ele. Na API,
+  `details: [{ field, message }]` é o que faz isso funcionar.
+- **Repetir sem duplicar**: envio que cria algo manda um `id` (uuid) gerado na
+  tela e mantém o mesmo ao tentar de novo. Vale para movimentação, produto,
+  ajuste em massa, solicitação e mensagem de suporte, cortesia e notas do
+  painel.
+- **Sessão**: sem rede na abertura = tela "Sem conexão", nunca a de entrada;
+  sessão que termina no uso = diálogo por cima, sem perder o que foi digitado.
+- **`PATCH /v1/workspaces/:id`** junta `settings` ao que existe: mande só a
+  opção que mudou.
+- **Rolagem** (`lib/scroll-key.ts`): menu abre no topo, Voltar devolve a
+  posição, filtro não mexe.
+
+Na API: mensagens do zod em português (`zod-messages.ts`), gzip para JSON e
+arquivos do painel (`compression.ts`, fora das rotas de autenticação) e limite
+de 60 s por consulta no pool (`db/client.ts`).

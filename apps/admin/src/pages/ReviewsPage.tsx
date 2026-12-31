@@ -6,9 +6,9 @@ import { api, type Paginated } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { HorizontalBars } from '../charts/charts';
 import { Icon } from '../components/Icon';
-import { Badge, Card, Chips, ConfirmDialog, Empty, errorMessage, Notice, PageHeader, Pagination, Skeleton, StatTile, Time, useToast } from '../components/ui';
+import { Badge, Card, Chips, ConfirmDialog, Empty, errorMessage, NoResults, Notice, PageHeader, Pagination, QueryError, Skeleton, StatTile, Time, useToast } from '../components/ui';
 import { fmtDecimal, fmtNumber } from '../lib/format';
-import { useListParams } from '../lib/hooks';
+import { useDebouncedSearch, useListParams, useUnsavedChanges } from '../lib/hooks';
 
 interface Stats {
   total: number;
@@ -52,6 +52,12 @@ interface OpenAiStatus {
 
 const REPLY_MAX = 350;
 
+/** Resposta em andamento de uma avaliação. */
+interface ReplyDraft {
+  text: string;
+  instructions: string;
+}
+
 export function ReviewsPage() {
   const { can } = useAuth();
   const toast = useToast();
@@ -77,6 +83,16 @@ export function ReviewsPage() {
     },
     onError: (error) => toast.push(errorMessage(error), 'error'),
   });
+
+  // Os rascunhos ficam na página, não no cartão: filtrar ou mudar de página
+  // tira o cartão da tela, e o texto volta com ele.
+  const [drafts, setDrafts] = useState<Record<string, ReplyDraft>>({});
+  useUnsavedChanges(Object.keys(drafts).length > 0);
+  const setDraft = (reviewId: string, draft: ReplyDraft | null) =>
+    setDrafts(({ [reviewId]: _previous, ...rest }) => (draft ? { ...rest, [reviewId]: draft } : rest));
+
+  const [search, setSearch] = useDebouncedSearch(values['q'] ?? '', (text) => set({ q: text }));
+  const filtered = Boolean(values['rating'] || values['q']);
 
   const s = stats.data;
   const answeredRate = s && s.total > 0 ? Math.round((s.answered / s.total) * 100) : null;
@@ -114,34 +130,38 @@ export function ReviewsPage() {
         </Notice>
       )}
 
-      <div className="grid grid--tiles">
+      <QueryError query={[stats, openai]} title="Não foi possível carregar os números" />
+      {(s || !stats.error) && <div className="grid grid--tiles">
         <StatTile label="Não respondidas" value={fmtNumber(s?.unanswered)} foot={`${fmtNumber(s?.unansweredNegative ?? 0)} com 1 ou 2 estrelas`} tone={(s?.unansweredNegative ?? 0) > 0 ? 'alert' : undefined} />
         <StatTile label="Respondidas" value={fmtNumber(s?.answered)} foot={answeredRate === null ? '—' : `${answeredRate}% do total · ${fmtNumber(s?.answeredViaPanel ?? 0)} por este painel`} />
         <StatTile label="Nota média" value={s?.average ? fmtDecimal(s.average) : '—'} foot={`${fmtNumber(s?.total ?? 0)} avaliações com comentário`} />
         <StatTile label="Últimos 30 dias" value={fmtNumber(s?.last30d)} foot="novas avaliações com comentário" />
-        <StatTile label="Rascunho por IA" value={openai.data?.configured ? 'ativo' : 'inativo'} foot={openai.data?.configured ? `OpenAI · ${openai.data.model}` : 'configure em Inteligência artificial'} />
-      </div>
+        <StatTile label="Rascunho por IA" value={!openai.data ? '—' : openai.data.configured ? 'ativo' : 'inativo'} foot={openai.data?.configured ? `OpenAI · ${openai.data.model}` : 'configure em Inteligência artificial'} />
+      </div>}
 
       <div className="grid grid--2-1">
         <Card flush>
           <div className="filters" style={{ padding: '14px 18px' }}>
-            <Chips value={status} onChange={(next) => set({ status: next })} items={[{ key: 'unanswered', label: 'Não respondidas' }, { key: 'answered', label: 'Respondidas' }, { key: 'all', label: 'Todas' }]} />
+            <Chips label="Situação" value={status} onChange={(next) => set({ status: next })} items={[{ key: 'unanswered', label: 'Não respondidas' }, { key: 'answered', label: 'Respondidas' }, { key: 'all', label: 'Todas' }]} />
             <select className="select select--sm" value={values['rating'] ?? ''} onChange={(event) => set({ rating: event.target.value })} aria-label="Nota">
               <option value="">Todas as notas</option>
               {[5, 4, 3, 2, 1].map((rating) => (
                 <option key={rating} value={rating}>{rating} estrela{rating > 1 ? 's' : ''}</option>
               ))}
             </select>
-            <input className="input input--sm input--search" placeholder="Texto ou nome" defaultValue={values['q'] ?? ''} onKeyDown={(event) => { if (event.key === 'Enter') set({ q: (event.target as HTMLInputElement).value }); }} />
+            <input className="input input--sm input--search" type="search" aria-label="Buscar avaliação" placeholder="Texto ou nome" value={search} onChange={(event) => setSearch(event.target.value)} />
           </div>
+          {list.error && <div className="table-alert"><QueryError query={list} title="Não foi possível carregar as avaliações" /></div>}
           {list.isLoading ? (
             <div style={{ padding: 18 }}><Skeleton lines={6} /></div>
+          ) : !list.data ? null : filtered && list.data.items.length === 0 ? (
+            <NoResults onClear={() => set({ rating: null, q: null })} />
           ) : (list.data?.items.length ?? 0) === 0 ? (
             <Empty icon="check" title={status === 'unanswered' ? 'Nenhuma avaliação pendente' : 'Nenhuma avaliação com esses filtros'} />
           ) : (
             <div style={{ padding: '0 18px' }}>
               {list.data?.items.map((review) => (
-                <ReviewCard key={review.reviewId} review={review} canReply={can('support')} aiEnabled={openai.data?.configured ?? false} onChanged={refresh} />
+                <ReviewCard key={review.reviewId} review={review} canReply={can('support')} aiEnabled={openai.data?.configured ?? false} draft={drafts[review.reviewId]} onDraft={(draft) => setDraft(review.reviewId, draft)} onChanged={refresh} />
               ))}
             </div>
           )}
@@ -152,12 +172,14 @@ export function ReviewsPage() {
           <Card title="Distribuição de notas">
             {s ? (
               <HorizontalBars items={[5, 4, 3, 2, 1].map((rating) => ({ label: `${'★'.repeat(rating)}`, value: s.distribution[String(rating)] ?? 0 }))} />
+            ) : stats.error ? (
+              <div className="muted">Sem dados agora.</div>
             ) : (
               <Skeleton />
             )}
           </Card>
           <Card title="Rascunho por IA" subtitle="Usa a chave da OpenAI do painel">
-            <p className="small" style={{ margin: 0 }}>{openai.data?.configured ? <>Ativo com o modelo <strong>{openai.data.model}</strong>.</> : 'Sem chave configurada: o botão de rascunho fica desligado.'} A chave fica em <Link to="/ia">Inteligência artificial</Link>, junto com o teste e o que usa a IA.</p>
+            <p className="small" style={{ margin: 0 }}>{!openai.data ? 'Não foi possível conferir a chave agora.' : openai.data.configured ? <>Ativo com o modelo <strong>{openai.data.model}</strong>.</> : 'Sem chave configurada: o botão de rascunho fica desligado.'} A chave fica em <Link to="/ia">Inteligência artificial</Link>, junto com o teste e o que usa a IA.</p>
           </Card>
           {can('support') && <ImportCard onImported={refresh} />}
         </div>
@@ -174,17 +196,36 @@ function Stars({ rating }: { rating: number }) {
   );
 }
 
-function ReviewCard({ review, canReply, aiEnabled, onChanged }: { review: Review; canReply: boolean; aiEnabled: boolean; onChanged: () => void }) {
+function ReviewCard({
+  review,
+  canReply,
+  aiEnabled,
+  draft: saved,
+  onDraft,
+  onChanged,
+}: {
+  review: Review;
+  canReply: boolean;
+  aiEnabled: boolean;
+  draft: ReplyDraft | undefined;
+  onDraft: (draft: ReplyDraft | null) => void;
+  onChanged: () => void;
+}) {
   const toast = useToast();
-  const [open, setOpen] = useState(review.developerReplyText === null);
-  const [text, setText] = useState(review.developerReplyText ?? '');
-  const [instructions, setInstructions] = useState('');
-  const [confirm, setConfirm] = useState(false);
+  const [open, setOpen] = useState(review.developerReplyText === null || saved !== undefined);
+  const published = review.developerReplyText ?? '';
+  const text = saved?.text ?? published;
+  const instructions = saved?.instructions ?? '';
+  const update = (patch: Partial<ReplyDraft>) => {
+    const next = { text, instructions, ...patch };
+    onDraft(next.text === published && next.instructions === '' ? null : next);
+  };
+  const [confirm, setConfirm] = useState<null | 'publish' | 'replace'>(null);
 
   const draft = useMutation({
     mutationFn: () => api.post<{ text: string; model: string }>(`/reviews/${encodeURIComponent(review.reviewId)}/draft`, { instructions: instructions || undefined }),
     onSuccess: (result) => {
-      setText(result.text);
+      update({ text: result.text });
       toast.push('Rascunho gerado. Revise antes de publicar.');
     },
     onError: (error) => toast.push(errorMessage(error), 'error'),
@@ -193,7 +234,7 @@ function ReviewCard({ review, canReply, aiEnabled, onChanged }: { review: Review
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (text.trim().length === 0) return;
-    setConfirm(true);
+    setConfirm('publish');
   };
 
   return (
@@ -224,7 +265,7 @@ function ReviewCard({ review, canReply, aiEnabled, onChanged }: { review: Review
 
       {canReply && open && (
         <form onSubmit={submit} className="stack stack--tight">
-          <textarea className="textarea" rows={3} maxLength={REPLY_MAX} value={text} onChange={(event) => setText(event.target.value)} placeholder="Escreva a resposta ou gere um rascunho com a IA…" />
+          <textarea className="textarea" aria-label="Resposta à avaliação" readOnly={draft.isPending} rows={3} maxLength={REPLY_MAX} value={text} onChange={(event) => update({ text: event.target.value })} placeholder="Escreva a resposta ou gere um rascunho com a IA…" />
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <span className={`caption ${text.length > REPLY_MAX - 30 ? 'strong' : ''}`} style={{ color: text.length >= REPLY_MAX ? 'var(--error)' : undefined }}>
               {text.length}/{REPLY_MAX}
@@ -232,22 +273,22 @@ function ReviewCard({ review, canReply, aiEnabled, onChanged }: { review: Review
             <div className="row">
               {aiEnabled && (
                 <>
-                  <input className="input input--sm" style={{ width: 240 }} placeholder="Orientação para a IA (opcional)" value={instructions} onChange={(event) => setInstructions(event.target.value)} maxLength={500} />
-                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => draft.mutate()} disabled={draft.isPending}>
+                  <input className="input input--sm" style={{ width: 240 }} aria-label="Orientação para a IA" placeholder="Orientação para a IA (opcional)" readOnly={draft.isPending} value={instructions} onChange={(event) => update({ instructions: event.target.value })} maxLength={500} />
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => (text.trim() ? setConfirm('replace') : draft.mutate())} disabled={draft.isPending}>
                     <Icon name="zap" /> {draft.isPending ? 'Gerando…' : 'Gerar com IA'}
                   </button>
                 </>
               )}
-              {review.developerReplyText && <button type="button" className="btn btn--ghost btn--sm" onClick={() => { setOpen(false); setText(review.developerReplyText ?? ''); }}>Cancelar</button>}
-              <button type="submit" className="btn btn--primary btn--sm" disabled={text.trim().length === 0}>Publicar resposta</button>
+              {review.developerReplyText && <button type="button" className="btn btn--ghost btn--sm" onClick={() => { setOpen(false); onDraft(null); }}>Cancelar</button>}
+              <button type="submit" className="btn btn--primary btn--sm" disabled={draft.isPending || text.trim().length === 0}>Publicar resposta</button>
             </div>
           </div>
         </form>
       )}
 
       <ConfirmDialog
-        open={confirm}
-        onClose={() => setConfirm(false)}
+        open={confirm === 'publish'}
+        onClose={() => setConfirm(null)}
         title="Publicar resposta na Play Store"
         description="A resposta fica pública, junto da avaliação, em nome do Estoque Simples. Dá para editar depois."
         confirmLabel="Publicar"
@@ -255,12 +296,22 @@ function ReviewCard({ review, canReply, aiEnabled, onChanged }: { review: Review
         onConfirm={async () => {
           await api.post(`/reviews/${encodeURIComponent(review.reviewId)}/reply`, { text: text.trim() });
           toast.push('Resposta publicada na Play Store.', 'success');
+          onDraft(null);
           setOpen(false);
           onChanged();
         }}
       >
         <div style={{ background: 'var(--surface)', borderRadius: 'var(--radius-panel)', padding: '10px 12px', whiteSpace: 'pre-wrap', fontSize: 'var(--fs-supporting)' }}>{text.trim()}</div>
       </ConfirmDialog>
+      <ConfirmDialog
+        open={confirm === 'replace'}
+        onClose={() => setConfirm(null)}
+        title="Substituir o texto atual?"
+        description="O rascunho da IA entra no lugar do que está escrito, que não pode ser recuperado."
+        confirmLabel="Gerar e substituir"
+        requireReason={false}
+        onConfirm={async () => draft.mutate()}
+      />
     </article>
   );
 }
@@ -322,9 +373,9 @@ function ImportCard({ onImported }: { onImported: () => void }) {
         <li>Escolha o app e baixe os meses que quiser (um CSV por mês).</li>
         <li>Selecione os arquivos aqui; pode mandar vários de uma vez e repetir sem duplicar.</li>
       </ol>
-      <label className={`btn btn--secondary ${busy ? 'is-disabled' : ''}`} style={{ cursor: busy ? 'progress' : 'pointer' }}>
+      <label className={`btn btn--secondary file-button ${busy ? 'is-disabled' : ''}`} style={{ cursor: busy ? 'progress' : 'pointer' }}>
         <Icon name="upload" size={16} /> {busy ? 'Importando…' : 'Escolher relatórios (.csv)'}
-        <input type="file" accept=".csv,text/csv" multiple hidden disabled={busy} onChange={(event) => { void importFiles(event.target.files); event.target.value = ''; }} />
+        <input type="file" accept=".csv,text/csv" multiple disabled={busy} onChange={(event) => { void importFiles(event.target.files); event.target.value = ''; }} />
       </label>
       {results.length > 0 && (
         <ul className="small muted" style={{ margin: '12px 0 0', paddingLeft: 18 }}>

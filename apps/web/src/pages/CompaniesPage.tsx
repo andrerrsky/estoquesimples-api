@@ -4,7 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import { api, ApiError, errorMessage } from '../api/client';
 import type { WorkspaceDetail } from '../api/types';
 import { Icon } from '../components/Icon';
-import { Badge, Card, Field, Modal, Notice, PageHeader, useToast } from '../components/ui';
+import { Badge, CancelButton, Card, Field, Modal, Notice, PageHeader, useToast } from '../components/ui';
+import { focusFirstError } from '../lib/form-errors';
 import { fmtDate, plural } from '../lib/format';
 import { CURRENCIES, ROLE_LABEL } from '../lib/labels';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
@@ -130,6 +131,7 @@ function FirstCompany() {
     } catch (caught) {
       setError(caught);
       setBusy(false);
+      focusFirstError();
     }
   };
 
@@ -192,20 +194,21 @@ function CreateCompanyDialog({ open, onClose }: { open: boolean; onClose: () => 
     } catch (caught) {
       setError(caught);
       setBusy(false);
+      focusFirstError();
     }
   };
 
   const nameError = error instanceof ApiError ? error.fieldError('name') : undefined;
 
   return (
-    <Modal open={open} onClose={onClose} title="Nova empresa" description="Uma empresa nova começa com o estoque vazio e no plano gratuito. Você é o proprietário dela.">
+    <Modal open={open} onClose={onClose} busy={busy} title="Nova empresa" description="Uma empresa nova começa com o estoque vazio e no plano gratuito. Você é o proprietário dela.">
       <form className="stack" onSubmit={submit}>
         {error !== null && !nameError && <Notice tone="error">{errorMessage(error)}</Notice>}
         <Field label="Nome da empresa" error={nameError}>
           <input className="input" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} autoFocus required aria-invalid={nameError ? true : undefined} />
         </Field>
         <div className="row row--end">
-          <button type="button" className="btn btn--ghost" onClick={onClose} disabled={busy}>Cancelar</button>
+          <CancelButton disabled={busy} />
           <button type="submit" className="btn btn--primary" disabled={busy || name.trim() === ''}>
             {busy ? 'Criando…' : 'Criar empresa'}
           </button>
@@ -236,9 +239,7 @@ function CompanySettings({ workspace }: { workspace: WorkspaceDetail }) {
     try {
       await api.patch(`/v1/workspaces/${workspace.id}`, {
         ...(name.trim() !== workspace.name ? { name: name.trim() } : {}),
-        // A API substitui `settings` inteiro: as outras chaves vão junto para
-        // não serem apagadas.
-        ...(symbol !== currency ? { settings: { ...workspace.settings, currencySymbol: symbol } } : {}),
+        ...(symbol !== currency ? { settings: { currencySymbol: symbol } } : {}),
       });
       await refresh();
       toast.success('Dados da empresa atualizados.');

@@ -8,8 +8,9 @@ import type { BillingCycle, BillingOverview, CheckoutResult, Entitlement, Paymen
 import { useAuth } from '../auth/AuthProvider';
 import { ChargePanel, SellerLine, type ChargeMethod } from '../components/ChargePanel';
 import { Icon, type IconName } from '../components/Icon';
-import { Badge, Card, ConfirmDialog, Field, KeyValue, Meter, Modal, Notice, PageHeader, QueryState, useToast } from '../components/ui';
+import { Badge, CancelButton, Card, ConfirmDialog, Field, KeyValue, Meter, Modal, Notice, PageHeader, QueryState, useToast } from '../components/ui';
 import { track } from '../lib/analytics';
+import { checkEmail, focusFirstError } from '../lib/form-errors';
 import { fmtCents, fmtDate, fmtInteger } from '../lib/format';
 import { chargeLine, cycleOptions, defaultCycle, maxSavingPct } from '../lib/pricing';
 import { BILLING_TYPE, PAYMENT_STATUS, SUBSCRIPTION_STATE, type Tone } from '../lib/labels';
@@ -147,7 +148,10 @@ function maskDocument(value: string): string {
 
 /** (11) 91234-5678 ou (11) 3456-7890. */
 function maskPhone(value: string): string {
-  const d = onlyDigits(value).slice(0, 11);
+  let d = onlyDigits(value);
+  // Colado com o código do país (+55 11 91234-5678): fica só DDD e número.
+  if (d.length > 11 && d.startsWith('55')) d = d.slice(2);
+  d = d.slice(0, 11);
   if (d.length <= 2) return d;
   const rest = d.slice(2);
   const split = rest.length > 8 ? 5 : 4;
@@ -1164,7 +1168,7 @@ function CheckoutDialog({
   const [phone, setPhone] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [invalid, setInvalid] = useState<{ name?: string; document?: string; phone?: string }>({});
+  const [invalid, setInvalid] = useState<{ name?: string; document?: string; email?: string; phone?: string }>({});
   const [coupon, setCoupon] = useState<AppliedCoupon | null>(null);
   const [couponOpen, setCouponOpen] = useState(false);
   const [couponInput, setCouponInput] = useState('');
@@ -1263,12 +1267,15 @@ function CheckoutDialog({
     const digits = onlyDigits(cpfCnpj);
     const phoneDigits = onlyDigits(phone);
     const problems: typeof invalid = {};
+    const wrongEmail = checkEmail(email);
+    if (wrongEmail) problems.email = wrongEmail;
     setError(null);
     if (name.trim().length < 3) problems.name = 'Informe o nome completo ou a razão social.';
     if (digits.length !== 11 && digits.length !== 14) problems.document = 'Informe os 11 dígitos do CPF ou os 14 do CNPJ.';
     if (phoneDigits.length > 0 && phoneDigits.length < 10) problems.phone = 'Informe o telefone com DDD.';
     setInvalid(problems);
     if (Object.keys(problems).length > 0) {
+      focusFirstError();
       track('checkout.failed', { reason: `validation:${Object.keys(problems).join(',')}` });
       return;
     }
@@ -1309,6 +1316,7 @@ function CheckoutDialog({
     } catch (caught) {
       tab?.close();
       setError(caught);
+      focusFirstError();
       track('checkout.failed', { reason: caught instanceof ApiError ? caught.code ?? `http_${caught.status}` : 'network' });
     } finally {
       setBusy(false);
@@ -1319,7 +1327,7 @@ function CheckoutDialog({
   const fieldErrors = {
     name: invalid.name ?? apiError?.fieldError('name'),
     document: invalid.document ?? apiError?.fieldError('cpfCnpj'),
-    email: apiError?.fieldError('email'),
+    email: invalid.email ?? apiError?.fieldError('email'),
     phone: invalid.phone ?? apiError?.fieldError('mobilePhone'),
   };
   // Erro que a API atribuiu a um campo aparece no campo; os demais, no aviso do topo.
@@ -1331,6 +1339,7 @@ function CheckoutDialog({
     <Modal
       open={open}
       onClose={onClose}
+      busy={busy}
       title="Assinar o plano Equipe"
       description="Escolha o plano e a forma de pagamento. Pix e boleto são pagos aqui mesmo; o cartão abre na página segura do Asaas."
       wide
@@ -1486,7 +1495,7 @@ function CheckoutDialog({
         <SellerLine workspaceId={workspaceId} />
 
         <div className="row row--end" style={{ flexWrap: 'wrap' }}>
-          <button type="button" className="btn btn--ghost" onClick={onClose} disabled={busy}>Cancelar</button>
+          <CancelButton disabled={busy} />
           <button type="submit" className="btn btn--primary" disabled={busy || price === null}>
             {busy ? (method === 'PIX' ? 'Gerando o Pix…' : method === 'BOLETO' ? 'Gerando o boleto…' : 'Gerando fatura…') : `${method === 'PIX' ? 'Gerar Pix' : method === 'BOLETO' ? 'Gerar boleto' : 'Ir para o pagamento'}${price !== null ? ` · ${fmtCents(price)}` : ''}`}
           </button>

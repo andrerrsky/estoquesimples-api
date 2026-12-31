@@ -1,14 +1,15 @@
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import { api } from '../api/client';
 import type { Loan, LoanPage, Product } from '../api/types';
 import { FeatureOff } from '../components/FeatureOffer';
 import { SignatureLink } from '../components/stock/Signature';
-import { Badge, Card, Chips, ConfirmDialog, Empty, Field, Notice, PageHeader, Pagination, QueryState, SearchInput, Tile, useToast } from '../components/ui';
+import { Badge, Card, Chips, ConfirmDialog, Empty, Field, FieldRefused, Notice, PageHeader, Pagination, QueryState, SearchInput, Tile, useToast } from '../components/ui';
 import { track } from '../lib/analytics';
 import { newId } from '../lib/device';
+import { focusFirstError } from '../lib/form-errors';
 import { fmtDate, fmtInteger, fmtStock, numberInput, parseNumber } from '../lib/format';
 import { inventoryKeys, useDebounced, useInvalidateInventory } from '../lib/inventory';
 import { dueLabel } from '../lib/loans';
@@ -31,11 +32,31 @@ export function LoansPage() {
   const { workspaceId, base, tracksLoans, loansEnabled, can } = useCurrentWorkspace();
   const invalidate = useInvalidateInventory(workspaceId);
   const toast = useToast();
-  const [filter, setFilter] = useState<Filter>('open');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
+  // Na URL, para o Voltar devolver a mesma lista.
+  const [params, setParams] = useSearchParams();
+  const urlFilter = params.get('mostrar');
+  const filter: Filter = urlFilter === 'overdue' || urlFilter === 'closed' ? urlFilter : 'open';
+  const page = Math.max(1, Number(params.get('pagina')) || 1);
+  const [search, setSearch] = useState(params.get('q') ?? '');
+  const update = (changes: Record<string, string>) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        for (const [key, value] of Object.entries(changes)) {
+          if (value) next.set(key, value);
+          else next.delete(key);
+        }
+        return next;
+      },
+      { replace: true },
+    );
+  const setPage = (value: number) => update({ pagina: value > 1 ? String(value) : '' });
   const [returning, setReturning] = useState<Loan | null>(null);
   const q = useDebounced(search.trim());
+  useEffect(() => {
+    if (q !== (params.get('q') ?? '')) update({ q, pagina: '' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
 
   const list = useQuery({
     queryKey: [...inventoryKeys.loans(workspaceId), 'list', filter, q, page],
@@ -113,20 +134,14 @@ export function LoansPage() {
           <div className="toolbar">
             <SearchInput
               value={search}
-              onChange={(value) => {
-                setSearch(value);
-                setPage(1);
-              }}
+              onChange={setSearch}
               placeholder="Buscar por pessoa ou item"
             />
           </div>
           <Chips<Filter>
             label="Mostrar"
             value={filter}
-            onChange={(value) => {
-              setFilter(value);
-              setPage(1);
-            }}
+            onChange={(value) => update({ mostrar: value === 'open' ? '' : value, pagina: '' })}
             items={[
               { key: 'open', label: 'Falta devolver', count: summary?.open },
               { key: 'overdue', label: 'Atrasados', count: summary?.overdue },
@@ -137,6 +152,11 @@ export function LoansPage() {
           <Card flush>
             {list.isLoading || (list.error && !list.data) ? (
               <QueryState loading={list.isLoading} error={list.error} onRetry={() => void list.refetch()} />
+            ) : items.length === 0 && (list.data?.total ?? 0) > 0 ? (
+              <>
+                <QueryState loading error={null} />
+                <Pagination page={page} pageSize={PAGE_SIZE} total={list.data?.total ?? 0} onPage={setPage} />
+              </>
             ) : items.length === 0 ? (
               <Empty icon={q ? 'search' : 'check'} title={q ? 'Nada encontrado' : filter === 'closed' ? 'Nenhuma devolução ainda' : filter === 'overdue' ? 'Nada atrasado' : 'Tudo devolvido'}>
                 {q ? 'Confira a busca.' : filter === 'closed' ? 'O que voltar por inteiro aparece aqui.' : 'Não há item pendente nesta lista.'}
@@ -249,9 +269,11 @@ function ReturnDialog({
   const [quantity, setQuantity] = useState('');
   const [note, setNote] = useState('');
   const [id, setId] = useState(newId);
+  const [quantityError, setQuantityError] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     if (!loan) return;
+    setQuantityError(undefined);
     setQuantity(numberInput(loan.pending));
     setNote('');
     setId(newId());
@@ -260,9 +282,15 @@ function ReturnDialog({
   const confirm = async () => {
     if (!loan) return;
     const amount = parseNumber(quantity);
-    if (amount === null || Number.isNaN(amount) || amount <= 0) throw new Error('A quantidade deve ser maior que zero.');
-    if (isWholeUnit(loan.unit) && hasFraction(amount)) throw new Error(fractionMessage(loan.unit));
-    if (amount > loan.pending) throw new Error(`Só falta devolver ${fmtStock(loan.pending, loan.unit)}.`);
+    const refuse = (message: string): never => {
+      setQuantityError(message);
+      focusFirstError();
+      throw new FieldRefused();
+    };
+    if (amount === null || Number.isNaN(amount) || amount <= 0) return refuse('Informe uma quantidade maior que zero.');
+    if (isWholeUnit(loan.unit) && hasFraction(amount)) return refuse(fractionMessage(loan.unit));
+    if (amount > loan.pending) return refuse(`Só falta devolver ${fmtStock(loan.pending, loan.unit)}.`);
+    setQuantityError(undefined);
     const result = await api.post<{ movementId: string; product: Product }>(`${base}/loans/${loan.id}/return`, {
       id,
       quantity: amount,
@@ -280,7 +308,7 @@ function ReturnDialog({
       confirmLabel="Registrar devolução"
       onConfirm={confirm}
     >
-      <Field label="Quantidade devolvida" hint="Voltou só uma parte? Mude o número: o resto continua na lista.">
+      <Field label="Quantidade devolvida" error={quantityError} hint="Voltou só uma parte? Mude o número: o resto continua na lista.">
         <input className="input num" value={quantity} onChange={(event) => setQuantity(event.target.value)} inputMode="decimal" style={{ fontSize: 20, fontWeight: 700 }} />
       </Field>
       <Field label="Observação" optional>

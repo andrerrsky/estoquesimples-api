@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { api, type Paginated } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
-import { Badge, Card, ConfirmDialog, DataTable, Empty, KeyValue, Notice, PageHeader, Pagination, Skeleton, StatTile, Time, useToast, type Column } from '../components/ui';
+import { Badge, Card, type Column, ConfirmDialog, DataTable, Empty, Field, fieldError, invalidField, isNotFound, KeyValue, NoResults, Notice, PageHeader, Pagination, QueryError, Skeleton, StatTile, Time, useToast } from '../components/ui';
 import { fmtCents, fmtDateTime, fmtNumber, parseReaisToCents } from '../lib/format';
 import { useListParams } from '../lib/hooks';
 import { BILLING_CYCLE, COUPON_REDEMPTION_STATE, COUPON_STATUS, SUBSCRIPTION_STATE } from '../lib/labels';
@@ -182,9 +182,9 @@ export function CouponsPage() {
     { key: 'revenue', header: 'Receita da 1ª cobrança', numeric: true, render: (row) => fmtCents(row.redeemedRevenueCents) },
   ];
 
-  const readPrice = (text: string, label: string): number | null => {
+  const readPrice = (text: string, field: string, label: string): number | null => {
     const cents = parseReaisToCents(text);
-    if (cents === undefined) throw new Error(`${label}: valor inválido. Use reais com vírgula, por exemplo 119,90.`);
+    if (cents === undefined) throw invalidField(field, `${label}: valor inválido. Use reais com vírgula, por exemplo 119,90.`);
     return cents;
   };
 
@@ -211,7 +211,9 @@ export function CouponsPage() {
           rows={query.data?.items ?? []}
           columns={columns}
           rowKey={(row) => row.id}
-          onRowClick={(row) => navigate(`/cupons/${row.id}`)}
+          rowHref={(row) => `/cupons/${row.id}`}
+          error={query.error}
+          onRetry={() => void query.refetch()}
           loading={query.isLoading}
           empty={<Empty icon="tag" title="Nenhum cupom cadastrado" />}
         />
@@ -224,21 +226,24 @@ export function CouponsPage() {
         title="Novo cupom"
         description="Os preços não podem ser alterados depois de criado (anúncios e e-mails citam os valores)."
         confirmLabel="Criar cupom"
+        fields={['code', 'label', 'startsAt', 'endsAt', 'yearlyPriceCents', 'monthlyFirstCents', 'monthlyPromoCycles']}
+        dirty={JSON.stringify(draft) !== JSON.stringify(EMPTY_CREATE)}
         onConfirm={async (reason) => {
           const code = draft.code.trim().toUpperCase();
-          if (!/^[A-Z0-9]{4,32}$/.test(code)) throw new Error('Código: só letras e números, de 4 a 32 caracteres.');
+          if (!/^[A-Z0-9]{4,32}$/.test(code)) throw invalidField('code', 'Só letras e números, de 4 a 32 caracteres.');
           const startsAt = fromBrasiliaInput(draft.startsAt);
           const endsAt = fromBrasiliaInput(draft.endsAt);
-          if (!startsAt || !endsAt) throw new Error('Informe o início e o fim da vigência.');
+          if (!startsAt) throw invalidField('startsAt', 'Informe o início da vigência.');
+          if (!endsAt) throw invalidField('endsAt', 'Informe o fim da vigência.');
           const cycles = Number(draft.cycles);
-          if (!Number.isInteger(cycles) || cycles < 1 || cycles > 12) throw new Error('Mensalidades promocionais: de 1 a 12.');
+          if (!Number.isInteger(cycles) || cycles < 1 || cycles > 12) throw invalidField('monthlyPromoCycles', 'De 1 a 12.');
           const created = await api.post<Coupon>('/coupons', {
             code,
             label: draft.label.trim(),
             startsAt,
             endsAt,
-            yearlyPriceCents: readPrice(draft.yearly, 'Preço anual'),
-            monthlyFirstCents: readPrice(draft.monthly, 'Preço do 1º mês'),
+            yearlyPriceCents: readPrice(draft.yearly, 'yearlyPriceCents', 'Preço anual'),
+            monthlyFirstCents: readPrice(draft.monthly, 'monthlyFirstCents', 'Preço do 1º mês'),
             monthlyPromoCycles: cycles,
             reason,
           });
@@ -247,42 +252,31 @@ export function CouponsPage() {
           navigate(`/cupons/${created.id}`);
         }}
       >
-        <div className="form-grid">
-          <label className="field">
-            <span className="field__label">Código</span>
-            <input className="input" value={draft.code} onChange={(event) => setDraft({ ...draft, code: event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} maxLength={32} placeholder="NATAL26" autoComplete="off" />
-            <span className="field__hint">Letras maiúsculas e números, de 4 a 32.</span>
-          </label>
-          <label className="field">
-            <span className="field__label">Rótulo</span>
-            <input className="input" value={draft.label} onChange={(event) => setDraft({ ...draft, label: event.target.value })} maxLength={80} placeholder="Natal" />
-            <span className="field__hint">Aparece nas faixas e na landing.</span>
-          </label>
-          <label className="field">
-            <span className="field__label">Início (Brasília)</span>
-            <input className="input" type="datetime-local" step={1} value={draft.startsAt} onChange={(event) => setDraft({ ...draft, startsAt: event.target.value })} />
-          </label>
-          <label className="field">
-            <span className="field__label">Fim (Brasília, inclusivo)</span>
-            <input className="input" type="datetime-local" step={1} value={draft.endsAt} onChange={(event) => setDraft({ ...draft, endsAt: event.target.value })} />
-            <span className="field__hint">Ex.: último dia às 23:59:59.</span>
-          </label>
-          <label className="field">
-            <span className="field__label">Anual promocional (R$, total do 1º ano)</span>
-            <input className="input" inputMode="decimal" value={draft.yearly} onChange={(event) => setDraft({ ...draft, yearly: event.target.value })} placeholder="vazio = anual fora da oferta" maxLength={14} />
-            <span className="field__hint">Cheio hoje: {fmtCents(full?.yearlyCents)}. Mínimo R$ 5,00 e menor que o cheio.</span>
-          </label>
-          <label className="field">
-            <span className="field__label">Mensalidade promocional (R$)</span>
-            <input className="input" inputMode="decimal" value={draft.monthly} onChange={(event) => setDraft({ ...draft, monthly: event.target.value })} placeholder="vazio = mensal fora da oferta" maxLength={14} />
-            <span className="field__hint">Cheio hoje: {fmtCents(full?.monthlyCents)}. Mínimo R$ 5,00 e menor que o cheio.</span>
-          </label>
-          <label className="field">
-            <span className="field__label">Mensalidades com o preço promocional</span>
-            <input className="input" type="number" min={1} max={12} value={draft.cycles} onChange={(event) => setDraft({ ...draft, cycles: event.target.value })} />
-            <span className="field__hint">O anual é sempre 1 ciclo.</span>
-          </label>
-        </div>
+        {(error) => (
+          <div className="form-grid">
+            <Field label="Código" hint="Letras maiúsculas e números, de 4 a 32." error={fieldError(error, 'code')}>
+              <input className="input" value={draft.code} onChange={(event) => setDraft({ ...draft, code: event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} maxLength={32} placeholder="NATAL26" autoComplete="off" />
+            </Field>
+            <Field label="Rótulo" hint="Aparece nas faixas e na landing." error={fieldError(error, 'label')}>
+              <input className="input" value={draft.label} onChange={(event) => setDraft({ ...draft, label: event.target.value })} maxLength={80} placeholder="Natal" />
+            </Field>
+            <Field label="Início (Brasília)" error={fieldError(error, 'startsAt')}>
+              <input className="input" type="datetime-local" step={1} value={draft.startsAt} onChange={(event) => setDraft({ ...draft, startsAt: event.target.value })} />
+            </Field>
+            <Field label="Fim (Brasília, inclusivo)" hint="Ex.: último dia às 23:59:59." error={fieldError(error, 'endsAt')}>
+              <input className="input" type="datetime-local" step={1} value={draft.endsAt} onChange={(event) => setDraft({ ...draft, endsAt: event.target.value })} />
+            </Field>
+            <Field label="Anual promocional (R$, total do 1º ano)" hint={<>Cheio hoje: {fmtCents(full?.yearlyCents)}. Mínimo R$ 5,00 e menor que o cheio.</>} error={fieldError(error, 'yearlyPriceCents')}>
+              <input className="input" inputMode="decimal" value={draft.yearly} onChange={(event) => setDraft({ ...draft, yearly: event.target.value })} placeholder="vazio = anual fora da oferta" maxLength={14} />
+            </Field>
+            <Field label="Mensalidade promocional (R$)" hint={<>Cheio hoje: {fmtCents(full?.monthlyCents)}. Mínimo R$ 5,00 e menor que o cheio.</>} error={fieldError(error, 'monthlyFirstCents')}>
+              <input className="input" inputMode="decimal" value={draft.monthly} onChange={(event) => setDraft({ ...draft, monthly: event.target.value })} placeholder="vazio = mensal fora da oferta" maxLength={14} />
+            </Field>
+            <Field label="Mensalidades com o preço promocional" hint="O anual é sempre 1 ciclo." error={fieldError(error, 'monthlyPromoCycles')}>
+              <input className="input" type="number" min={1} max={12} value={draft.cycles} onChange={(event) => setDraft({ ...draft, cycles: event.target.value })} />
+            </Field>
+          </div>
+        )}
       </ConfirmDialog>
     </div>
   );
@@ -301,8 +295,8 @@ export function CouponDetailPage() {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<DetailDialog>(null);
   const [period, setPeriod] = useState({ startsAt: '', endsAt: '' });
-  const [page, setPage] = useState(1);
-  const [stateFilter, setStateFilter] = useState('');
+  const { values, set, page } = useListParams();
+  const stateFilter = values['uso'] ?? '';
 
   const query = useQuery({ queryKey: ['coupons', 'detail', couponId], queryFn: () => api.get<Coupon & { fullPricing: FullPricing }>(`/coupons/${couponId}`) });
   const redemptions = useQuery({
@@ -362,7 +356,7 @@ export function CouponDetailPage() {
     return (
       <div className="page">
         <PageHeader title="Cupom" crumbs={[{ label: 'Cupons', to: '/cupons' }]} />
-        <Empty icon="tag" title="Cupom não encontrado" />
+        {isNotFound(query.error) ? <Empty icon="tag" title="Cupom não encontrado" /> : <QueryError query={query} title="Não foi possível carregar o cupom" />}
       </div>
     );
   }
@@ -392,6 +386,7 @@ export function CouponDetailPage() {
         }
       />
 
+      <QueryError query={query} />
       {coupon.status === 'desativado' && (
         <Notice tone="warning" title="Cupom desativado">O checkout recusa este cupom e ele não aparece nas faixas nem na landing.</Notice>
       )}
@@ -424,13 +419,13 @@ export function CouponDetailPage() {
 
       <Card flush title="Resgates" subtitle="Sem documento: o CPF/CNPJ só existe como hash no servidor e não aparece aqui.">
         <div className="filters" style={{ padding: '14px 18px' }}>
-          <select className="select select--sm" value={stateFilter} onChange={(event) => { setStateFilter(event.target.value); setPage(1); }} aria-label="Uso">
+          <select className="select select--sm" value={stateFilter} onChange={(event) => set({ uso: event.target.value })} aria-label="Uso">
             <option value="">Todos os usos</option>
             {Object.entries(COUPON_REDEMPTION_STATE).map(([key, info]) => <option key={key} value={key}>{info.label}</option>)}
           </select>
         </div>
-        <DataTable rows={redemptions.data?.items ?? []} columns={columns} rowKey={(row) => row.id} loading={redemptions.isLoading} empty={<Empty icon="tag" title="Nenhum uso deste cupom ainda" />} />
-        {redemptions.data && <Pagination page={redemptions.data.page} pageSize={redemptions.data.pageSize} total={redemptions.data.total} onPage={setPage} />}
+        <DataTable rows={redemptions.data?.items ?? []} columns={columns} rowKey={(row) => row.id} loading={redemptions.isLoading} error={redemptions.error} onRetry={() => void redemptions.refetch()} empty={stateFilter ? <NoResults onClear={() => set({ uso: null })} /> : <Empty icon="tag" title="Nenhum uso deste cupom ainda" />} />
+        {redemptions.data && <Pagination page={redemptions.data.page} pageSize={redemptions.data.pageSize} total={redemptions.data.total} onPage={(next) => set({ page: next })} />}
       </Card>
 
       <ConfirmDialog
@@ -467,33 +462,34 @@ export function CouponDetailPage() {
         title={`Vigência de ${coupon.code}`}
         description="Prorrogue ou encerre antes mudando o fim. O início só muda enquanto o cupom não começou."
         confirmLabel="Salvar"
+        fields={['startsAt', 'endsAt']}
+        dirty={period.startsAt !== toBrasiliaInput(coupon.startsAt) || period.endsAt !== toBrasiliaInput(coupon.endsAt)}
         onConfirm={async (reason) => {
           const body: Record<string, unknown> = { reason };
           const startsAt = fromBrasiliaInput(period.startsAt);
           const endsAt = fromBrasiliaInput(period.endsAt);
-          if (!endsAt) throw new Error('Informe o fim da vigência.');
+          if (!endsAt) throw invalidField('endsAt', 'Informe o fim da vigência.');
           if (canChangeStart) {
-            if (!startsAt) throw new Error('Informe o início da vigência.');
+            if (!startsAt) throw invalidField('startsAt', 'Informe o início da vigência.');
             if (Date.parse(startsAt) !== Date.parse(coupon.startsAt)) body['startsAt'] = startsAt;
           }
-          if (Date.parse(endsAt) <= Date.parse(startsAt ?? coupon.startsAt)) throw new Error('O fim precisa ficar depois do início.');
+          if (Date.parse(endsAt) <= Date.parse(startsAt ?? coupon.startsAt)) throw invalidField('endsAt', 'O fim precisa ficar depois do início.');
           if (Date.parse(endsAt) !== Date.parse(coupon.endsAt)) body['endsAt'] = endsAt;
           await api.patch(`/coupons/${coupon.id}`, body);
           toast.push('Vigência atualizada.', 'success');
           refresh();
         }}
       >
-        <div className="form-grid">
-          <label className="field">
-            <span className="field__label">Início (Brasília)</span>
-            <input className="input" type="datetime-local" step={1} value={period.startsAt} disabled={!canChangeStart} onChange={(event) => setPeriod({ ...period, startsAt: event.target.value })} />
-            {!canChangeStart && <span className="field__hint">O cupom já começou: o início não muda mais.</span>}
-          </label>
-          <label className="field">
-            <span className="field__label">Fim (Brasília, inclusivo)</span>
-            <input className="input" type="datetime-local" step={1} value={period.endsAt} onChange={(event) => setPeriod({ ...period, endsAt: event.target.value })} />
-          </label>
-        </div>
+        {(error) => (
+          <div className="form-grid">
+            <Field label="Início (Brasília)" hint={canChangeStart ? undefined : 'O cupom já começou: o início não muda mais.'} error={fieldError(error, 'startsAt')}>
+              <input className="input" type="datetime-local" step={1} value={period.startsAt} disabled={!canChangeStart} onChange={(event) => setPeriod({ ...period, startsAt: event.target.value })} />
+            </Field>
+            <Field label="Fim (Brasília, inclusivo)" error={fieldError(error, 'endsAt')}>
+              <input className="input" type="datetime-local" step={1} value={period.endsAt} onChange={(event) => setPeriod({ ...period, endsAt: event.target.value })} />
+            </Field>
+          </div>
+        )}
       </ConfirmDialog>
     </div>
   );

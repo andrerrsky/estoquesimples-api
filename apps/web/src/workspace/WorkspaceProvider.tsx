@@ -99,16 +99,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setErrorReporterWorkspace(() => workspaceId);
   }, [workspaceId]);
 
+  // Enquanto a lista não chega, já adianta a última empresa usada: as três
+  // leituras saem juntas em vez de uma esperar a outra.
+  const guess = workspaceId ?? (list.data === undefined ? selected : null);
   const detail = useQuery({
-    queryKey: ['workspace', workspaceId],
-    queryFn: () => api.get<WorkspaceDetail>(`/v1/workspaces/${workspaceId}`),
-    enabled: enabled && workspaceId !== null,
+    queryKey: ['workspace', guess],
+    queryFn: () => api.get<WorkspaceDetail>(`/v1/workspaces/${guess}`),
+    enabled: enabled && guess !== null,
   });
 
   const entitlement = useQuery({
-    queryKey: ['entitlement', workspaceId],
-    queryFn: () => api.get<Entitlement>(`/v1/workspaces/${workspaceId}/entitlement`),
-    enabled: enabled && workspaceId !== null,
+    queryKey: ['entitlement', guess],
+    queryFn: () => api.get<Entitlement>(`/v1/workspaces/${guess}/entitlement`),
+    enabled: enabled && guess !== null,
     staleTime: 60_000,
   });
 
@@ -127,7 +130,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (status === 'guest') dropWorkspaceBrand();
   }, [status]);
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || (workspaceId === null && !list.isSuccess)) return;
     if (entitlement.data) {
       setBrand(entitlement.data.branding, 'workspace');
       if (entitlement.data.branding?.active) track('brand.applied', { platform: 'web' });
@@ -159,14 +162,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   const value = useMemo<WorkspaceContextValue>(() => {
-    const workspace = detail.data ?? null;
-    const plan = entitlement.data ?? null;
+    const workspace = workspaceId === null ? null : (detail.data ?? null);
+    const plan = workspaceId === null ? null : (entitlement.data ?? null);
     const permissions = new Set(workspace?.permissions ?? []);
     const teamEnabled = plan?.features['equipe.membros']?.enabled ?? false;
     return {
       workspaces,
       loading: list.isLoading || (workspaceId !== null && (detail.isLoading || entitlement.isLoading)),
-      error: list.error ?? detail.error ?? null,
+      error: list.error ?? (workspaceId === null ? null : detail.error) ?? null,
       workspace,
       workspaceId,
       entitlement: plan,

@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 
 import { api, type SeriesPoint } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { LineChart, Sparkline, SERIES_COLORS } from '../charts/charts';
 import { Icon } from '../components/Icon';
-import { Badge, Card, Empty, Notice, PageHeader, ProviderBadge, Skeleton, StatTile, Time } from '../components/ui';
+import { Badge, Card, Empty, Notice, PageHeader, ProviderBadge, QueryError, StatTile, Time, Waiting } from '../components/ui';
 import { deltaRatio, fmtNumber } from '../lib/format';
 import { auditLabel, SUBSCRIPTION_STATE } from '../lib/labels';
 
@@ -36,7 +36,6 @@ const ALERT_LABEL: Record<string, string> = {
 
 export function OverviewPage() {
   const { admin } = useAuth();
-  const navigate = useNavigate();
   const query = useQuery({ queryKey: ['overview'], queryFn: () => api.get<Overview>('/overview'), refetchInterval: 60_000 });
   // Cupom no ar (Black Friday etc.): uma linha com os resgates, sem pesar a visão geral.
   const coupons = useQuery({
@@ -57,15 +56,16 @@ export function OverviewPage() {
     <div className="page">
       <PageHeader
         title="Visão geral"
-        subtitle={data ? <>Atualizado <Time value={data.generatedAt} /></> : 'Carregando o retrato da plataforma…'}
+        subtitle={data ? <>Atualizado <Time value={data.generatedAt} /></> : query.error ? 'Sem dados agora' : 'Carregando o retrato da plataforma…'}
         actions={
           <button type="button" className="btn btn--ghost" onClick={() => void query.refetch()} disabled={query.isFetching}>
-            <Icon name="refresh" /> Atualizar
+            <Icon name="refresh" /> {query.isFetching ? 'Atualizando…' : 'Atualizar'}
           </button>
         }
       />
 
-      {query.isError && <Notice tone="error" title="Não foi possível carregar a visão geral">{String((query.error as Error).message)}</Notice>}
+      <QueryError query={query} title="Não foi possível carregar a visão geral" />
+      <QueryError query={coupons} title="Não foi possível ver se há cupom no ar" />
 
       <section className="hero">
         <div className="hero__intro">
@@ -77,27 +77,23 @@ export function OverviewPage() {
               ? data.alerts.length === 0
                 ? 'Nenhum alerta operacional. A API, a fila de tarefas e as assinaturas estão em ordem.'
                 : `${data.alerts.length} alerta(s) precisam de atenção. Veja a seção de operação.`
-              : 'Reunindo contas, assinaturas e uso do app e da web.'}
+              : query.error ? 'Os números não carregaram. Tente de novo pelo aviso acima.' : 'Reunindo contas, assinaturas e uso do app e da web.'}
           </p>
         </div>
         <div className="hero__stat">
           <div className="hero__stat-label">Contas ativas</div>
           <div className="hero__stat-value">{data ? fmtNumber(k['usersTotal']) : '—'}</div>
-          <div className="hero__stat-delta">+{fmtNumber(k['usersNew7d'] ?? 0)} nos últimos 7 dias</div>
+          <div className="hero__stat-delta">{data && <>+{fmtNumber(k['usersNew7d'] ?? 0)} nos últimos 7 dias</>}</div>
         </div>
         <div className="hero__stat">
           <div className="hero__stat-label">Empresas com assinatura</div>
           <div className="hero__stat-value">{data ? fmtNumber(k['workspacesWithSubscription']) : '—'}</div>
-          <div className="hero__stat-delta">
-            de {fmtNumber(k['workspacesActive'] ?? 0)} empresas · {fmtNumber(k['subscriptionsEntitledGooglePlay'] ?? 0)} Google Play · {fmtNumber(k['subscriptionsEntitledAsaas'] ?? 0)} web
-          </div>
+          <div className="hero__stat-delta">{data && <>de {fmtNumber(k['workspacesActive'] ?? 0)} empresas · {fmtNumber(k['subscriptionsEntitledGooglePlay'] ?? 0)} Google Play · {fmtNumber(k['subscriptionsEntitledAsaas'] ?? 0)} web</>}</div>
         </div>
         <div className="hero__stat">
           <div className="hero__stat-label">Ativos hoje</div>
           <div className="hero__stat-value">{data ? fmtNumber(k['dau']) : '—'}</div>
-          <div className="hero__stat-delta">
-            {fmtNumber(k['wau'] ?? 0)} na semana · {fmtNumber(k['mau'] ?? 0)} no mês
-          </div>
+          <div className="hero__stat-delta">{data && <>{fmtNumber(k['wau'] ?? 0)} na semana · {fmtNumber(k['mau'] ?? 0)} no mês</>}</div>
         </div>
       </section>
 
@@ -118,7 +114,7 @@ export function OverviewPage() {
         </div>
       )}
 
-      <div className="grid grid--tiles">
+      {(data || !query.error) && <div className="grid grid--tiles">
         <StatTile
           label="Novas contas (30d)"
           value={fmtNumber(k['usersNew30d'])}
@@ -171,14 +167,14 @@ export function OverviewPage() {
           foot={`${fmtNumber(k['conflictsPending'] ?? 0)} conflitos · ${fmtNumber(k['jobsFailed'] ?? 0)} tarefas falhas · ${fmtNumber(k['billingEventsPending'] ?? 0)} notificações`}
           tone={(k['jobsFailed'] ?? 0) > 0 ? 'alert' : undefined}
         />
-      </div>
+      </div>}
 
       <div className="grid grid--2">
         <Card title="Contas criadas" subtitle="Últimos 30 dias, por dia">
-          {data ? <LineChart series={[{ key: 'reg', label: 'Contas', points: s['registrations'] ?? [] }]} /> : <Skeleton lines={5} />}
+          {data ? <LineChart series={[{ key: 'reg', label: 'Contas', points: s['registrations'] ?? [] }]} /> : <Waiting query={query} lines={5} />}
         </Card>
         <Card title="Usuários ativos" subtitle="Pessoas com alguma atividade no dia">
-          {data ? <LineChart series={[{ key: 'act', label: 'Ativos', points: s['activeUsers'] ?? [] }]} /> : <Skeleton lines={5} />}
+          {data ? <LineChart series={[{ key: 'act', label: 'Ativos', points: s['activeUsers'] ?? [] }]} /> : <Waiting query={query} lines={5} />}
         </Card>
         <Card title="Assinaturas" subtitle="Vinculadas (Google Play) ou contratadas (web) e encerradas, por dia">
           {data ? (
@@ -190,24 +186,24 @@ export function OverviewPage() {
               area={false}
             />
           ) : (
-            <Skeleton lines={5} />
+            <Waiting query={query} lines={5} />
           )}
         </Card>
         <Card title="Sincronização" subtitle="Operações recebidas dos clientes por dia">
-          {data ? <LineChart series={[{ key: 'sync', label: 'Operações', points: s['syncOperations'] ?? [] }]} /> : <Skeleton lines={5} />}
+          {data ? <LineChart series={[{ key: 'sync', label: 'Operações', points: s['syncOperations'] ?? [] }]} /> : <Waiting query={query} lines={5} />}
         </Card>
       </div>
 
       <div className="grid grid--3">
         <Card title="Contas recentes" actions={<Link to="/usuarios" className="small">Ver todas</Link>}>
           {!data ? (
-            <Skeleton />
+            <Waiting query={query} />
           ) : data.recentUsers.length === 0 ? (
             <Empty icon="users" title="Nenhuma conta ainda" />
           ) : (
             <div className="list">
               {data.recentUsers.map((user) => (
-                <div key={user.id} className="list__item" style={{ cursor: 'pointer' }} onClick={() => navigate(`/usuarios/${user.id}`)}>
+                <Link key={user.id} to={`/usuarios/${user.id}`} className="list__item list__item--link">
                   <div className="list__main">
                     <div className="list__title">{user.name}</div>
                     <div className="list__sub">{user.email}</div>
@@ -216,44 +212,46 @@ export function OverviewPage() {
                   <span className="list__meta">
                     <Time value={user.createdAt} />
                   </span>
-                </div>
+                </Link>
               ))}
             </div>
           )}
         </Card>
         <Card title="Assinaturas: últimas mudanças" actions={<Link to="/assinaturas" className="small">Ver todas</Link>}>
           {!data ? (
-            <Skeleton />
+            <Waiting query={query} />
           ) : data.recentSubscriptionChanges.length === 0 ? (
             <Empty icon="card" title="Nenhuma mudança registrada" />
           ) : (
             <div className="list">
-              {data.recentSubscriptionChanges.map((change, index) => (
-                <div
-                  key={`${change.subscriptionId}-${index}`}
-                  className="list__item"
-                  style={{ cursor: change.subscriptionId ? 'pointer' : undefined }}
-                  onClick={() => change.subscriptionId && navigate(`/assinaturas/${change.subscriptionId}`)}
-                >
-                  <div className="list__main">
-                    <div className="list__title">{change.workspaceName ?? 'Empresa'} {change.provider && <ProviderBadge provider={change.provider} short />}</div>
-                    <div className="list__sub row" style={{ gap: 6 }}>
-                      {change.from && <Badge tone={SUBSCRIPTION_STATE[change.from]?.tone}>{SUBSCRIPTION_STATE[change.from]?.label ?? change.from}</Badge>}
-                      {change.from && <Icon name="chevronRight" size={12} />}
-                      {change.to && <Badge tone={SUBSCRIPTION_STATE[change.to]?.tone}>{SUBSCRIPTION_STATE[change.to]?.label ?? change.to}</Badge>}
+              {data.recentSubscriptionChanges.map((change, index) => {
+                const key = `${change.subscriptionId}-${index}`;
+                const content = (
+                  <>
+                    <div className="list__main">
+                      <div className="list__title">{change.workspaceName ?? 'Empresa'} {change.provider && <ProviderBadge provider={change.provider} short />}</div>
+                      <div className="list__sub row" style={{ gap: 6 }}>
+                        {change.from && <Badge tone={SUBSCRIPTION_STATE[change.from]?.tone}>{SUBSCRIPTION_STATE[change.from]?.label ?? change.from}</Badge>}
+                        {change.from && <Icon name="chevronRight" size={12} />}
+                        {change.to && <Badge tone={SUBSCRIPTION_STATE[change.to]?.tone}>{SUBSCRIPTION_STATE[change.to]?.label ?? change.to}</Badge>}
+                      </div>
                     </div>
-                  </div>
-                  <span className="list__meta">
-                    <Time value={change.at} />
-                  </span>
-                </div>
-              ))}
+                    <span className="list__meta">
+                      <Time value={change.at} />
+                    </span>
+                  </>
+                );
+                // Sem assinatura vinculada não há para onde ir: fica só o texto.
+                return change.subscriptionId
+                  ? <Link key={key} to={`/assinaturas/${change.subscriptionId}`} className="list__item list__item--link">{content}</Link>
+                  : <div key={key} className="list__item">{content}</div>;
+              })}
             </div>
           )}
         </Card>
         <Card title="Ações do painel" actions={<Link to="/auditoria?tab=admins" className="small">Ver auditoria</Link>}>
           {!data ? (
-            <Skeleton />
+            <Waiting query={query} />
           ) : data.recentAdminActions.length === 0 ? (
             <Empty icon="shield" title="Nenhuma ação administrativa" />
           ) : (

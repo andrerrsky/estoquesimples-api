@@ -480,7 +480,9 @@ export class AdminUsersService {
           .where(and(sql`lower(${users.email}) = ${input.email}`, isNull(users.deletedAt)))
           .limit(1);
         if (taken.length > 0) {
-          throw conflict(ErrorCode.AUTH_EMAIL_IN_USE, 'Já existe uma conta com este e-mail.');
+          throw conflict(ErrorCode.AUTH_EMAIL_IN_USE, 'Já existe uma conta com este e-mail.', {
+            details: [{ field: 'email', message: 'Já existe uma conta com este e-mail.' }],
+          });
         }
         patch.email = input.email;
         // Trocar o endereço invalida a confirmação anterior: o novo e-mail
@@ -953,11 +955,13 @@ export class AdminUsersService {
     }));
   }
 
-  async addNote(actor: AdminActor, target: { userId?: string; workspaceId?: string }, body: string) {
+  async addNote(actor: AdminActor, target: { userId?: string; workspaceId?: string }, body: string, id?: string) {
     return this.db.transaction(async (tx) => {
-      const inserted = await tx
+      const [repeated] = id ? await tx.select().from(adminAccountNotes).where(eq(adminAccountNotes.id, id)) : [];
+      const inserted = repeated ? [repeated] : await tx
         .insert(adminAccountNotes)
         .values({
+          ...(id ? { id } : {}),
           userId: target.userId ?? null,
           workspaceId: target.workspaceId ?? null,
           adminId: actor.adminId,

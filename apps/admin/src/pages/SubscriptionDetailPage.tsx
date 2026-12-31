@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { Icon } from '../components/Icon';
-import { Badge, Card, CopyId, Details, Empty, errorMessage, ExternalLink, Json, KeyValue, Notice, PageHeader, Props, ProviderBadge, Skeleton, Time, useToast } from '../components/ui';
+import { Badge, Card, CopyId, Details, Empty, errorMessage, ExternalLink, isNotFound, Json, KeyValue, Notice, PageHeader, Props, ProviderBadge, QueryError, Skeleton, Time, useToast } from '../components/ui';
 import { fmtCents, fmtDay } from '../lib/format';
 import { ASAAS_EVENT, auditLabel, BILLING_CYCLE, BILLING_TYPE, PAYMENT_STATUS, PLAN_LABEL, SUBSCRIPTION_STATE, subscriptionHint } from '../lib/labels';
 
@@ -127,7 +127,14 @@ export function SubscriptionDetailPage() {
   });
 
   if (query.isLoading) return <div className="page"><Skeleton lines={8} /></div>;
-  if (!sub) return <div className="page"><Notice tone="error">Assinatura não encontrada.</Notice></div>;
+  if (!sub) {
+    return (
+      <div className="page">
+        <PageHeader crumbs={[{ label: 'Assinaturas', to: '/assinaturas' }]} title="Assinatura" />
+        {isNotFound(query.error) ? <Notice tone="error">Assinatura não encontrada.</Notice> : <QueryError query={query} title="Não foi possível carregar a assinatura" />}
+      </div>
+    );
+  }
 
   const state = SUBSCRIPTION_STATE[sub.state];
   const isAsaas = sub.provider === 'asaas';

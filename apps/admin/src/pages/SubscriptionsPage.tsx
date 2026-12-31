@@ -1,12 +1,11 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 
 import { api, type Paginated } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { FinancePanel } from '../components/FinancePanel';
-import { Badge, Card, DataTable, Empty, InfoTip, Notice, PageHeader, Pagination, ProviderBadge, StatTile, Tabs, Time, useToast, errorMessage, type Column } from '../components/ui';
-import { useListParams, useSort } from '../lib/hooks';
+import { Badge, Card, Chips, type Column, DataTable, Empty, errorMessage, InfoTip, NoResults, Notice, PageHeader, Pagination, ProviderBadge, QueryError, StatTile, Tabs, Time, useToast } from '../components/ui';
+import { useDebouncedSearch, useListParams, useSort } from '../lib/hooks';
 import { fmtCents, fmtNumber } from '../lib/format';
 import { ASAAS_EVENT, PLAN_LABEL, SUBSCRIPTION_PROVIDER, SUBSCRIPTION_STATE } from '../lib/labels';
 
@@ -75,19 +74,10 @@ interface BillingEvent {
 const UNIT_STYLE = { fontSize: 'var(--fs-supporting)', fontWeight: 500 } as const;
 
 export function SubscriptionsPage() {
-  const navigate = useNavigate();
   const { values, set, page, pageSize } = useListParams();
   const sort = useSort('createdAt');
-  const [search, setSearch] = useState(values['q'] ?? '');
+  const [search, setSearch] = useDebouncedSearch(values['q'] ?? '', (text) => set({ q: text }));
   const tab = (values['tab'] as 'subscriptions' | 'events') ?? 'subscriptions';
-
-  useEffect(() => setSearch(values['q'] ?? ''), [values['q']]);
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if ((values['q'] ?? '') !== search) set({ q: search });
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [search, values, set]);
 
   const stats = useQuery({ queryKey: ['billing', 'stats'], queryFn: () => api.get<Stats>('/billing/stats') });
   const query = useQuery({
@@ -151,7 +141,8 @@ export function SubscriptionsPage() {
         <Notice tone="info">Asaas em modo sandbox: as cobranças da web neste ambiente são de teste.</Notice>
       )}
 
-      <div className="grid grid--tiles">
+      <QueryError query={stats} title="Não foi possível carregar os números" />
+      {(stats.data || !stats.error) && <div className="grid grid--tiles">
         <StatTile
           label="Com acesso"
           value={fmtNumber(entitled)}
@@ -168,7 +159,7 @@ export function SubscriptionsPage() {
         <StatTile label="Suspensas / pendentes" value={fmtNumber(count('suspensa') + count('pendente'))} foot="pagamento com problema" hint={<p><strong>Suspensa</strong>: o Google ou o Asaas não conseguiu cobrar e o acesso foi pausado. <strong>Pendente</strong>: a compra foi iniciada e o pagamento ainda não foi confirmado.</p>} tone={count('suspensa') > 0 ? 'alert' : undefined} />
         <StatTile label="Sem verificação (48h)" value={fmtNumber(stats.data?.unverified48h)} foot="podem estar desatualizadas" hint={<p>Assinaturas que o sistema não reconsultou no Google ou no Asaas nas últimas 48 horas. O estado delas pode estar atrasado; a reconciliação automática costuma corrigir.</p>} tone={(stats.data?.unverified48h ?? 0) > 0 ? 'alert' : undefined} />
         <StatTile label="Notificações pendentes" value={fmtNumber(stats.data?.eventsPending)} foot={`${fmtNumber(play?.eventsPending ?? 0)} do Google · ${fmtNumber(web?.eventsPending ?? 0)} do Asaas, ainda não processadas`} hint={<p>Avisos que o Google e o Asaas mandaram e o sistema ainda não tratou. Cada aviso só dispara uma consulta ao provedor. Veja na aba &quot;Notificações dos provedores&quot; e use Reprocessar se algum ficar preso.</p>} tone={(stats.data?.eventsPending ?? 0) > 0 ? 'alert' : undefined} />
-      </div>
+      </div>}
 
       <FinancePanel />
 
@@ -177,8 +168,8 @@ export function SubscriptionsPage() {
       {tab === 'subscriptions' ? (
         <Card flush>
           <div className="filters" style={{ padding: '14px 18px' }}>
-            <input className="input input--sm input--search" placeholder="Empresa, e-mail ou ID" value={search} onChange={(event) => setSearch(event.target.value)} />
-            <select className="select select--sm" value={values['state'] ?? ''} onChange={(event) => set({ state: event.target.value })}>
+            <input className="input input--sm input--search" type="search" aria-label="Buscar assinatura" placeholder="Empresa, e-mail ou ID" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <select className="select select--sm" value={values['state'] ?? ''} onChange={(event) => set({ state: event.target.value })} aria-label="Estado">
               <option value="">Todos os estados</option>
               {Object.entries(SUBSCRIPTION_STATE).filter(([key]) => key !== 'sem_assinatura').map(([key, info]) => (
                 <option key={key} value={key}>{info.label}</option>
@@ -191,7 +182,7 @@ export function SubscriptionsPage() {
               ))}
             </select>
           </div>
-          <DataTable rows={query.data?.items ?? []} columns={columns} rowKey={(row) => row.id} onRowClick={(row) => navigate(`/assinaturas/${row.id}`)} loading={query.isLoading} sort={{ key: sort.key, order: sort.order }} onSort={sort.toggle} empty={<Empty icon="card" title="Nenhuma assinatura encontrada" />} />
+          <DataTable rows={query.data?.items ?? []} columns={columns} rowKey={(row) => row.id} rowHref={(row) => `/assinaturas/${row.id}`} loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()} sort={{ key: sort.key, order: sort.order }} onSort={sort.toggle} empty={values['q'] || values['state'] || values['provider'] || values['planKey'] ? <NoResults onClear={() => set({ q: null, state: null, provider: null, planKey: null })} /> : <Empty icon="card" title="Nenhuma assinatura ainda" />} />
           {query.data && <Pagination page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} onPage={(next) => set({ page: next }, { resetPage: false })} onPageSize={(size) => set({ pageSize: size })} />}
         </Card>
       ) : (
@@ -205,35 +196,39 @@ function BillingEvents() {
   const { can } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const [page, setPage] = useState(1);
-  const [filter, setFilter] = useState<'all' | 'pending' | 'errors'>('pending');
-  const [provider, setProvider] = useState('');
+  const { values, set, page } = useListParams();
+  const filter = (['errors', 'all'] as const).find((key) => key === values['avisos']) ?? 'pending';
+  const provider = values['avisosDe'] ?? '';
   const query = useQuery({
     queryKey: ['billing', 'events', page, filter, provider],
     queryFn: () => api.get<Paginated<BillingEvent>>('/billing/events', { page, pageSize: 50, onlyPending: filter === 'pending', onlyErrors: filter === 'errors', provider: provider || undefined }),
     placeholderData: (previous) => previous,
   });
 
-  const retry = async (id: string) => {
-    try {
-      const result = await api.post<{ outcome: string; error: string | null }>(`/billing/events/${id}/retry`);
+  const retry = useMutation({
+    mutationFn: (id: string) => api.post<{ outcome: string; error: string | null }>(`/billing/events/${id}/retry`),
+    onSuccess: (result) => {
       toast.push(result.outcome === 'processed' ? 'Notificação processada.' : `Continua pendente: ${result.error}`, result.outcome === 'processed' ? 'success' : 'error');
-      void query.refetch();
+      void queryClient.invalidateQueries({ queryKey: ['billing', 'events'] });
       void queryClient.invalidateQueries({ queryKey: ['billing', 'stats'] });
-    } catch (error) {
-      toast.push(errorMessage(error), 'error');
-    }
-  };
+    },
+    onError: (error) => toast.push(errorMessage(error), 'error'),
+  });
 
   return (
     <Card flush>
       <div className="filters" style={{ padding: '14px 18px' }}>
-        <div className="chips">
-          {([['pending', 'Pendentes'], ['errors', 'Com erro'], ['all', 'Todas']] as const).map(([key, label]) => (
-            <button key={key} type="button" className={`chip ${filter === key ? 'active' : ''}`} onClick={() => { setFilter(key); setPage(1); }}>{label}</button>
-          ))}
-        </div>
-        <select className="select select--sm" value={provider} onChange={(event) => { setProvider(event.target.value); setPage(1); }} aria-label="Provedor">
+        <Chips
+          label="Situação da notificação"
+          value={filter}
+          onChange={(next) => set({ avisos: next === 'pending' ? null : next })}
+          items={[
+            { key: 'pending', label: 'Pendentes' },
+            { key: 'errors', label: 'Com erro' },
+            { key: 'all', label: 'Todas' },
+          ]}
+        />
+        <select className="select select--sm" value={provider} onChange={(event) => set({ avisosDe: event.target.value })} aria-label="Provedor">
           <option value="">Todos os provedores</option>
           {Object.entries(SUBSCRIPTION_PROVIDER).map(([key, info]) => (
             <option key={key} value={key}>{info.label}</option>
@@ -242,6 +237,7 @@ function BillingEvents() {
         <div className="filters__spacer" />
         <span className="caption">A notificação nunca é fonte de verdade: ela só dispara uma consulta ao provedor (Google ou Asaas).</span>
       </div>
+      {query.data && query.error && <div className="table-alert"><QueryError query={query} /></div>}
       <div className="table-wrap">
         <table className="table table--compact">
           <thead>
@@ -250,6 +246,8 @@ function BillingEvents() {
           <tbody>
             {query.isLoading ? (
               <tr><td colSpan={7}><div className="skeleton" /></td></tr>
+            ) : !query.data ? (
+              <tr><td colSpan={7}><QueryError query={query} title="Não foi possível carregar as notificações" /></td></tr>
             ) : (query.data?.items.length ?? 0) === 0 ? (
               <tr><td colSpan={7}><Empty icon="check" title="Nenhuma notificação nesta lista" /></td></tr>
             ) : (
@@ -274,7 +272,7 @@ function BillingEvents() {
                   <td>{event.processedAt ? <Time value={event.processedAt} /> : <Badge tone="warning">pendente{event.attempts > 0 ? ` · ${event.attempts} tentativa(s)` : ''}</Badge>}</td>
                   <td className="muted small" style={{ maxWidth: 320 }}>{event.processError ?? '—'}</td>
                   <td>
-                    {can('support') && event.retryable && <button type="button" className="btn btn--ghost btn--sm" onClick={() => void retry(event.id)}>Reprocessar</button>}
+                    {can('support') && event.retryable && <button type="button" className="btn btn--ghost btn--sm" onClick={() => retry.mutate(event.id)} disabled={retry.isPending}>{retry.isPending && retry.variables === event.id ? 'Reprocessando…' : 'Reprocessar'}</button>}
                     {!event.processedAt && !event.retryable && <span className="caption" title="Notificação do Google sem comprovante: não há o que consultar.">sem o que reprocessar</span>}
                   </td>
                 </tr>
@@ -283,7 +281,7 @@ function BillingEvents() {
           </tbody>
         </table>
       </div>
-      {query.data && <Pagination page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} onPage={setPage} />}
+      {query.data && <Pagination page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} onPage={(next) => set({ page: next })} />}
     </Card>
   );
 }

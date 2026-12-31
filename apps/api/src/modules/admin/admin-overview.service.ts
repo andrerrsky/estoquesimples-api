@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 
+import { limiter } from '../../platform/concurrency.js';
 import type { AppServices } from '../../platform/http/context.js';
 import { ENTITLED_STATES } from '../billing/billing.service.js';
 import { OpsService } from '../ops/ops.service.js';
@@ -79,10 +80,11 @@ export class AdminOverviewService {
   async overview(): Promise<OverviewResponse> {
     const { db } = this.services;
     const range = resolveRange({ days: 30 });
+    const turn = limiter(3);
 
     const [kpiRows, snapshot, registrations, activeUsers, subsStarted, subsEnded, syncOps, users, subChanges, adminActions] =
       await Promise.all([
-        db.execute<Record<string, string>>(sql`
+        turn(() => db.execute<Record<string, string>>(sql`
           SELECT
             (SELECT count(*) FROM users WHERE deleted_at IS NULL) AS users_total,
             (SELECT count(*) FROM users WHERE deleted_at IS NULL AND created_at > now() - interval '7 days') AS users_new_7d,
@@ -113,41 +115,41 @@ export class AdminOverviewService {
             (SELECT count(*) FROM subscriptions
                WHERE provider = 'asaas' AND state IN ${sqlList(ENTITLED_STATES)}) AS subs_entitled_asaas,
             (SELECT count(*) FROM subscription_events WHERE processed_at IS NULL) AS billing_events_pending
-        `),
-        this.ops.snapshot(),
-        this.series(sql`users`, sql`created_at`, sql`deleted_at IS NULL`, range),
-        db.execute<{ bucket: string; value: string }>(sql`
+        `)),
+        turn(() => this.ops.snapshot()),
+        turn(() => this.series(sql`users`, sql`created_at`, sql`deleted_at IS NULL`, range)),
+        turn(() => db.execute<{ bucket: string; value: string }>(sql`
           SELECT ${bucketExpr(sql`at`, range.granularity)} AS bucket, count(DISTINCT user_id)::int AS value
           FROM (${ACTIVITY_UNION}) a
           WHERE at >= ${range.from} AND at < ${range.to}
           GROUP BY 1 ORDER BY 1
-        `),
-        this.series(sql`subscriptions`, sql`created_at`, sql`true`, range),
-        this.series(
+        `)),
+        turn(() => this.series(sql`subscriptions`, sql`created_at`, sql`true`, range)),
+        turn(() => this.series(
           sql`subscriptions`,
           sql`updated_at`,
           sql`state IN ('expirada','reembolsada')`,
           range,
-        ),
-        this.series(sql`sync_operations`, sql`created_at`, sql`true`, range),
-        db.execute<{ id: string; email: string; name: string; created_at: string; verified: boolean }>(sql`
+        )),
+        turn(() => this.series(sql`sync_operations`, sql`created_at`, sql`true`, range)),
+        turn(() => db.execute<{ id: string; email: string; name: string; created_at: string; verified: boolean }>(sql`
           SELECT id, email, name, created_at, (email_verified_at IS NOT NULL) AS verified
           FROM users WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 8
-        `),
-        db.execute<{ entity_id: string | null; workspace_id: string | null; workspace_name: string | null; provider: string | null; metadata: Record<string, unknown>; created_at: string }>(sql`
+        `)),
+        turn(() => db.execute<{ entity_id: string | null; workspace_id: string | null; workspace_name: string | null; provider: string | null; metadata: Record<string, unknown>; created_at: string }>(sql`
           SELECT a.entity_id, a.workspace_id, w.name AS workspace_name, s.provider, a.metadata, a.created_at
           FROM audit_log a
           LEFT JOIN workspaces w ON w.id = a.workspace_id
           LEFT JOIN subscriptions s ON a.entity_type = 'subscription' AND s.id::text = a.entity_id
           WHERE a.action IN ('subscription.state_changed', 'subscription.linked')
           ORDER BY a.created_at DESC LIMIT 8
-        `),
-        db.execute<{ id: string; admin_email: string; action: string; target_type: string | null; target_id: string | null; created_at: string }>(sql`
+        `)),
+        turn(() => db.execute<{ id: string; admin_email: string; action: string; target_type: string | null; target_id: string | null; created_at: string }>(sql`
           SELECT id::text, admin_email, action, target_type, target_id, created_at
           FROM admin_audit_log
           WHERE action NOT IN ('admin.logged_in', 'admin.logged_out', 'admin.login_failed')
           ORDER BY created_at DESC LIMIT 8
-        `),
+        `)),
       ]);
 
     const k = kpiRows.rows[0] ?? {};

@@ -13,7 +13,7 @@
   --brand-soft: #e8f1f8;
   --brand-tint: #f0f5fa;
   --on-brand: #ffffff;
-  --on-brand-muted: rgba(255, 255, 255, 0.7);
+  --on-brand-muted: rgba(255, 255, 255, 0.85);
   /* A cor da marca como TEXTO sobre fundo claro. Igual à marca no padrão; com uma
      marca clara, a API manda uma versão escurecida (brand-rules.ts, primaryInk). */
   --brand-ink: var(--brand);
@@ -27,12 +27,12 @@
 
   --text: #1a2330;
   --text-muted: #5c6b7a;
-  --text-faint: #8a97a6;
+  --text-faint: #637080;
   --disabled: #c5cdd6;
 
   --success: #1b7a3d;
   --success-soft: #e6f3ea;
-  --warning: #e65100;
+  --warning: #b84300;
   --warning-soft: #fdeee3;
   --error: #c62828;
   --error-soft: #fbe9e9;

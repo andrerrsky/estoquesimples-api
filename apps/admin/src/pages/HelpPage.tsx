@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
 import { Icon } from '../components/Icon';
-import { Chips, PageHeader, PlatformBadge, Tabs, useToast } from '../components/ui';
+import { Chips, copyText, PageHeader, PlatformBadge, Tabs, useToast } from '../components/ui';
 import { useListParams } from '../lib/hooks';
 
 type Source = 'painel' | 'clientes';
@@ -129,10 +129,9 @@ export function HelpPage() {
   };
 
   const copy = (article: HelpArticle) => {
-    void navigator.clipboard
-      ?.writeText(plainAnswer(article))
-      .then(() => toast.push('Resposta copiada. Revise antes de enviar ao cliente.', 'success'))
-      .catch(() => toast.push('Não foi possível copiar.', 'error'));
+    void copyText(plainAnswer(article)).then((copied) =>
+      copied ? toast.push('Resposta copiada. Revise antes de enviar ao cliente.', 'success') : toast.push('Não foi possível copiar. Selecione o texto e copie manualmente.', 'error'),
+    );
   };
 
   const item = (article: HelpArticle, from: Source, label?: string) => {

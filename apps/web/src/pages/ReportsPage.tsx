@@ -511,7 +511,11 @@ function CustomersReportSection({ period }: { period: Period }) {
       <Card title={words.Many} flush>
         <QueryState loading={false} error={report.error} onRetry={() => void report.refetch()} />
       </Card>
-    ) : null;
+    ) : (
+      <Card title={words.Many} flush>
+        <QueryState loading error={null} />
+      </Card>
+    );
   }
 
   if (data.customers === 0) {
@@ -559,7 +563,7 @@ function CustomersReportSection({ period }: { period: Period }) {
         {showDaily && (
           <div className="stack stack--tight" style={{ marginTop: 18 }}>
             <div className="strong">{words.reportValue} por {by}{data.range.from === null ? ' (último ano)' : ''}</div>
-            <div className="customer-days" role="img" aria-label={`${words.reportValue} por ${by} no período`}>
+            <div className="customer-days" aria-hidden="true">
               {days.map((day) => (
                 <div
                   key={day.key}
@@ -569,6 +573,17 @@ function CustomersReportSection({ period }: { period: Period }) {
                 />
               ))}
             </div>
+            <table className="sr-only">
+              <caption>{words.reportValue} por {by}</caption>
+              <tbody>
+                {days.map((day) => (
+                  <tr key={day.key}>
+                    <th scope="row">{day.title}</th>
+                    <td>{fmtMoney(day.value, currency)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
             <div className="row row--between caption">
               <span>{days[0]?.label ?? ''}</span>
               <span>{days[days.length - 1]?.label ?? ''}</span>

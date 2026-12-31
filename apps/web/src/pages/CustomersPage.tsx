@@ -1,8 +1,8 @@
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
-import { ApiError, api, errorMessage } from '../api/client';
+import { ApiError, api } from '../api/client';
 import type { CustomerDetail, Movement, Page } from '../api/types';
 import { Icon } from '../components/Icon';
 import { PeriodPicker } from '../components/PeriodPicker';
@@ -21,10 +21,12 @@ import {
   SearchInput,
   Tile,
   useToast,
+  CancelButton,
 } from '../components/ui';
 import { maskDocument, maskPhone, useCustomers, whatsappLink, type CustomerSort } from '../lib/customers';
 import { track } from '../lib/analytics';
 import { newId } from '../lib/device';
+import { checkEmail, focusFirstError, splitServerError } from '../lib/form-errors';
 import { fmtDate, fmtDateTime, fmtInteger, fmtMoney, fmtQuantity, plural } from '../lib/format';
 import { inventoryKeys, useDebounced, useInvalidateInventory } from '../lib/inventory';
 import { periodBounds, periodKey, periodParams, periodText, usePeriodParam } from '../lib/period';
@@ -42,6 +44,9 @@ export function CustomersPage() {
   return customerId ? <CustomerRecord customerId={customerId} /> : <CustomerList />;
 }
 
+const CUSTOMER_FIELDS = ['name', 'phone', 'email', 'document', 'note'] as const;
+type CustomerField = (typeof CUSTOMER_FIELDS)[number];
+
 /** Limite do plano gratuito (null = sem limite). */
 function useCustomerLimit() {
   const { entitlement } = useCurrentWorkspace();
@@ -53,10 +58,28 @@ function useCustomerLimit() {
 function CustomerList() {
   const { workspaceId, base, can, currency, words, internalUse } = useCurrentWorkspace();
   const navigate = useNavigate();
-  const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<CustomerSort>('name');
+  // Busca e ordem na URL: abrir uma ficha e voltar devolve a lista como estava.
+  const [params, setParams] = useSearchParams();
+  const urlSort = params.get('ordem');
+  const sort: CustomerSort = urlSort === 'value' || urlSort === 'recent' ? urlSort : 'name';
+  const [search, setSearch] = useState(params.get('q') ?? '');
+  const setParam = (key: string, value: string) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (value) next.set(key, value);
+        else next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
+  const setSort = (value: CustomerSort) => setParam('ordem', value === 'name' ? '' : value);
   const [creating, setCreating] = useState(false);
   const q = useDebounced(search.trim());
+  useEffect(() => {
+    if (q !== (params.get('q') ?? '')) setParam('q', q);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
   const query = useCustomers(workspaceId, base, { sort, q });
   const { limit, used, atLimit } = useCustomerLimit();
   const canCreate = can('movimentacoes.saida');
@@ -106,7 +129,7 @@ function CustomerList() {
         ) : (
           <div className="customer-limit caption">
             <span>{fmtInteger(used)} de {fmtInteger(limit)} {words.many} no plano gratuito</span>
-            <Meter value={used} max={limit} />
+            <Meter value={used} max={limit} label="Uso do plano gratuito" />
           </div>
         )
       )}
@@ -126,8 +149,8 @@ function CustomerList() {
           </div>
           <Chips label="Ordenar" value={sort} onChange={setSort} items={sorts} />
 
-          <Card flush>
-            {query.isLoading || query.error ? (
+          <Card flush className={query.isPlaceholderData ? 'is-stale' : ''}>
+            {query.isLoading || (query.error && !query.data) ? (
               <QueryState loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()} />
             ) : items.length === 0 ? (
               <Empty icon="search" title={`Nenhum ${words.one} encontrado`}>Confira a busca.</Empty>
@@ -218,6 +241,7 @@ export function CustomerForm({
   const [document, setDocument] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Partial<Record<CustomerField, string>>>({});
   const [limitHit, setLimitHit] = useState(false);
   const [id, setId] = useState(newId);
 
@@ -229,9 +253,12 @@ export function CustomerForm({
     setDocument(customer?.document ?? '');
     setNote(customer?.note ?? '');
     setError(null);
+    setErrors({});
     setLimitHit(false);
     setId(newId());
-  }, [open, customer, initialName]);
+    // Só ao abrir: a ficha se atualiza sozinha e não pode apagar o que está sendo digitado.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, customer?.id, initialName]);
 
   const save = useMutation({
     mutationFn: () => {
@@ -258,22 +285,30 @@ export function CustomerForm({
         setLimitHit(true);
         return;
       }
-      setError(errorMessage(caught));
+      const refused = splitServerError(caught, CUSTOMER_FIELDS);
+      setErrors(refused.fields);
+      setError(refused.message);
+      if (!refused.message) focusFirstError();
     },
   });
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!name.trim()) {
-      setError(`Informe o nome do ${words.one}.`);
+    const found: Partial<Record<CustomerField, string>> = {};
+    if (!name.trim()) found.name = `Informe o nome do ${words.one}.`;
+    const wrongEmail = checkEmail(email);
+    if (wrongEmail) found.email = wrongEmail;
+    setErrors(found);
+    setError(null);
+    if (Object.keys(found).length > 0) {
+      focusFirstError();
       return;
     }
-    setError(null);
     save.mutate();
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={customer ? `Editar ${words.one}` : `Novo ${words.one}`} description={customer ? undefined : 'Só o nome é obrigatório.'}>
+    <Modal open={open} onClose={onClose} busy={save.isPending} guard={!limitHit} title={customer ? `Editar ${words.one}` : `Novo ${words.one}`} description={customer ? undefined : 'Só o nome é obrigatório.'}>
       {limitHit ? (
         <div className="stack">
           <Notice tone="warning" title="Limite do plano gratuito">
@@ -285,27 +320,27 @@ export function CustomerForm({
           </div>
         </div>
       ) : (
-        <form className="stack" onSubmit={submit}>
-          <Field label="Nome">
+        <form className="stack" onSubmit={submit} noValidate>
+          <Field label="Nome" error={errors.name}>
             <input className="input" value={name} onChange={(event) => setName(event.target.value)} maxLength={200} autoFocus required />
           </Field>
           <div className="grid grid--2">
-            <Field label="Telefone" optional>
+            <Field label="Telefone" error={errors.phone} optional>
               <input className="input" type="tel" inputMode="tel" value={phone} onChange={(event) => setPhone(maskPhone(event.target.value))} placeholder="(11) 91234-5678" maxLength={40} />
             </Field>
-            <Field label="E-mail" optional>
+            <Field label="E-mail" error={errors.email} check={checkEmail} optional>
               <input className="input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={200} />
             </Field>
           </div>
-          <Field label={words.document} optional>
+          <Field label={words.document} error={errors.document} optional>
             <input className="input" inputMode="numeric" value={document} onChange={(event) => setDocument(maskDocument(event.target.value))} maxLength={40} />
           </Field>
-          <Field label="Observação" optional hint={words.noteHint}>
+          <Field label="Observação" error={errors.note} optional hint={words.noteHint}>
             <textarea className="input" rows={3} value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} />
           </Field>
           {error && <Notice tone="error">{error}</Notice>}
           <div className="row row--end">
-            <button type="button" className="btn btn--ghost" onClick={onClose} disabled={save.isPending}>Cancelar</button>
+            <CancelButton disabled={save.isPending} />
             <button type="submit" className="btn btn--primary" disabled={save.isPending}>
               {save.isPending ? 'Salvando…' : customer ? 'Salvar' : 'Cadastrar'}
             </button>
@@ -464,7 +499,7 @@ function CustomerRecord({ customerId }: { customerId: string }) {
           subtitle={never ? undefined : capitalize(text)}
           actions={history.data && history.data.total > 0 ? <Link to={historyLink} className="btn btn--ghost btn--sm">Ver no Histórico</Link> : undefined}
         >
-          {history.isLoading || history.error ? (
+          {history.isLoading || (history.error && !history.data) ? (
             <QueryState loading={history.isLoading} error={history.error} onRetry={() => void history.refetch()} />
           ) : (history.data?.items.length ?? 0) === 0 ? (
             never ? (

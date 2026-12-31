@@ -170,6 +170,8 @@ export function HistoryPage() {
     }
   };
 
+  const customers = useCustomers(workspaceId, base, { enabled: allowed });
+
   if (!allowed) {
     return (
       <div className="page">
@@ -187,7 +189,6 @@ export function HistoryPage() {
   const total = list.data?.total ?? 0;
   // O filtro por cliente só aparece para quem tem clientes: sem cadastro, a
   // tela fica exatamente como era.
-  const customers = useCustomers(workspaceId, base, { enabled: allowed });
   const customerItems = customers.data?.items ?? [];
   const customerName = customerItems.find((item) => item.id === customerId)?.name ?? items.find((item) => item.customerId === customerId)?.customerName ?? null;
 
@@ -334,6 +335,11 @@ export function HistoryPage() {
       <Card flush>
         {list.isLoading || (list.error && !list.data) ? (
           <QueryState loading={list.isLoading} error={list.error} onRetry={() => void list.refetch()} />
+        ) : items.length === 0 && total > 0 ? (
+          <>
+            <QueryState loading error={null} />
+            <Pagination page={page} pageSize={PAGE_SIZE} total={total} onPage={(next) => update({ pagina: next > 1 ? String(next) : null }, false)} />
+          </>
         ) : items.length === 0 ? (
           filtered ? (
             <Empty icon="search" title="Nenhuma movimentação encontrada" actions={<button type="button" className="btn btn--secondary btn--sm" onClick={clearFilters}>Limpar filtros</button>}>

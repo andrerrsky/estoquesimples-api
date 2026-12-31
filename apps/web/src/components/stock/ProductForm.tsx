@@ -8,6 +8,7 @@ import { markFirstProduct } from '../../lib/attribution';
 import { track } from '../../lib/analytics';
 import { newId } from '../../lib/device';
 import { gaEvent } from '../../lib/ga';
+import { focusFirstError, splitServerError } from '../../lib/form-errors';
 import { fmtQuantity, fold, numberInput, parseNumber } from '../../lib/format';
 import { IMAGE_ACCEPT, ImageError, prepareImage, type PreparedImage } from '../../lib/image';
 import { inventoryKeys, useDebounced, useInvalidateInventory } from '../../lib/inventory';
@@ -19,8 +20,8 @@ import { useCurrentWorkspace } from '../../workspace/WorkspaceProvider';
 import { BarcodeScanner } from '../BarcodeScanner';
 import { Icon } from '../Icon';
 import { SuggestInput } from '../SuggestInput';
-import { ConfirmDialog, Drawer, Field, Notice, revealIfHidden, useToast } from '../ui';
-import { BatchFields, batchPayload, EMPTY_BATCH, type BatchInput } from './BatchFields';
+import { CancelButton, ConfirmDialog, Drawer, Field, Notice, revealIfHidden, useToast } from '../ui';
+import { batchError, BatchFields, batchPayload, EMPTY_BATCH, type BatchInput } from './BatchFields';
 
 interface FormState {
   name: string;
@@ -60,6 +61,20 @@ function fromProduct(product: Product): FormState {
 
 type Errors = Partial<Record<keyof FormState, string>>;
 
+/** O maior número que a API aceita nos campos de quantidade e valor. */
+const MAX_NUMBER = 999_999_999;
+
+function numberError(value: string, invalid: string): string | undefined {
+  const parsed = parseNumber(value);
+  if (parsed === null) return undefined;
+  if (Number.isNaN(parsed)) return invalid;
+  if (parsed < 0) return 'Use um número maior ou igual a zero.';
+  if (parsed > MAX_NUMBER) return 'Número grande demais. O máximo é 999.999.999.';
+  return undefined;
+}
+const checkAmount = (value: string) => numberError(value, 'Use só números. Exemplo: 12 ou 2,5');
+const checkMoney = (value: string) => numberError(value, 'Use só números. Exemplo: 19,90');
+
 /** O que a pessoa fez com a foto neste formulário. */
 type PhotoChange = { kind: 'keep' } | { kind: 'new'; prepared: PreparedImage } | { kind: 'remove' };
 
@@ -69,6 +84,18 @@ type PhotoChange = { kind: 'keep' } | { kind: 'new'; prepared: PreparedImage } |
  * fração para itens contados por unidade. Mudar a quantidade na edição vira
  * um ajuste no histórico, e a pessoa é avisada antes de salvar.
  */
+/** Campos em que, numa edição ao mesmo tempo, a API mantém o valor que chegou antes. */
+const MERGED = [
+  ['description', 'a descrição'],
+  ['category', 'a categoria'],
+  ['supplier', 'o fornecedor'],
+  ['location', 'a localização'],
+  ['unit', 'a unidade'],
+  ['sku', 'o SKU'],
+  ['barcode', 'o código de barras'],
+  ['minStock', 'o estoque mínimo'],
+] as const;
+
 export function ProductForm({ open, product, onClose, onSaved }: { open: boolean; product: Product | null; onClose: () => void; onSaved?: (product: Product) => void }) {
   const { workspaceId, base, currency, can, tracksBatches, tracksVehicles, vehiclesEnabled } = useCurrentWorkspace();
   const toast = useToast();
@@ -90,6 +117,8 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
   const [progress, setProgress] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   /** Imagem já enviada nesta sessão: se salvar o produto falhar, o reenvio não repete o upload. */
+  /** Versão do produto que esta edição parte; muda quando outra pessoa salva no meio. */
+  const version = useRef<Product | null>(product);
   const uploaded = useRef<{ blob: Blob; hash: string } | null>(null);
 
   const dropPhoto = (next: PhotoChange) => {
@@ -110,7 +139,13 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
     setServerError(null);
     setAdjustNote('');
     setDraftId(newId());
-  }, [open, product]);
+    // O lote é de cada entrada: o do cadastro anterior não pode ir junto no próximo.
+    setBatch(EMPTY_BATCH);
+    version.current = product;
+    // Só ao abrir ou trocar de produto: a lista se atualiza a cada 15 s e não
+    // pode apagar o que está sendo digitado.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, product?.id]);
 
   const facets = useQuery({ queryKey: inventoryKeys.facets(workspaceId), queryFn: () => api.get<Facets>(`${base}/products/facets`), enabled: open, staleTime: 5_000, refetchOnMount: 'always' });
 
@@ -150,14 +185,13 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
     const minStock = parseNumber(form.minStock) ?? 0;
     if (form.name.trim() === '') next.name = 'Informe o nome do produto.';
     if (quantity === null) next.quantity = 'Informe a quantidade.';
-    else if (Number.isNaN(quantity)) next.quantity = 'Quantidade inválida.';
-    else if (quantity < 0) next.quantity = 'A quantidade não pode ser negativa.';
+    else if (checkAmount(form.quantity)) next.quantity = checkAmount(form.quantity)!;
     else if (isWholeUnit(form.unit) && hasFraction(quantity)) next.quantity = fractionMessage(form.unit);
     if (!isValidUnit(form.unit)) next.unit = UNIT_ERROR;
-    if (Number.isNaN(unitValue) || unitValue < 0) next.unitValue = 'Valor inválido.';
-    if (unitCost !== null && (Number.isNaN(unitCost) || unitCost < 0)) next.unitCost = 'Custo inválido.';
-    if (asksWeight && unitWeightKg !== null && (Number.isNaN(unitWeightKg) || unitWeightKg < 0)) next.unitWeightKg = 'Peso inválido.';
-    if (Number.isNaN(minStock) || minStock < 0) next.minStock = 'Quantidade inválida.';
+    if (checkMoney(form.unitValue)) next.unitValue = checkMoney(form.unitValue)!;
+    if (checkMoney(form.unitCost)) next.unitCost = checkMoney(form.unitCost)!;
+    if (asksWeight && checkAmount(form.unitWeightKg)) next.unitWeightKg = checkAmount(form.unitWeightKg)!;
+    if (checkAmount(form.minStock)) next.minStock = checkAmount(form.minStock)!;
     setErrors(next);
     return { ok: Object.keys(next).length === 0, quantity: quantity ?? 0, unitValue, unitCost, unitWeightKg: unitWeightKg || null, minStock };
   };
@@ -181,6 +215,26 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
     event.preventDefault();
     setDragging(false);
     void choosePhoto(event.dataTransfer.files[0]);
+  };
+
+  /**
+   * Outra pessoa salvou o mesmo produto antes: a edição passa a partir da
+   * versão nova, com o que foi digitado aqui intacto. Os campos que não foram
+   * mexidos acompanham o que está no servidor.
+   */
+  const takeCurrentVersion = async () => {
+    const before = version.current;
+    if (!before) return;
+    try {
+      const current = await api.get<Product>(`${base}/products/${before.id}`);
+      const old = fromProduct(before);
+      const fresh = fromProduct(current);
+      setForm((mine) => Object.fromEntries(Object.entries(mine).map(([key, value]) => [key, value === old[key as keyof FormState] ? fresh[key as keyof FormState] : value])) as unknown as FormState);
+      version.current = current;
+      setServerError('Este produto foi alterado por outra pessoa agora há pouco. Trouxemos a versão atual e mantivemos o que você digitou. Confira e salve de novo.');
+    } catch {
+      setServerError('Este produto foi alterado por outra pessoa e não deu para buscar a versão atual. Confira a internet e salve de novo.');
+    }
   };
 
   const save = useMutation({
@@ -224,28 +278,29 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
           ...(tracksBatches && values.quantity > 0 ? batchPayload(batch) : {}),
         });
       }
+      const from = version.current ?? product;
       const changes: Record<string, unknown> = {};
       const original: Record<string, string | number | null> = {};
       for (const [key, value] of Object.entries(fields)) {
-        const before = product[key as keyof Product] as string | number | null;
+        const before = from[key as keyof Product] as string | number | null;
         if ((before ?? null) !== (value ?? null)) {
           changes[key] = value;
           original[key] = before ?? null;
         }
       }
-      if (photoHash !== undefined && photoHash !== product.photoHash) {
+      if (photoHash !== undefined && photoHash !== from.photoHash) {
         changes['photoHash'] = photoHash;
-        original['photoHash'] = product.photoHash ?? null;
+        original['photoHash'] = from.photoHash ?? null;
       }
-      const quantityChanged = values.quantity !== product.quantity;
+      const quantityChanged = values.quantity !== from.quantity;
       return api.patch<Product>(`${base}/products/${product.id}`, {
-        rev: product.rev,
+        rev: from.rev,
         changes,
         base: original,
         ...(quantityChanged ? { quantity: { target: values.quantity, ...(adjustNote.trim() ? { note: adjustNote.trim() } : {}) } } : {}),
       });
     },
-    onSuccess: (saved) => {
+    onSuccess: (saved, sent) => {
       invalidate();
       const events = productSavedEvents(!product, saved as Partial<CreatedProduct>);
       track(events.track);
@@ -253,7 +308,16 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
         gaEvent(events.ga);
         markFirstProduct();
       }
-      toast.success(product ? 'Produto atualizado.' : 'Produto cadastrado.');
+      // Duas pessoas no mesmo campo ao mesmo tempo: nos campos descritivos fica
+      // o que já estava no servidor. A pessoa precisa saber que o dela não entrou.
+      const kept = product
+        ? MERGED.filter(([key]) => {
+            const typed = key === 'minStock' ? sent.minStock : form[key].trim();
+            return (typed || null) !== (product[key] || null) && (typed || null) !== (saved[key] || null);
+          }).map(([, label]) => label)
+        : [];
+      if (kept.length > 0) toast.push(`Salvo, mas outra pessoa mudou ${kept.join(' e ')} ao mesmo tempo e ficou o valor dela. Confira o produto.`, { tone: 'error' });
+      else toast.success(product ? 'Produto atualizado.' : 'Produto cadastrado.');
       onSaved?.(saved);
       onClose();
     },
@@ -267,14 +331,18 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
       }
       if (error instanceof ApiError && error.code === 'DUPLICATE_NAME') {
         setErrors((current) => ({ ...current, name: 'Já existe um produto com este nome.' }));
+        focusFirstError();
         return;
       }
       if (error instanceof ApiError && error.code === 'SYNC_CONFLICT') {
         invalidate();
-        setServerError(`${error.message} Feche e abra o produto de novo para ver a versão atual.`);
+        void takeCurrentVersion();
         return;
       }
-      setServerError(errorMessage(error));
+      const refused = splitServerError(error, Object.keys(EMPTY) as Array<keyof FormState>);
+      setErrors((current) => ({ ...current, ...refused.fields }));
+      setServerError(refused.message);
+      if (!refused.message) focusFirstError();
     },
   });
 
@@ -282,16 +350,13 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
     event.preventDefault();
     setServerError(null);
     const result = validate();
+    if (tracksBatches && batchError(batch)) result.ok = false;
     if (!result.ok) {
       // Campo com erro fora da vista (a quantidade fica no meio do formulário): vai até ele.
-      window.setTimeout(() => {
-        const first = document.querySelector('.drawer [aria-invalid="true"], .drawer .field__error');
-        revealIfHidden(first);
-        if (first instanceof HTMLInputElement) first.focus({ preventScroll: true });
-      }, 0);
+      focusFirstError();
       return;
     }
-    if (product && result.quantity !== product.quantity) {
+    if (product && result.quantity !== (version.current ?? product).quantity) {
       setConfirmQuantity(true);
       return;
     }
@@ -313,11 +378,13 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
       <Drawer
         open={open}
         onClose={onClose}
+        busy={save.isPending}
+        dirty={photo.kind !== 'keep'}
         title={editing ? 'Editar produto' : 'Novo produto'}
         subtitle={editing ? product.name : 'Campos com * são obrigatórios'}
         footer={
           <>
-            <button type="button" className="btn btn--ghost" onClick={onClose}>Cancelar</button>
+            <CancelButton disabled={save.isPending} />
             <button type="submit" form={`${listId}-form`} className="btn btn--primary" disabled={save.isPending || preparing}>
               {save.isPending ? (progress !== null ? 'Enviando foto…' : 'Salvando…') : 'Salvar'}
             </button>
@@ -408,19 +475,19 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
 
           <div className="form-section">Estoque e valores</div>
           <div className="form-grid">
-            <Field label={editing ? 'Quantidade em estoque *' : 'Quantidade inicial *'} error={errors.quantity} hint={editing ? (can('movimentacoes.ajuste') ? 'Alterar aqui registra um ajuste no histórico.' : 'Seu papel não permite ajustar a quantidade.') : undefined}>
+            <Field label={editing ? 'Quantidade em estoque *' : 'Quantidade inicial *'} check={checkAmount} error={errors.quantity} hint={editing ? (can('movimentacoes.ajuste') ? 'Alterar aqui registra um ajuste no histórico.' : 'Seu papel não permite ajustar a quantidade.') : undefined}>
               <input className="input num" disabled={editing && !can('movimentacoes.ajuste')} value={form.quantity} onChange={(event) => set('quantity')(event.target.value)} inputMode="decimal" placeholder="0" aria-invalid={errors.quantity ? true : undefined} />
             </Field>
             <Field label="Unidade" error={errors.unit}>
               <SuggestInput value={form.unit} onChange={set('unit')} maxLength={30} options={units} invalid={!!errors.unit} />
             </Field>
-            <Field label="Valor unitário" error={errors.unitValue}>
+            <Field label="Valor unitário" check={checkMoney} error={errors.unitValue}>
               <div className="input-affix">
                 <span className="input-affix__label">{currency}</span>
                 <input className="input num" value={form.unitValue} onChange={(event) => set('unitValue')(event.target.value)} inputMode="decimal" placeholder="0,00" />
               </div>
             </Field>
-            <Field label="Preço de custo" optional error={errors.unitCost} hint={margin ?? 'Quanto você paga por unidade. Usado para calcular margem e lucro.'}>
+            <Field label="Preço de custo" check={checkMoney} optional error={errors.unitCost} hint={margin ?? 'Quanto você paga por unidade. Usado para calcular margem e lucro.'}>
               <div className="input-affix">
                 <span className="input-affix__label">{currency}</span>
                 <input className="input num" value={form.unitCost} onChange={(event) => set('unitCost')(event.target.value)} inputMode="decimal" placeholder="0,00" aria-invalid={errors.unitCost ? true : undefined} />
@@ -431,7 +498,7 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
                 <input className="input num" value={form.unitWeightKg} onChange={(event) => set('unitWeightKg')(event.target.value)} inputMode="decimal" placeholder="0" aria-invalid={errors.unitWeightKg ? true : undefined} />
               </Field>
             )}
-            <Field label="Estoque mínimo" error={errors.minStock} hint="Avisa quando o estoque chegar a este número.">
+            <Field label="Estoque mínimo" check={checkAmount} error={errors.minStock} hint="Avisa quando o estoque chegar a este número.">
               <input className="input num" value={form.minStock} onChange={(event) => set('minStock')(event.target.value)} inputMode="decimal" placeholder="0" />
             </Field>
           </div>
@@ -439,7 +506,7 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
           {!product && tracksBatches && (
             <>
               <div className="form-section">Lote e validade</div>
-              <BatchFields value={batch} onChange={setBatch} />
+              <BatchFields value={batch} onChange={setBatch} error={batchError(batch)} />
             </>
           )}
 

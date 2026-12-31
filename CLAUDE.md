@@ -147,6 +147,7 @@ sem campanha.
 | Blog | [docs/blog.md](docs/blog.md) |
 | Login com Google na web | [docs/login-google.md](docs/login-google.md) |
 | Erros de produção (Admin › Erros) | [docs/erros.md](docs/erros.md) |
+| Revisão de UX, erros e desempenho (31/12/2026) e o que telas novas precisam usar | [docs/REVISAO-UX-2026-12.md](docs/REVISAO-UX-2026-12.md) · [docs/web-app.md](docs/web-app.md) (última seção) |
 | Segurança, privacidade, backup, chaves | [docs/seguranca.md](docs/seguranca.md) |
 | Arquitetura, entidades, autorização, regras invioláveis | [AGENTS.md](AGENTS.md) |
 | App Android por dentro | [apps/android/AGENTS.md](apps/android/AGENTS.md) |

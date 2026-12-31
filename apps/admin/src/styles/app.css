@@ -571,7 +571,8 @@ code,
   width: 16px;
   height: 16px;
 }
-.btn:disabled {
+.btn:disabled,
+.btn.is-disabled {
   cursor: not-allowed;
   opacity: 0.55;
 }
@@ -622,6 +623,21 @@ code,
 }
 .btn--block {
   width: 100%;
+}
+/* Escolher arquivo: o campo real fica invisível, mas recebe o foco do teclado. */
+.file-button {
+  position: relative;
+}
+.file-button input[type='file'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+.file-button:focus-within {
+  box-shadow: var(--focus-ring);
 }
 .btn--link {
   background: none;
@@ -761,12 +777,46 @@ code,
   position: sticky;
   top: 0;
 }
-.table th.sortable {
+/* Ordenar é um botão dentro do cabeçalho, para funcionar pelo teclado. */
+.th-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
   cursor: pointer;
-  user-select: none;
 }
-.table th.sortable:hover {
+.th-sort:hover {
   color: var(--brand);
+}
+/* O link (ou botão) da linha: parece a célula, mas recebe foco e abre em outra aba. */
+.row-link {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.row-link:hover {
+  text-decoration: none;
+}
+.row-link:hover .cell-main {
+  color: var(--brand);
+}
+.table-alert {
+  padding: 12px var(--card-padding);
 }
 .table tbody tr:last-child td {
   border-bottom: none;
@@ -857,6 +907,16 @@ code,
 }
 .list__item:last-child {
   border-bottom: none;
+}
+.list__item--link {
+  color: inherit;
+  text-decoration: none;
+}
+.list__item--link:hover {
+  text-decoration: none;
+}
+.list__item--link:hover .list__title {
+  color: var(--brand);
 }
 .list__main {
   flex: 1;
@@ -1029,6 +1089,10 @@ code,
   border-color: var(--success);
   color: #135a2c;
 }
+.notice__body {
+  flex: 1;
+  min-width: 0;
+}
 .notice__title {
   font-weight: 700;
 }
@@ -1042,6 +1106,13 @@ code,
   flex-direction: column;
   align-items: center;
   gap: 10px;
+}
+.empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
 }
 .empty__icon {
   width: 56px;
@@ -1177,6 +1248,35 @@ code,
   display: flex;
   gap: 10px;
   align-items: center;
+}
+.toasts__group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.toast__close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin: -6px -8px -6px auto;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.toast__close:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.toast__close:focus-visible {
+  box-shadow: inset 0 0 0 2px #fff;
+}
+.toast__close svg {
+  width: 16px;
+  height: 16px;
 }
 .toast--error {
   background: var(--error);
@@ -1512,10 +1612,14 @@ code,
     width: min(300px, 86vw);
     z-index: 60;
     transform: translateX(-100%);
-    transition: transform 180ms ease;
+    /* Fechado, o menu sai também do teclado e do leitor de tela. */
+    visibility: hidden;
+    transition: transform 180ms ease, visibility 0s linear 180ms;
   }
   .sidebar.open {
     transform: translateX(0);
+    visibility: visible;
+    transition: transform 180ms ease, visibility 0s;
   }
   .sidebar-scrim {
     position: fixed;
@@ -2305,4 +2409,55 @@ code,
 }
 .infotip__pop p + p {
   margin-top: 6px;
+}
+
+/* --------------------------------------------------------------------------
+   Toque (celular): no fim do arquivo para valer sobre as versões pequenas.
+   16 px evita que o iPhone aproxime a tela ao focar um campo; 44 px é o
+   tamanho mínimo confortável para o dedo.
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 860px) {
+  .input,
+  .select,
+  .textarea,
+  .select.select--sm,
+  .help__input,
+  .topbar__search input {
+    font-size: 16px;
+  }
+  .input,
+  .select,
+  .btn,
+  .chip,
+  .tab,
+  .topbar__search input {
+    min-height: 44px;
+  }
+  .btn--link {
+    min-height: 0;
+  }
+  .btn--icon,
+  .password-input__toggle,
+  .toast__close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .password-input .input {
+    padding-right: 52px;
+  }
+  .checkbox {
+    min-height: 44px;
+  }
+  .filters .input,
+  .filters .select,
+  .filters .input--search {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .toasts {
+    left: 16px;
+    right: 16px;
+    bottom: 16px;
+  }
 }

@@ -2501,6 +2501,16 @@ button {
   color: var(--text-muted);
   text-align: center;
 }
+/* Link no meio do texto: só a cor não basta para reconhecer. */
+.google-signin__note a,
+.auth__form .caption a,
+.auth__form > .muted a {
+  text-decoration: underline;
+}
+.is-stale {
+  opacity: 0.6;
+  transition: opacity var(--transition);
+}
 
 /* --------------------------------------------------------------------------
    Entrada e cadastro sem marca de empresa (.auth--home): o mesmo visual da
@@ -2617,5 +2627,46 @@ button {
 @media (max-height: 760px) {
   .auth__art {
     display: none;
+  }
+}
+
+/* No fim da folha: vale sobre os tamanhos de cada componente. */
+@media (hover: none) and (pointer: coarse) {
+  /* Dedo precisa de 44 px; com mouse, o tamanho compacto continua. */
+  .btn,
+  .btn--sm,
+  .chip,
+  .tab,
+  .menu__item,
+  .checkbox,
+  .range-cal__nav,
+  .range-cal__day,
+  .input--sm,
+  .select--sm {
+    min-height: 44px;
+  }
+  .icon-btn,
+  .toast__close,
+  .range-cal__nav {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .topbar__brand,
+  .auth__mobile-brand,
+  .comece__login,
+  .link-button,
+  .auth__form a:not(.btn, p a, .google-signin__note a) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  /* O círculo continua do mesmo tamanho; só a área de toque cresce. */
+  .avatar--btn {
+    position: relative;
+  }
+  .avatar--btn::after {
+    content: '';
+    position: absolute;
+    inset: -5px;
   }
 }

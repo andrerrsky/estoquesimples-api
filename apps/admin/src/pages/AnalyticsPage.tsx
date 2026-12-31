@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 
 import { api, type SeriesPoint } from '../api/client';
 import { Funnel, HorizontalBars, LineChart, RetentionGrid, SERIES_COLORS } from '../charts/charts';
-import { Card, Chips, Empty, Notice, PageHeader, PlatformBadge, Skeleton, StatTile } from '../components/ui';
+import { Card, Chips, Empty, Notice, PageHeader, PlatformBadge, QueryError, StatTile, Waiting } from '../components/ui';
 import { deltaRatio, fmtNumber } from '../lib/format';
 import { useListParams } from '../lib/hooks';
 import { eventDomain, PLATFORM_FILTER, PLATFORM_LABEL } from '../lib/labels';
@@ -93,8 +93,8 @@ export function AnalyticsPage() {
         subtitle="Quem usa, o que usa e como evolui. Combina eventos do app Android e da web com os marcos que a API registra."
         actions={
           <div className="row" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-            <Chips value={platform} onChange={(next) => set({ platform: next })} items={PLATFORM_FILTER} />
-            <Chips value={days} onChange={(next) => set({ days: next })} items={RANGES} />
+            <Chips label="Plataforma" value={platform} onChange={(next) => set({ platform: next })} items={PLATFORM_FILTER} />
+            <Chips label="Período" value={days} onChange={(next) => set({ days: next })} items={RANGES} />
           </div>
         }
       />
@@ -110,20 +110,22 @@ export function AnalyticsPage() {
         </Notice>
       )}
 
-      <div className="grid grid--tiles">
+      <QueryError query={[summary, metrics, funnel, retention]} title="Não foi possível carregar parte dos números" />
+
+      {(summary.data || !summary.error) && <div className="grid grid--tiles">
         <StatTile label="Ativos hoje" value={fmtNumber(summary.data?.active.dau)} foot={`com atividade nas últimas 24h${scope}`} />
         <StatTile label="Ativos na semana" value={fmtNumber(summary.data?.active.wau)} foot={`últimos 7 dias${scope}`} />
         <StatTile label="Ativos no mês" value={fmtNumber(summary.data?.active.mau)} foot={`últimos 30 dias${scope}`} />
         <StatTile label="Aderência" value={summary.data && summary.data.active.mau > 0 ? `${Math.round((summary.data.active.dau / summary.data.active.mau) * 100)}%` : '—'} foot="DAU ÷ MAU: quantos do mês voltam por dia" hint="Acima de 20% é um produto de uso diário." />
-        <StatTile label="Eventos no período" value={fmtNumber(totalEvents)} foot={`${fmtNumber(appEvents.reduce((sum, event) => sum + event.events, 0))} enviados pelos clientes${scope}`} />
-      </div>
+        <StatTile label="Eventos no período" value={summary.data ? fmtNumber(totalEvents) : '—'} foot={`${fmtNumber(appEvents.reduce((sum, event) => sum + event.events, 0))} enviados pelos clientes${scope}`} />
+      </div>}
 
       <div className="grid grid--2">
         <Card title="Usuários ativos" subtitle={`Por ${granularity === 'day' ? 'dia' : granularity === 'week' ? 'semana' : 'mês'}${scope}`}>
-          {summary.data ? <LineChart series={[{ key: 'active', label: 'Ativos', points: summary.data.series.activeUsers }]} granularity={granularity} /> : <Skeleton lines={5} />}
+          {summary.data ? <LineChart series={[{ key: 'active', label: 'Ativos', points: summary.data.series.activeUsers }]} granularity={granularity} /> : <Waiting query={summary} lines={5} />}
         </Card>
         <Card title="Eventos registrados" subtitle={platformName ? `Eventos atribuídos a ${platformName}` : 'Volume total: app, web e API'}>
-          {summary.data ? <LineChart series={[{ key: 'events', label: 'Eventos', points: summary.data.series.events, color: SERIES_COLORS[1] }]} granularity={granularity} /> : <Skeleton lines={5} />}
+          {summary.data ? <LineChart series={[{ key: 'events', label: 'Eventos', points: summary.data.series.events, color: SERIES_COLORS[1] }]} granularity={granularity} /> : <Waiting query={summary} lines={5} />}
         </Card>
       </div>
 
@@ -160,7 +162,7 @@ export function AnalyticsPage() {
             </div>
           )
         ) : (
-          <Skeleton lines={3} />
+          <Waiting query={summary} lines={3} />
         )}
         <p className="caption" style={{ marginTop: 10 }}>Quem usa o app e a web conta nas duas linhas. Eventos da API entram na plataforma quando registram de onde vieram (cadastro, login, convite, contratação pela web).</p>
       </Card>
@@ -184,13 +186,13 @@ export function AnalyticsPage() {
             })}
           </div>
         ) : (
-          <Skeleton lines={4} />
+          <Waiting query={metrics} lines={4} />
         )}
       </Card>
 
       <div className="grid grid--2">
         <Card title="Funil" subtitle={platformName ? `Pessoas que usam ${platformName}, da abertura à assinatura` : 'Da abertura do app à assinatura, no período'}>
-          {funnel.data ? <Funnel steps={funnel.data.steps} /> : <Skeleton lines={5} />}
+          {funnel.data ? <Funnel steps={funnel.data.steps} /> : <Waiting query={funnel} lines={5} />}
           <p className="caption" style={{ marginTop: 12 }}>
             “Abriu o app” depende do evento enviado pelo cliente; as demais etapas usam também as tabelas de cadastro, empresa, carga e assinatura. “Assinou” conta compras do Google Play e contratações da web já pagas.
             {platformName && <> Com recorte, o funil é o das contas que têm aparelho (ou navegador) registrado em {platformName}: quem usa as duas plataformas aparece nos dois funis, e conta sem aparelho registrado, em nenhum.</>}
@@ -198,7 +200,7 @@ export function AnalyticsPage() {
           </p>
         </Card>
         <Card title="Retenção semanal" subtitle={`Das contas criadas em cada semana, quantas voltaram nas semanas seguintes${platformName ? ' (todas as plataformas: não recortada)' : ''}`}>
-          {retention.data ? <RetentionGrid cohorts={retention.data.cohorts} weeks={retention.data.weeks} /> : <Skeleton lines={5} />}
+          {retention.data ? <RetentionGrid cohorts={retention.data.cohorts} weeks={retention.data.weeks} /> : <Waiting query={retention} lines={5} />}
         </Card>
       </div>
 
@@ -221,7 +223,7 @@ export function AnalyticsPage() {
               />
             )
           ) : (
-            <Skeleton lines={6} />
+            <Waiting query={summary} lines={6} />
           )}
           {seriesEvent && (
             <div style={{ marginTop: 16 }}>
@@ -229,7 +231,8 @@ export function AnalyticsPage() {
                 <span className="strong small"><code>{seriesEvent}</code> · usuários distintos</span>
                 <button type="button" className="btn btn--link small" onClick={() => setSeriesEvent(null)}>fechar</button>
               </div>
-              {eventSeries.data ? <LineChart series={[{ key: seriesEvent, label: 'Usuários', points: eventSeries.data.points }]} height={160} granularity={granularity} /> : <Skeleton lines={3} />}
+              <QueryError query={eventSeries} title="Não foi possível carregar a série" />
+              {eventSeries.data ? <LineChart series={[{ key: seriesEvent, label: 'Usuários', points: eventSeries.data.points }]} height={160} granularity={granularity} /> : <Waiting query={eventSeries} lines={3} />}
             </div>
           )}
         </Card>
@@ -242,7 +245,7 @@ export function AnalyticsPage() {
                 <HorizontalBars items={summary.data.topScreens.map((screen) => ({ label: screen.screen, value: screen.views, hint: `${fmtNumber(screen.users)} pessoa(s)` }))} color={SERIES_COLORS[2]} />
               )
             ) : (
-              <Skeleton />
+              <Waiting query={summary} />
             )}
           </Card>
           <Card title="Versões em uso" subtitle={`Aparelhos e navegadores vistos nos últimos 30 dias${scope}`}>
@@ -256,7 +259,7 @@ export function AnalyticsPage() {
                 </div>
               </>
             ) : (
-              <Skeleton />
+              <Waiting query={summary} />
             )}
           </Card>
         </div>

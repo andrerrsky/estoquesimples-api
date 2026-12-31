@@ -1,21 +1,27 @@
 import {
+  cloneElement,
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
   type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactElement,
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 import { ApiError } from '../api/client';
 import { fmtNumber, fmtRelative, fmtDateTime } from '../lib/format';
+import { withListSearch } from '../lib/hooks';
 import { PLATFORM_LABEL, PLATFORM_TONE, SUBSCRIPTION_PROVIDER, type Tone } from '../lib/labels';
 import { Icon, type IconName } from './Icon';
+import { lockScroll, trapFocus, useEscapeLayer } from './overlay';
 
 // ---------------------------------------------------------------------------
 // Toasts
@@ -33,23 +39,48 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const counter = useRef(0);
 
-  const push = useCallback((message: string, tone: Toast['tone'] = 'default') => {
-    const id = (counter.current += 1);
-    setToasts((current) => [...current, { id, message, tone }]);
-    window.setTimeout(() => setToasts((current) => current.filter((toast) => toast.id !== id)), 4500);
-  }, []);
+  const close = useCallback((id: number) => setToasts((current) => current.filter((toast) => toast.id !== id)), []);
+
+  const push = useCallback(
+    (message: string, tone: Toast['tone'] = 'default') => {
+      const id = (counter.current += 1);
+      // O mesmo erro repetido não empilha: fica só o mais recente.
+      setToasts((current) => [...current.filter((toast) => tone !== 'error' || toast.tone !== 'error' || toast.message !== message), { id, message, tone }]);
+      // Erro fica até a pessoa fechar: quem olhou para o lado não pode achar
+      // que a ação deu certo.
+      if (tone !== 'error') window.setTimeout(() => close(id), 4500);
+    },
+    [close],
+  );
 
   const value = useMemo(() => ({ push }), [push]);
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="toasts" role="status" aria-live="polite">
-        {toasts.map((toast) => (
-          <div key={toast.id} className={`toast ${toast.tone === 'default' ? '' : `toast--${toast.tone}`}`}>
-            <Icon name={toast.tone === 'error' ? 'alert' : toast.tone === 'success' ? 'check' : 'info'} size={16} />
-            {toast.message}
-          </div>
-        ))}
+      <div className="toasts">
+        <div className="toasts__group" role="alert">
+          {toasts
+            .filter((toast) => toast.tone === 'error')
+            .map((toast) => (
+              <div key={toast.id} className="toast toast--error">
+                <Icon name="alert" size={16} />
+                <span>{toast.message}</span>
+                <button type="button" className="toast__close" onClick={() => close(toast.id)} aria-label="Fechar aviso">
+                  <Icon name="x" size={16} />
+                </button>
+              </div>
+            ))}
+        </div>
+        <div className="toasts__group" role="status">
+          {toasts
+            .filter((toast) => toast.tone !== 'error')
+            .map((toast) => (
+              <div key={toast.id} className={`toast ${toast.tone === 'success' ? 'toast--success' : ''}`}>
+                <Icon name={toast.tone === 'success' ? 'check' : 'info'} size={16} />
+                {toast.message}
+              </div>
+            ))}
+        </div>
       </div>
     </ToastContext.Provider>
   );
@@ -68,6 +99,175 @@ export function errorMessage(error: unknown): string {
   }
   if (error instanceof Error) return error.message;
   return 'Algo deu errado.';
+}
+
+/** Mensagem da API para um campo do formulário (`details[].field`). */
+export function fieldError(error: unknown, field: string): string | undefined {
+  if (!(error instanceof ApiError)) return undefined;
+  const messages = error.details.filter((detail) => detail.field === field || detail.field?.startsWith(`${field}.`)).map((detail) => detail.message);
+  return messages.length > 0 ? messages.join(' ') : undefined;
+}
+
+/** Erro de validação da própria tela, no mesmo formato do da API: aparece no campo. */
+export function invalidField(field: string, message: string): ApiError {
+  return new ApiError(400, { error: { code: 'VALIDATION_FAILED', message, details: [{ field, message }] } }, message);
+}
+
+/** O que sobra para o rodapé do formulário: `null` quando tudo já aparece nos campos. */
+export function formError(error: unknown, fields: readonly string[]): string | null {
+  if (!error) return null;
+  if (error instanceof ApiError && error.details.length > 0) {
+    const rest = error.details.filter((detail) => !fields.some((field) => detail.field === field || detail.field?.startsWith(`${field}.`)));
+    return rest.length > 0 ? rest.map((detail) => detail.message).join(' ') : null;
+  }
+  return errorMessage(error);
+}
+
+/** O registro não existe (404), diferente de não ter conseguido carregar. */
+export function isNotFound(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404;
+}
+
+/** O que a tela precisa de uma consulta para mostrar a falha (react-query). */
+export interface QueryLike {
+  data: unknown;
+  error: unknown;
+  isFetching: boolean;
+  refetch: () => unknown;
+}
+
+/**
+ * Falha ao carregar, com "Tentar de novo". Se já havia dados na tela, eles
+ * ficam e isto vira um aviso curto; sem erro, não mostra nada. Aceita várias
+ * consultas da mesma área e repete só as que falharam.
+ */
+export function QueryError({ query, title = 'Não foi possível carregar' }: { query: QueryLike | QueryLike[]; title?: string }) {
+  const failed = (Array.isArray(query) ? query : [query]).filter((item) => item.error);
+  const first = failed[0];
+  if (!first) return null;
+  return (
+    <LoadError
+      title={title}
+      error={first.error}
+      stale={failed.every((item) => item.data !== undefined)}
+      busy={failed.some((item) => item.isFetching)}
+      onRetry={() => failed.forEach((item) => void item.refetch())}
+    />
+  );
+}
+
+export function LoadError({ title = 'Não foi possível carregar', error, stale, busy, onRetry }: { title?: string; error: unknown; stale?: boolean; busy?: boolean; onRetry?: () => void }) {
+  return (
+    <div className="notice notice--error" role="alert">
+      <Icon name="alert" />
+      <div className="notice__body">
+        <div className="notice__title">{stale ? 'Não foi possível atualizar: os dados abaixo podem estar antigos' : title}</div>
+        <div>{errorMessage(error)}</div>
+      </div>
+      {onRetry && (
+        <button type="button" className="btn btn--ghost btn--sm" onClick={onRetry} disabled={busy}>
+          {busy ? 'Tentando…' : 'Tentar de novo'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Campo com rótulo, dica e erro ligados ao controle, para o leitor de tela
+ * dizer o erro junto com o campo.
+ */
+export function Field({
+  label,
+  hint,
+  error,
+  children,
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  error?: string | null;
+  children: ReactElement<{ 'aria-invalid'?: boolean; 'aria-describedby'?: string }>;
+}) {
+  const id = useId();
+  const described = [error ? `${id}-erro` : null, hint ? `${id}-dica` : null].filter(Boolean).join(' ') || undefined;
+  return (
+    <label className="field">
+      <span className="field__label">{label}</span>
+      {cloneElement(children, { 'aria-invalid': error ? true : undefined, 'aria-describedby': described })}
+      {error && (
+        <span className="field__error" id={`${id}-erro`} role="alert">
+          {error}
+        </span>
+      )}
+      {hint && (
+        <span className="field__hint" id={`${id}-dica`}>
+          {hint}
+        </span>
+      )}
+    </label>
+  );
+}
+
+/**
+ * Número digitado como texto: enquanto se digita nada é corrigido (apagar o
+ * "1" de "12" não pode virar outro número). O limite vale ao sair do campo.
+ */
+export function NumberInput({
+  value,
+  onChange,
+  min,
+  max,
+  className = 'input',
+  ...rest
+}: {
+  value: number;
+  onChange: (value: number) => void;
+  min: number;
+  max: number;
+  className?: string;
+  style?: React.CSSProperties;
+  disabled?: boolean;
+  'aria-label'?: string;
+  'aria-invalid'?: boolean;
+  'aria-describedby'?: string;
+}) {
+  const [text, setText] = useState(String(value));
+  const shown = useRef(value);
+  useEffect(() => {
+    if (value === shown.current) return;
+    shown.current = value;
+    setText(String(value));
+  }, [value]);
+
+  const report = (next: number) => {
+    shown.current = next;
+    if (next !== value) onChange(next);
+  };
+  const settle = () => {
+    const parsed = text.trim() === '' ? Number.NaN : Number(text);
+    const next = Number.isFinite(parsed) ? Math.min(max, Math.max(min, Math.round(parsed))) : value;
+    setText(String(next));
+    report(next);
+  };
+  return (
+    <input
+      {...rest}
+      className={className}
+      type="text"
+      inputMode="numeric"
+      value={text}
+      onChange={(event) => {
+        const digits = event.target.value.replace(/\D/g, '');
+        setText(digits);
+        const parsed = Number(digits);
+        if (digits !== '' && parsed >= min && parsed <= max) report(parsed);
+      }}
+      onBlur={settle}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') settle();
+      }}
+    />
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -92,7 +292,7 @@ export function PageHeader({
           {crumbs.map((crumb, index) => (
             <span key={`${crumb.label}-${index}`} className="row" style={{ gap: 6 }}>
               {index > 0 && <Icon name="chevronRight" size={14} />}
-              {crumb.to ? <Link to={crumb.to}>{crumb.label}</Link> : <span>{crumb.label}</span>}
+              {crumb.to ? <Link to={withListSearch(crumb.to)}>{crumb.label}</Link> : <span>{crumb.label}</span>}
             </span>
           ))}
         </nav>
@@ -237,15 +437,11 @@ export function InfoTip({ children, label = 'Saiba mais' }: { children: ReactNod
     setPos({ top: rect.bottom + 8, left });
   };
   const hide = () => setPos(null);
+  useEscapeLayer(pos !== null, hide);
   useEffect(() => {
     if (!pos) return;
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && hide();
-    window.addEventListener('keydown', onKey);
     window.addEventListener('scroll', hide, true);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', hide, true);
-    };
+    return () => window.removeEventListener('scroll', hide, true);
   }, [pos]);
   return (
     <>
@@ -303,13 +499,33 @@ export function Delta({ value }: { value: number | null }) {
 export function Notice({ tone, title, children }: { tone: 'warning' | 'error' | 'info' | 'success'; title?: string; children: ReactNode }) {
   const icon: IconName = tone === 'success' ? 'check' : tone === 'info' ? 'info' : 'alert';
   return (
-    <div className={`notice notice--${tone}`}>
+    <div className={`notice notice--${tone}`} role={tone === 'error' ? 'alert' : undefined}>
       <Icon name={icon} />
       <div>
         {title && <div className="notice__title">{title}</div>}
         <div>{children}</div>
       </div>
     </div>
+  );
+}
+
+/**
+ * Lista vazia que não acusa falta de dados quando o vazio é do filtro.
+ */
+export function Waiting({ query, lines = 3 }: { query: { error: unknown }; lines?: number }) {
+  return query.error ? <div className="muted">Sem dados agora.</div> : <Skeleton lines={lines} />;
+}
+
+export function NoResults({ onClear, children }: { onClear: () => void; children?: ReactNode }) {
+  return (
+    <Empty icon="search" title="Nada encontrado com estes filtros">
+      {children}
+      <div className="empty__actions">
+        <button type="button" className="btn btn--secondary btn--sm" onClick={onClear}>
+          Limpar filtros
+        </button>
+      </div>
+    </Empty>
   );
 }
 
@@ -357,23 +573,40 @@ export function Time({ value, relative = true }: { value: string | null | undefi
   );
 }
 
+/** Setas, Home e End entre abas ou opções; só a escolhida entra na ordem do Tab. */
+function moveChoice<T extends string>(event: ReactKeyboardEvent<HTMLElement>, items: Array<{ key: T }>, value: T, onChange: (value: T) => void): void {
+  const current = Math.max(0, items.findIndex((item) => item.key === value));
+  const step = { ArrowRight: current + 1, ArrowDown: current + 1, ArrowLeft: current - 1, ArrowUp: current - 1, Home: 0, End: items.length - 1 }[event.key];
+  if (step === undefined) return;
+  event.preventDefault();
+  const index = (step + items.length) % items.length;
+  const next = items[index];
+  if (!next) return;
+  event.currentTarget.querySelectorAll<HTMLElement>('button')[index]?.focus();
+  onChange(next.key);
+}
+
 export function Tabs<T extends string>({
   value,
   onChange,
   items,
+  label,
 }: {
   value: T;
   onChange: (value: T) => void;
   items: Array<{ key: T; label: string; count?: number }>;
+  label?: string;
 }) {
+  const known = items.some((item) => item.key === value);
   return (
-    <div className="tabs" role="tablist">
-      {items.map((item) => (
+    <div className="tabs" role="tablist" aria-label={label} onKeyDown={(event) => moveChoice(event, items, value, onChange)}>
+      {items.map((item, index) => (
         <button
           key={item.key}
           type="button"
           role="tab"
           aria-selected={item.key === value}
+          tabIndex={item.key === value || (!known && index === 0) ? 0 : -1}
           className={`tab ${item.key === value ? 'active' : ''}`}
           onClick={() => onChange(item.key)}
         >
@@ -389,19 +622,23 @@ export function Chips<T extends string>({
   value,
   onChange,
   items,
+  label,
 }: {
   value: T;
   onChange: (value: T) => void;
   items: Array<{ key: T; label: string }>;
+  label?: string;
 }) {
+  const known = items.some((item) => item.key === value);
   return (
-    <div className="chips" role="radiogroup">
-      {items.map((item) => (
+    <div className="chips" role="radiogroup" aria-label={label} onKeyDown={(event) => moveChoice(event, items, value, onChange)}>
+      {items.map((item, index) => (
         <button
           key={item.key}
           type="button"
           role="radio"
           aria-checked={item.key === value}
+          tabIndex={item.key === value || (!known && index === 0) ? 0 : -1}
           className={`chip ${item.key === value ? 'active' : ''}`}
           onClick={() => onChange(item.key)}
         >
@@ -416,41 +653,89 @@ export function Chips<T extends string>({
 // Modal e confirmação
 // ---------------------------------------------------------------------------
 
-export function Modal({
-  open,
-  onClose,
-  title,
-  description,
-  children,
-  wide,
-}: {
-  open: boolean;
+interface ModalProps {
   onClose: () => void;
   title: string;
   description?: ReactNode;
   children: ReactNode;
   wide?: boolean;
-}) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  /** Enviando: nem Esc nem clique fora fecham. */
+  busy?: boolean;
+  /** Há algo digitado: Esc e clique fora perguntam antes de descartar. */
+  dirty?: boolean;
+}
 
-  if (!open) return null;
-  return (
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div className={`modal ${wide ? 'modal--wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+export function Modal({ open, ...props }: ModalProps & { open: boolean }) {
+  // O conteúdo só existe com a janela aberta: foco, rolagem e pilha seguem a montagem.
+  return open ? <ModalLayer {...props} /> : null;
+}
+
+function ModalLayer({ onClose, title, description, children, wide, busy, dirty }: ModalProps) {
+  const dialog = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const [asking, setAsking] = useState(false);
+  // Lido no primeiro desenho, antes de o `autoFocus` de um campo levar o foco.
+  const [opener] = useState(() => document.activeElement);
+
+  // Esc e clique fora costumam ser sem querer. O botão Cancelar é decisão: fecha direto.
+  const dismiss = () => {
+    if (busy) return;
+    if (dirty) setAsking(true);
+    else onClose();
+  };
+  useEscapeLayer(true, dismiss);
+
+  useEffect(() => {
+    if (!dialog.current) return;
+    const releaseFocus = trapFocus(dialog.current);
+    const releaseScroll = lockScroll();
+    return () => {
+      releaseFocus();
+      releaseScroll();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, [opener]);
+
+  return createPortal(
+    <div
+      className="modal-backdrop"
+      // O portal repassa os eventos ao pai no React: um clique aqui não é clique na linha da tabela.
+      onClick={(event) => event.stopPropagation()}
+      onMouseDown={(event) => {
+        event.stopPropagation();
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        dismiss();
+      }}
+    >
+      <div ref={dialog} className={`modal ${wide ? 'modal--wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
         <div>
-          <h2 className="modal__title">{title}</h2>
+          <h2 className="modal__title" id={titleId}>
+            {title}
+          </h2>
           {description && <div className="modal__desc">{description}</div>}
         </div>
         {children}
+        <DiscardDialog open={asking} onKeep={() => setAsking(false)} onDiscard={onClose} />
       </div>
-    </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** Pergunta única do painel antes de jogar fora o que foi digitado. */
+export function DiscardDialog({ open, onKeep, onDiscard }: { open: boolean; onKeep: () => void; onDiscard: () => void }) {
+  return (
+    <Modal open={open} onClose={onKeep} title="Descartar o que você digitou?" description="O texto ainda não foi salvo e será perdido.">
+      <div className="modal__actions">
+        <button type="button" className="btn btn--ghost" onClick={onKeep}>
+          Continuar editando
+        </button>
+        <button type="button" className="btn btn--danger-solid" onClick={onDiscard}>
+          Descartar
+        </button>
+      </div>
+    </Modal>
   );
 }
 
@@ -461,19 +746,7 @@ export function Modal({
  * e, quando `confirmWord` é informado, exige digitar a palavra — o padrão para
  * o que não se desfaz com um clique (excluir empresa, transferir propriedade).
  */
-export function ConfirmDialog({
-  open,
-  onClose,
-  title,
-  description,
-  confirmLabel = 'Confirmar',
-  danger,
-  requireReason = true,
-  confirmWord,
-  onConfirm,
-  children,
-}: {
-  open: boolean;
+interface ConfirmProps {
   onClose: () => void;
   title: string;
   description?: ReactNode;
@@ -482,71 +755,94 @@ export function ConfirmDialog({
   requireReason?: boolean;
   confirmWord?: string;
   onConfirm: (reason: string) => Promise<void>;
-  children?: ReactNode;
-}) {
+  /** Como função, recebe o erro da API para mostrá-lo no campo certo (`fieldError`). */
+  children?: ReactNode | ((error: unknown) => ReactNode);
+  /** Campos dos filhos que mostram o próprio erro: não se repetem no rodapé. */
+  fields?: readonly string[];
+  /** Os filhos têm algo digitado (o motivo já conta sozinho). */
+  dirty?: boolean;
+}
+
+const MIN_REASON = 3;
+
+export function ConfirmDialog({ open, ...props }: ConfirmProps & { open: boolean }) {
+  return open ? <ConfirmLayer {...props} /> : null;
+}
+
+function ConfirmLayer({ onClose, title, description, confirmLabel = 'Confirmar', danger, requireReason = true, confirmWord, onConfirm, children, fields = [], dirty }: ConfirmProps) {
   const [reason, setReason] = useState('');
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  /** Já tentou confirmar: a partir daí os campos dizem o que falta. */
+  const [tried, setTried] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
 
-  useEffect(() => {
-    if (open) {
-      setReason('');
-      setTyped('');
-      setError(null);
-      setBusy(false);
-    }
-  }, [open]);
-
-  const ready = (!requireReason || reason.trim().length >= 3) && (!confirmWord || typed === confirmWord);
+  const missingReason = requireReason && reason.trim().length < MIN_REASON;
+  const missingWord = Boolean(confirmWord) && typed !== confirmWord;
+  const reasonError = (tried && missingReason ? `Escreva o motivo com pelo menos ${MIN_REASON} letras.` : undefined) ?? (requireReason ? fieldError(error, 'reason') : undefined);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!ready || busy) return;
+    // Uma janela aberta dentro de outra repassa o envio ao formulário de fora.
+    event.stopPropagation();
+    if (busy) return;
+    setTried(true);
+    if (missingReason || missingWord) {
+      form.current?.querySelector<HTMLElement>(missingReason ? '[name="motivo"]' : '[name="confirmacao"]')?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       await onConfirm(reason.trim());
       onClose();
     } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
+      setError(caught);
       setBusy(false);
     }
   };
 
+  const footer = formError(error, requireReason ? ['reason', ...fields] : fields);
   return (
-    <Modal open={open} onClose={onClose} title={title} description={description}>
-      <form onSubmit={submit} className="stack">
-        {children}
+    <Modal open onClose={onClose} title={title} description={description} busy={busy} dirty={Boolean(reason.trim()) || dirty}>
+      <form ref={form} onSubmit={submit} className="stack">
+        {typeof children === 'function' ? children(error) : children}
         {requireReason && (
-          <label className="field">
-            <span className="field__label">Motivo</span>
+          <Field label="Motivo" hint={`Pelo menos ${MIN_REASON} letras. Fica registrado na auditoria junto com a ação.`} error={reasonError}>
             <textarea
+              name="motivo"
               className="textarea"
               value={reason}
               onChange={(event) => setReason(event.target.value)}
               placeholder="Ex.: cliente relatou pelo WhatsApp em 30/09 que perdeu o aparelho"
               maxLength={500}
-              autoFocus
+              autoFocus={!children}
             />
-            <span className="field__hint">Fica registrado na auditoria junto com a ação.</span>
-          </label>
+          </Field>
         )}
         {confirmWord && (
-          <label className="field">
-            <span className="field__label">
-              Digite <code>{confirmWord}</code> para confirmar
-            </span>
-            <input className="input" value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" />
-          </label>
+          <Field
+            label={
+              <>
+                Digite <code>{confirmWord}</code> para confirmar
+              </>
+            }
+            error={tried && missingWord ? `Digite ${confirmWord} exatamente assim.` : undefined}
+          >
+            <input name="confirmacao" className="input" value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" />
+          </Field>
         )}
-        {error && <div className="field__error">{error}</div>}
+        {footer && (
+          <div className="field__error" role="alert">
+            {footer}
+          </div>
+        )}
         <div className="modal__actions">
           <button type="button" className="btn btn--ghost" onClick={onClose} disabled={busy}>
             Cancelar
           </button>
-          <button type="submit" className={`btn ${danger ? 'btn--danger-solid' : 'btn--primary'}`} disabled={!ready || busy}>
+          <button type="submit" className={`btn ${danger ? 'btn--danger-solid' : 'btn--primary'}`} disabled={busy}>
             {busy ? 'Aguarde…' : confirmLabel}
           </button>
         </div>
@@ -573,6 +869,11 @@ export function ActionMenu({ label = 'Ações', items }: { label?: string; items
     setPosition({ top: rect.bottom + 6, right: Math.max(8, window.innerWidth - rect.right) });
   };
 
+  useEscapeLayer(open, () => {
+    setOpen(false);
+    buttonRef.current?.focus();
+  });
+
   useEffect(() => {
     if (!open) return;
     place();
@@ -580,17 +881,12 @@ export function ActionMenu({ label = 'Ações', items }: { label?: string; items
       const target = event.target as Node;
       if (!buttonRef.current?.contains(target) && !listRef.current?.contains(target)) setOpen(false);
     };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
     const onScroll = () => setOpen(false);
     document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
     window.addEventListener('resize', onScroll);
     document.addEventListener('scroll', onScroll, true);
     return () => {
       document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
       window.removeEventListener('resize', onScroll);
       document.removeEventListener('scroll', onScroll, true);
     };
@@ -618,6 +914,8 @@ export function ActionMenu({ label = 'Ações', items }: { label?: string; items
                   disabled={item.disabled}
                   onClick={() => {
                     setOpen(false);
+                    // O item some com o menu: a janela que ele abre devolve o foco ao botão.
+                    buttonRef.current?.focus();
                     item.onClick();
                   }}
                 >
@@ -650,8 +948,10 @@ export function DataTable<T>({
   rows,
   columns,
   rowKey,
-  onRowClick,
+  rowHref,
   loading,
+  error,
+  onRetry,
   empty,
   sort,
   onSort,
@@ -660,14 +960,22 @@ export function DataTable<T>({
   rows: T[];
   columns: Array<Column<T>>;
   rowKey: (row: T) => string;
-  onRowClick?: (row: T) => void;
+  /** Endereço da ficha: a primeira coluna vira link e a linha toda responde ao clique. */
+  rowHref?: (row: T) => string;
   loading?: boolean;
+  /** Falha da consulta. Linhas que já estavam na tela continuam nela. */
+  error?: unknown;
+  onRetry?: () => void;
   empty?: ReactNode;
   sort?: { key: string; order: 'asc' | 'desc' };
   onSort?: (key: string) => void;
   compact?: boolean;
 }) {
+  const navigate = useNavigate();
+  const stale = Boolean(error) && rows.length > 0;
   return (
+    <>
+    {stale && <div className="table-alert"><LoadError error={error} stale onRetry={onRetry} /></div>}
     <div className="table-wrap">
       <table className={`table ${compact ? 'table--compact' : ''}`}>
         <thead>
@@ -680,11 +988,16 @@ export function DataTable<T>({
                   key={column.key}
                   className={`${column.numeric ? 'num' : ''} ${sortable ? 'sortable' : ''}`}
                   style={column.width ? { width: column.width } : undefined}
-                  onClick={sortable ? () => onSort?.(column.sortKey as string) : undefined}
                   aria-sort={active ? (sort.order === 'asc' ? 'ascending' : 'descending') : undefined}
                 >
-                  {column.header}
-                  {active && <Icon name={sort.order === 'asc' ? 'arrowUp' : 'arrowDown'} size={12} style={{ marginLeft: 4, verticalAlign: -1 }} />}
+                  {sortable ? (
+                    <button type="button" className="th-sort" onClick={() => onSort?.(column.sortKey as string)}>
+                      {column.header}
+                      {active && <Icon name={sort.order === 'asc' ? 'arrowUp' : 'arrowDown'} size={12} />}
+                    </button>
+                  ) : (
+                    column.header
+                  )}
                 </th>
               );
             })}
@@ -701,16 +1014,40 @@ export function DataTable<T>({
                 ))}
               </tr>
             ))
+          ) : rows.length === 0 && error ? (
+            <tr>
+              <td colSpan={columns.length}>
+                <LoadError error={error} onRetry={onRetry} />
+              </td>
+            </tr>
           ) : rows.length === 0 ? (
             <tr>
               <td colSpan={columns.length}>{empty ?? <Empty title="Nada por aqui" />}</td>
             </tr>
           ) : (
             rows.map((row) => (
-              <tr key={rowKey(row)} className={onRowClick ? 'clickable' : ''} onClick={onRowClick ? () => onRowClick(row) : undefined}>
-                {columns.map((column) => (
+              <tr
+                key={rowKey(row)}
+                className={rowHref ? 'clickable' : ''}
+                onClick={
+                  rowHref
+                    ? (event) => {
+                        // Links e botões da linha respondem por si; selecionar texto para copiar não abre a ficha.
+                        if ((event.target as HTMLElement).closest('a, button, input, select, label') || window.getSelection()?.toString()) return;
+                        navigate(rowHref(row));
+                      }
+                    : undefined
+                }
+              >
+                {columns.map((column, index) => (
                   <td key={column.key} className={column.numeric ? 'num' : ''}>
-                    {column.render(row)}
+                    {rowHref && index === 0 ? (
+                      <Link to={rowHref(row)} className="row-link">
+                        {column.render(row)}
+                      </Link>
+                    ) : (
+                      column.render(row)
+                    )}
                   </td>
                 ))}
               </tr>
@@ -719,6 +1056,7 @@ export function DataTable<T>({
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 
@@ -794,12 +1132,25 @@ export function Details({ summary, children }: { summary: ReactNode; children: R
   const [open, setOpen] = useState(false);
   return (
     <div>
-      <button type="button" className="btn btn--link small" onClick={() => setOpen((value) => !value)}>
+      <button type="button" className="btn btn--link small" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         {summary} <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
       </button>
       {open && <div style={{ marginTop: 6 }}>{children}</div>}
     </div>
   );
+}
+
+/**
+ * Copia para a área de transferência. Devolve `false` quando o navegador não
+ * deixa (página sem HTTPS, permissão negada), para a tela avisar.
+ */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function CopyId({ id }: { id: string }) {
@@ -810,7 +1161,9 @@ export function CopyId({ id }: { id: string }) {
       className="btn btn--link mono small"
       title="Copiar identificador"
       onClick={() => {
-        void navigator.clipboard?.writeText(id).then(() => toast.push('Identificador copiado.'));
+        void copyText(id).then((copied) =>
+          copied ? toast.push('Identificador copiado.') : toast.push('Não foi possível copiar. Selecione o texto e copie manualmente.', 'error'),
+        );
       }}
     >
       {id}

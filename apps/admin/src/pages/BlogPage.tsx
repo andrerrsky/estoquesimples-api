@@ -1,13 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { api, type Paginated } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { Icon } from '../components/Icon';
 import { LineChart, SERIES_COLORS } from '../charts/charts';
-import { Badge, Card, Chips, Empty, StatTile, errorMessage, KeyValue, Notice, PageHeader, Pagination, Skeleton, Tabs, Time, useToast } from '../components/ui';
-import { useListParams } from '../lib/hooks';
+import { Badge, Card, Chips, Empty, errorMessage, KeyValue, NoResults, Notice, PageHeader, Pagination, QueryError, Skeleton, StatTile, Tabs, Time, useToast } from '../components/ui';
+import { useDebouncedSearch, useListParams } from '../lib/hooks';
 import { fmtDuration, fmtNumber } from '../lib/format';
 
 interface RunningJob {
@@ -96,19 +95,21 @@ interface BlogStats {
  * é por onde se vê um artigo começando a render. O app não informa a origem.
  */
 function ReadsTab() {
-  const [days, setDays] = useState('30');
+  const { values, set } = useListParams();
+  const days = values['dias'] ?? '30';
   const stats = useQuery({ queryKey: ['blog', 'stats', days], queryFn: () => api.get<BlogStats>('/blog/stats', { days }), placeholderData: (previous) => previous });
   const data = stats.data;
   return (
     <div className="stack">
-      <Chips value={days} onChange={setDays} items={[{ key: '7', label: '7 dias' }, { key: '30', label: '30 dias' }, { key: '90', label: '90 dias' }]} />
+      <Chips label="Período" value={days} onChange={(next) => set({ dias: next === '30' ? null : next })} items={[{ key: '7', label: '7 dias' }, { key: '30', label: '30 dias' }, { key: '90', label: '90 dias' }]} />
+      <QueryError query={stats} title="Não foi possível carregar as leituras" />
       <div className="grid grid--3">
-        <StatTile label="Leituras" value={fmtNumber(data?.totals.views ?? 0)} />
-        <StatTile label="Vindas do Google" value={fmtNumber(data?.totals.google ?? 0)} />
-        <StatTile label="Compartilhamentos" value={fmtNumber(data?.totals.shares ?? 0)} />
+        <StatTile label="Leituras" value={fmtNumber(data?.totals.views)} />
+        <StatTile label="Vindas do Google" value={fmtNumber(data?.totals.google)} />
+        <StatTile label="Compartilhamentos" value={fmtNumber(data?.totals.shares)} />
       </div>
       <Card title="Leituras por dia">
-        {!data ? <Skeleton /> : data.daily.length === 0 ? <Empty icon="note" title="Sem leituras no período" /> : (
+        {!data ? (stats.error ? <div className="muted">Sem dados agora.</div> : <Skeleton />) : data.daily.length === 0 ? <Empty icon="note" title="Sem leituras no período" /> : (
           <LineChart series={[{ key: 'reads', label: 'Leituras', color: SERIES_COLORS[0], points: data.daily.map((point) => ({ t: point.day, v: point.views })) }]} granularity="day" />
         )}
       </Card>
@@ -118,7 +119,7 @@ function ReadsTab() {
             <thead><tr><th>Artigo</th><th>Leituras</th><th>Leitores</th><th>Do Google</th><th>Compart.</th><th>Última</th></tr></thead>
             <tbody>
               {!data ? (
-                <tr><td colSpan={6}><Skeleton /></td></tr>
+                <tr><td colSpan={6}>{stats.error ? <div className="muted">Sem dados agora.</div> : <Skeleton />}</td></tr>
               ) : data.items.length === 0 ? (
                 <tr><td colSpan={6}><Empty icon="note" title="Nenhuma leitura registrada" /></td></tr>
               ) : (
@@ -148,19 +149,11 @@ export function BlogPage() {
   const { values, set, page, pageSize } = useListParams();
   const tab = (values['tab'] as 'posts' | 'leituras' | 'ia') ?? 'posts';
   const status = (values['status'] as 'draft' | 'published' | '') ?? '';
-  const [search, setSearch] = useState(values['q'] ?? '');
+  const [search, setSearch] = useDebouncedSearch(values['q'] ?? '', (text) => set({ q: text }));
   const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
   const { can } = useAuth();
-
-  useEffect(() => setSearch(values['q'] ?? ''), [values['q']]);
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if ((values['q'] ?? '') !== search) set({ q: search });
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [search, values, set]);
 
   const meta = useQuery({ queryKey: ['blog', 'meta'], queryFn: () => api.get<BlogMeta>('/blog/meta') });
   const posts = useQuery({
@@ -224,8 +217,9 @@ export function BlogPage() {
               <option value="published">Publicados</option>
               <option value="draft">Rascunhos</option>
             </select>
-            <input className="input input--sm input--search" placeholder="Título ou endereço" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <input className="input input--sm input--search" type="search" aria-label="Buscar post" placeholder="Título ou endereço" value={search} onChange={(event) => setSearch(event.target.value)} />
           </div>
+          {posts.data && posts.error && <div className="table-alert"><QueryError query={posts} /></div>}
           <div className="table-wrap">
             <table className="table table--compact">
               <thead>
@@ -234,6 +228,10 @@ export function BlogPage() {
               <tbody>
                 {posts.isLoading ? (
                   <tr><td colSpan={6}><Skeleton /></td></tr>
+                ) : !posts.data ? (
+                  <tr><td colSpan={6}><QueryError query={posts} title="Não foi possível carregar os posts" /></td></tr>
+                ) : (status || values['q']) && posts.data.items.length === 0 ? (
+                  <tr><td colSpan={6}><NoResults onClear={() => set({ status: null, q: null })} /></td></tr>
                 ) : (posts.data?.items.length ?? 0) === 0 ? (
                   <tr><td colSpan={6}><Empty icon="note" title="Nenhum post" /></td></tr>
                 ) : (
@@ -250,8 +248,8 @@ export function BlogPage() {
                       <td className="nowrap"><Time value={post.publishedAt} /></td>
                       <td className="nowrap"><Time value={post.updatedAt} /></td>
                       <td className="nowrap">
-                        {post.status === 'published' && <a className="btn btn--ghost btn--sm" href={post.url} target="_blank" rel="noopener noreferrer" title="Abrir no site"><Icon name="external" size={14} /></a>}
-                        <Link className="btn btn--ghost btn--sm" to={`/blog/${post.id}`} title="Editar"><Icon name="edit" size={14} /></Link>
+                        {post.status === 'published' && <a className="btn btn--ghost btn--sm" href={post.url} target="_blank" rel="noopener noreferrer" title="Abrir no site" aria-label={`Abrir “${post.title}” no site`}><Icon name="external" size={14} /></a>}
+                        <Link className="btn btn--ghost btn--sm" to={`/blog/${post.id}`} title="Editar" aria-label={`Editar “${post.title}”`}><Icon name="edit" size={14} /></Link>
                       </td>
                     </tr>
                   ))
@@ -266,7 +264,7 @@ export function BlogPage() {
           <div className="stack">
             <Card title="Geração por IA" subtitle="Terça e sexta (9h de Brasília) a OpenAI escreve um post público a partir de uma pauta do banco, dos fatos do produto e da central de ajuda; quinta, um post exclusivo para quem tem conta. O post sai marcado como gerado por IA.">
               {!meta.data ? (
-                <Skeleton />
+                meta.error ? <QueryError query={meta} title="Não foi possível carregar as configurações" /> : <Skeleton />
               ) : (
                 <div className="stack">
                   {!meta.data.openAiConfigured && (

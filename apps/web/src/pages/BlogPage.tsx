@@ -2,11 +2,12 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
-import { api } from '../api/client';
+import { ApiError, api } from '../api/client';
 import { Icon, Logo } from '../components/Icon';
 import { useAuthOptional } from '../auth/context';
 import { PublicShell } from '../components/PublicShell';
 import { Empty, Spinner, useToast } from '../components/ui';
+import { copyText } from '../lib/clipboard';
 import { track } from '../lib/analytics';
 import { referrerClass } from '../lib/attribution';
 import { ssrBlogContent } from '../lib/ssr-blog';
@@ -155,7 +156,9 @@ export function BlogIndexPage() {
   const page = Math.max(1, Number(params.get('pagina') ?? 1) || 1);
   const q = params.get('q') ?? '';
   const [search, setSearch] = useState(q);
-  const debounced = useDebounced(search.trim(), 400);
+  // Campo limpo vale na hora: esperar deixaria a busca antiga voltar por um instante.
+  const waited = useDebounced(search.trim(), 400);
+  const debounced = search.trim() === '' ? '' : waited;
 
   useEffect(() => {
     if (debounced !== q) {
@@ -249,8 +252,8 @@ export function BlogIndexPage() {
 
         {list.isLoading ? (
           <Spinner label="Carregando posts…" />
-        ) : list.error ? (
-          <Empty icon="alert" title="Não foi possível carregar o blog">Confira a internet e tente de novo.</Empty>
+        ) : list.error && !list.data ? (
+          <Empty icon="alert" title="Não foi possível carregar o blog" actions={<button type="button" className="btn btn--primary" onClick={() => void list.refetch()}>Tentar de novo</button>}>Confira a internet e tente de novo.</Empty>
         ) : (list.data?.items.length ?? 0) === 0 ? (
           <Empty icon="book" title={q || category || month ? 'Nenhum post com esses filtros' : 'Nenhum post por aqui ainda'} actions={q || category || month ? <button type="button" className="btn btn--secondary" onClick={() => { setSearch(''); setParams({}); }}>Limpar filtros</button> : undefined} />
         ) : (
@@ -307,9 +310,11 @@ export function BlogPostPage() {
     try {
       if (navigator.share) {
         await navigator.share({ title: post.title, text: post.excerpt, url: post.url });
-      } else {
-        await navigator.clipboard.writeText(post.url);
+      } else if (await copyText(post.url)) {
         toast.success('Link copiado.');
+      } else {
+        toast.push('Não deu para copiar o link. Copie o endereço na barra do navegador.', { tone: 'error' });
+        return;
       }
       track('blog.post_shared', { slug: post.slug });
     } catch {
@@ -321,6 +326,17 @@ export function BlogPostPage() {
     return (
       <PublicShell className="blog">
         <main className="blog-page blog-page--post"><Spinner label="Carregando…" /></main>
+      </PublicShell>
+    );
+  }
+  if (!post && !(query.error instanceof ApiError && query.error.status === 404)) {
+    return (
+      <PublicShell className="blog">
+        <main className="blog-page blog-page--post">
+          <Empty icon="alert" title="Não foi possível carregar o post" actions={<button type="button" className="btn btn--primary" onClick={() => void query.refetch()}>Tentar de novo</button>}>
+            Confira a internet e tente de novo.
+          </Empty>
+        </main>
       </PublicShell>
     );
   }

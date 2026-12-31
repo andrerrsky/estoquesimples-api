@@ -72,7 +72,7 @@ export async function registerAdminSupportRoutes(app: FastifyInstance): Promise<
       },
     },
     async (request, reply) => {
-      const result = await service.reply(adminActor(request), request.params.ticketId, request.body.body, request.body.internal);
+      const result = await service.reply(adminActor(request), request.params.ticketId, request.body.body, request.body.internal, request.body.id);
       return reply.code(201).send(result);
     },
   );

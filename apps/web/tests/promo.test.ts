@@ -95,7 +95,7 @@ describe('cupom guardado', () => {
 
   it('explica cada recusa em pt-BR', () => {
     expect(couponErrorMessage('expirado')).toMatch(/expirou/);
-    expect(couponErrorMessage('ainda_nao_comecou')).toMatch(/20\/11/);
+    expect(couponErrorMessage('ainda_nao_comecou')).toMatch(/ainda não está valendo/);
     expect(couponErrorMessage('invalido')).toMatch(/não encontrado/);
     expect(couponErrorMessage(null)).toMatch(/não encontrado/);
   });

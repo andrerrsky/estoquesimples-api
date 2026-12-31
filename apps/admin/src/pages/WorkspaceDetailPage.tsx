@@ -1,33 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 
 import { api, type Paginated } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
+import { useDebouncedSearch, useListParams, useSendId } from '../lib/hooks';
 import { NotesPanel } from '../components/Notes';
 import { TimelinePanel } from '../components/Timeline';
-import {
-  ActionMenu,
-  Badge,
-  Card,
-  ConfirmDialog,
-  CopyId,
-  Empty,
-  errorMessage,
-  Json,
-  KeyValue,
-  Modal,
-  Notice,
-  PageHeader,
-  Pagination,
-  PlatformBadge,
-  ProviderBadge,
-  Skeleton,
-  StatTile,
-  Tabs,
-  Time,
-  useToast,
-} from '../components/ui';
+import { ActionMenu, Badge, Card, Chips, ConfirmDialog, CopyId, Empty, errorMessage, Field, fieldError, isNotFound, Json, KeyValue, LoadError, Modal, NoResults, Notice, NumberInput, PageHeader, Pagination, PlatformBadge, ProviderBadge, QueryError, Skeleton, StatTile, Tabs, Time, useToast } from '../components/ui';
 import { fmtCents, fmtCurrency, fmtDay, fmtDecimal, fmtNumber } from '../lib/format';
 import { BILLING_CYCLE, BILLING_TYPE, CONFLICT_STATUS, MEMBER_STATUS, MOVEMENT_TYPE, PLAN_LABEL, ROLE_LABEL, ROLE_OPTIONS, SUBSCRIPTION_STATE, subscriptionHint, USER_STATUS } from '../lib/labels';
 
@@ -58,7 +38,8 @@ interface WorkspaceDetail {
   initialUploads: Array<{ id: string; status: string; declaredProducts: number; declaredMovements: number; receivedProducts: number; receivedMovements: number; createdAt: string; completedAt: string | null }>;
 }
 
-type Tab = 'resumo' | 'membros' | 'assinatura' | 'estoque' | 'sync' | 'historico' | 'notas';
+const TABS = ['resumo', 'membros', 'assinatura', 'estoque', 'sync', 'historico', 'notas'] as const;
+type Tab = (typeof TABS)[number];
 type Dialog =
   | null
   | 'rename'
@@ -79,7 +60,10 @@ export function WorkspaceDetailPage() {
   const { can } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<Tab>('resumo');
+  // A aba vai na URL: voltar de um link da ficha cai onde se estava.
+  const { values, set } = useListParams();
+  const tab = TABS.find((key) => key === values['aba']) ?? 'resumo';
+  const setTab = (next: Tab) => set({ aba: next === 'resumo' ? null : next });
   const [dialog, setDialog] = useState<Dialog>(null);
 
   const queryKey = ['workspace', workspaceId];
@@ -103,7 +87,14 @@ export function WorkspaceDetailPage() {
   };
 
   if (query.isLoading) return <div className="page"><Skeleton lines={8} /></div>;
-  if (!ws) return <div className="page"><Notice tone="error">Empresa não encontrada.</Notice></div>;
+  if (!ws) {
+    return (
+      <div className="page">
+        <PageHeader crumbs={[{ label: 'Empresas', to: '/empresas' }]} title="Empresa" />
+        {isNotFound(query.error) ? <Notice tone="error">Empresa não encontrada.</Notice> : <QueryError query={query} title="Não foi possível carregar a empresa" />}
+      </div>
+    );
+  }
 
   const live = ws.subscriptions.find((sub) => ['pendente', 'ativa', 'carencia', 'suspensa', 'cancelada_mas_ativa'].includes(sub.state));
   const activeMembers = ws.members.filter((member) => member.status !== 'removed');
@@ -144,6 +135,7 @@ export function WorkspaceDetailPage() {
         }
       />
 
+      <QueryError query={query} />
       {ws.deletedAt && (
         <Notice tone="error" title="Empresa excluída">
           Excluída em <Time value={ws.deletedAt} relative={false} />. Os membros não têm mais acesso; os dados continuam no banco e podem ser restaurados.
@@ -337,7 +329,7 @@ export function WorkspaceDetailPage() {
         />
       )}
 
-      {tab === 'estoque' && <InventoryTab workspaceId={workspaceId} />}
+      {tab === 'estoque' && <InventoryTab key={workspaceId} workspaceId={workspaceId} />}
 
       {tab === 'sync' && (
         <div className="stack">
@@ -368,7 +360,7 @@ export function WorkspaceDetailPage() {
               </div>
             )}
           </Card>
-          <ConflictsCard workspaceId={workspaceId} />
+          <ConflictsCard key={workspaceId} workspaceId={workspaceId} />
         </div>
       )}
 
@@ -384,7 +376,18 @@ export function WorkspaceDetailPage() {
         </Card>
       )}
 
-      <RenameDialog open={dialog === 'rename'} onClose={() => setDialog(null)} ws={ws} onSaved={refresh} />
+      {/* Montados só quando abertos: cada abertura começa do que está salvo, sem sobra da anterior. */}
+      {dialog === 'rename' && (
+        <RenameDialog
+          onClose={() => setDialog(null)}
+          ws={ws}
+          onConfirm={async (name, reason) => {
+            const result = await api.patch<{ message: string }>(`/workspaces/${workspaceId}`, { name, reason });
+            toast.push(result.message, 'success');
+            refresh();
+          }}
+        />
+      )}
       <ConfirmDialog
         open={dialog === 'delete'}
         onClose={() => setDialog(null)}
@@ -398,16 +401,9 @@ export function WorkspaceDetailPage() {
       <ConfirmDialog open={dialog === 'restore'} onClose={() => setDialog(null)} title="Restaurar empresa" description="Os membros voltam a ter acesso." confirmLabel="Restaurar" onConfirm={post('restore')} />
       <ConfirmDialog open={dialog === 'brand-block'} onClose={() => setDialog(null)} title="Bloquear identidade visual" description="A empresa volta ao visual padrão do Estoque Simples em todos os aparelhos e na tela de entrada. A configuração fica guardada e pode ser liberada depois." confirmLabel="Bloquear" danger onConfirm={post('block-brand')} />
       <ConfirmDialog open={dialog === 'brand-unblock'} onClose={() => setDialog(null)} title="Liberar identidade visual" description="A configuração da empresa volta a ser aplicada (se o plano incluir o recurso)." confirmLabel="Liberar" onConfirm={post('unblock-brand')} />
-      <TransferDialog open={dialog === 'transfer'} onClose={() => setDialog(null)} ws={ws} onConfirm={(newOwnerUserId, reason) => post('transfer-ownership', { newOwnerUserId })(reason)} />
-      <CourtesyDialog
-        open={dialog === 'courtesy'}
-        onClose={() => setDialog(null)}
-        workspaceId={workspaceId}
-        onSaved={() => {
-          refresh();
-          void queryClient.invalidateQueries({ queryKey: ['workspace', workspaceId, 'courtesies'] });
-        }}
-      />
+      {dialog === 'transfer' && <TransferDialog onClose={() => setDialog(null)} ws={ws} onConfirm={(newOwnerUserId, reason) => post('transfer-ownership', { newOwnerUserId })(reason)} />}
+      {/* `refresh` alcança as cortesias: a chave delas começa pela da empresa. */}
+      {dialog === 'courtesy' && <CourtesyDialog onClose={() => setDialog(null)} onConfirm={(days, reason, id) => post('courtesies', { id, days })(reason)} />}
       <ConfirmDialog
         open={typeof dialog === 'object' && dialog?.kind === 'revoke-courtesy'}
         onClose={() => setDialog(null)}
@@ -422,15 +418,11 @@ export function WorkspaceDetailPage() {
         onConfirm={async (reason) => {
           if (typeof dialog !== 'object' || dialog?.kind !== 'revoke-courtesy') return;
           await post(`courtesies/${dialog.id}/revoke`)(reason);
-          void queryClient.invalidateQueries({ queryKey: ['workspace', workspaceId, 'courtesies'] });
         }}
       />
-      <RoleDialog
-        open={typeof dialog === 'object' && dialog?.kind === 'role'}
-        onClose={() => setDialog(null)}
-        current={typeof dialog === 'object' && dialog?.kind === 'role' ? dialog.current : ''}
-        onConfirm={(role, reason) => (typeof dialog === 'object' && dialog?.kind === 'role' ? put(`members/${dialog.userId}/role`, { role })(reason) : Promise.resolve())}
-      />
+      {typeof dialog === 'object' && dialog?.kind === 'role' && (
+        <RoleDialog key={dialog.userId} onClose={() => setDialog(null)} current={dialog.current} onConfirm={(role, reason) => put(`members/${dialog.userId}/role`, { role })(reason)} />
+      )}
       <ConfirmDialog
         open={typeof dialog === 'object' && dialog?.kind === 'status'}
         onClose={() => setDialog(null)}
@@ -538,10 +530,12 @@ function SyncDevices({ ws }: { ws: WorkspaceDetail }) {
 }
 
 function InventoryTab({ workspaceId }: { workspaceId: string }) {
-  const [view, setView] = useState<'products' | 'movements'>('products');
-  const [page, setPage] = useState(1);
-  const [q, setQ] = useState('');
-  const [includeDeleted, setIncludeDeleted] = useState(false);
+  const { values, set, page } = useListParams();
+  const view = values['ver'] === 'movimentacoes' ? 'movements' : 'products';
+  const q = values['q'] ?? '';
+  const includeDeleted = values['excluidos'] === 'sim';
+  const setPage = (next: number) => set({ page: next });
+  const [search, setSearch] = useDebouncedSearch(q, (text) => set({ q: text }));
 
   const products = useQuery({
     queryKey: ['workspace', workspaceId, 'products', page, q, includeDeleted],
@@ -559,14 +553,19 @@ function InventoryTab({ workspaceId }: { workspaceId: string }) {
   return (
     <Card flush>
       <div className="filters" style={{ padding: '14px 18px' }}>
-        <div className="chips">
-          <button type="button" className={`chip ${view === 'products' ? 'active' : ''}`} onClick={() => { setView('products'); setPage(1); }}>Produtos</button>
-          <button type="button" className={`chip ${view === 'movements' ? 'active' : ''}`} onClick={() => { setView('movements'); setPage(1); }}>Movimentações</button>
-        </div>
+        <Chips
+          label="O que ver do estoque"
+          value={view}
+          onChange={(next) => set({ ver: next === 'movements' ? 'movimentacoes' : null })}
+          items={[
+            { key: 'products', label: 'Produtos' },
+            { key: 'movements', label: 'Movimentações' },
+          ]}
+        />
         {view === 'products' && (
           <>
-            <input className="input input--sm input--search" placeholder="Nome, SKU ou código de barras" value={q} onChange={(event) => { setQ(event.target.value); setPage(1); }} />
-            <label className="checkbox"><input type="checkbox" checked={includeDeleted} onChange={(event) => setIncludeDeleted(event.target.checked)} /> incluir excluídos</label>
+            <input className="input input--sm input--search" type="search" aria-label="Buscar produto" placeholder="Nome, SKU ou código de barras" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <label className="checkbox"><input type="checkbox" checked={includeDeleted} onChange={(event) => set({ excluidos: event.target.checked ? 'sim' : null })} /> incluir excluídos</label>
           </>
         )}
         <div className="filters__spacer" />
@@ -574,6 +573,7 @@ function InventoryTab({ workspaceId }: { workspaceId: string }) {
       </div>
       {view === 'products' ? (
         <>
+          {products.data && products.error && <div className="table-alert"><QueryError query={products} /></div>}
           <div className="table-wrap">
             <table className="table table--compact">
               <thead>
@@ -582,6 +582,10 @@ function InventoryTab({ workspaceId }: { workspaceId: string }) {
               <tbody>
                 {products.isLoading ? (
                   <tr><td colSpan={6}><Skeleton /></td></tr>
+                ) : !products.data ? (
+                  <tr><td colSpan={6}><QueryError query={products} title="Não foi possível carregar os produtos" /></td></tr>
+                ) : q && products.data.items.length === 0 ? (
+                  <tr><td colSpan={6}><NoResults onClear={() => set({ q: null, excluidos: null })} /></td></tr>
                 ) : (products.data?.items.length ?? 0) === 0 ? (
                   <tr><td colSpan={6}><Empty icon="package" title="Nenhum produto na nuvem" /></td></tr>
                 ) : (
@@ -609,6 +613,7 @@ function InventoryTab({ workspaceId }: { workspaceId: string }) {
         </>
       ) : (
         <>
+          {movements.data && movements.error && <div className="table-alert"><QueryError query={movements} /></div>}
           <div className="table-wrap">
             <table className="table table--compact">
               <thead>
@@ -617,6 +622,8 @@ function InventoryTab({ workspaceId }: { workspaceId: string }) {
               <tbody>
                 {movements.isLoading ? (
                   <tr><td colSpan={6}><Skeleton /></td></tr>
+                ) : !movements.data ? (
+                  <tr><td colSpan={6}><QueryError query={movements} title="Não foi possível carregar as movimentações" /></td></tr>
                 ) : (movements.data?.items.length ?? 0) === 0 ? (
                   <tr><td colSpan={6}><Empty icon="list" title="Nenhuma movimentação na nuvem" /></td></tr>
                 ) : (
@@ -644,8 +651,9 @@ function InventoryTab({ workspaceId }: { workspaceId: string }) {
 }
 
 function ConflictsCard({ workspaceId }: { workspaceId: string }) {
-  const [status, setStatus] = useState<string>('pendente');
-  const [page, setPage] = useState(1);
+  const { values, set, page } = useListParams();
+  const filter = values['conflitos'] ?? 'pendente';
+  const status = filter === 'todos' ? '' : filter;
   const query = useQuery({
     queryKey: ['workspace', workspaceId, 'conflicts', status, page],
     queryFn: () => api.get<Paginated<{ id: string; entityType: string; entityId: string; field: string | null; kind: string; status: string; baseValue: unknown; keptValue: unknown; discardedValue: unknown; createdAt: string; resolvedAt: string | null; resolution: string | null; createdByEmail: string | null; productName: string | null }>>(`/workspaces/${workspaceId}/conflicts`, { status: status || undefined, page, pageSize: 25 }),
@@ -656,18 +664,21 @@ function ConflictsCard({ workspaceId }: { workspaceId: string }) {
       title="Conflitos"
       subtitle="Dois aparelhos alteraram o mesmo registro; nada é descartado sem rastro"
       actions={
-        <select className="select select--sm" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+        <select className="select select--sm" aria-label="Situação dos conflitos" value={filter} onChange={(event) => set({ conflitos: event.target.value === 'pendente' ? null : event.target.value })}>
           <option value="pendente">Pendentes</option>
           <option value="automatico">Resolvidos automaticamente</option>
           <option value="resolvido">Resolvidos pelo usuário</option>
-          <option value="">Todos</option>
+          <option value="todos">Todos</option>
         </select>
       }
     >
+      {query.data && <QueryError query={query} />}
       {query.isLoading ? (
         <Skeleton />
+      ) : !query.data ? (
+        <QueryError query={query} title="Não foi possível carregar os conflitos" />
       ) : (query.data?.items.length ?? 0) === 0 ? (
-        <Empty icon="check" title="Nenhum conflito" />
+        <Empty icon="check" title={{ pendente: 'Nenhum conflito pendente', automatico: 'Nenhum conflito resolvido automaticamente', resolvido: 'Nenhum conflito resolvido pelo usuário' }[status] ?? 'Nenhum conflito'} />
       ) : (
         <div className="table-wrap">
           <table className="table table--compact">
@@ -690,7 +701,7 @@ function ConflictsCard({ workspaceId }: { workspaceId: string }) {
           </table>
         </div>
       )}
-      {query.data && query.data.total > 25 && <Pagination page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} onPage={setPage} />}
+      {query.data && query.data.total > 25 && <Pagination page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} onPage={(next) => set({ page: next })} />}
     </Card>
   );
 }
@@ -743,10 +754,13 @@ function CourtesyCard({
     >
       {query.isLoading ? (
         <Skeleton lines={3} />
+      ) : !query.data ? (
+        <QueryError query={query} title="Não foi possível carregar as cortesias" />
       ) : items.length === 0 ? (
         <Empty icon="card" title="Nenhuma cortesia dada" />
       ) : (
         <div className="stack">
+          <QueryError query={query} />
           {vigente && (
             <Notice tone="success" title={`Em vigor até ${new Date(vigente.endsAt as string).toLocaleDateString('pt-BR')}`}>
               {vigente.days} dia(s) no plano {PLAN_LABEL[vigente.planKey] ?? vigente.planKey}
@@ -806,176 +820,103 @@ function CourtesyCard({
 /** Quantidades que o suporte usa na prática; o campo aceita qualquer número. */
 const COURTESY_PRESETS = [10, 20, 30, 60];
 
-function CourtesyDialog({
-  open,
-  onClose,
-  workspaceId,
-  onSaved,
-}: {
-  open: boolean;
-  onClose: () => void;
-  workspaceId: string;
-  onSaved: () => void;
-}) {
-  const toast = useToast();
+function CourtesyDialog({ onClose, onConfirm }: { onClose: () => void; onConfirm: (days: number, reason: string, id: string) => Promise<void> }) {
+  // A janela é montada a cada abertura: outra cortesia é sempre outro envio.
+  const sendId = useSendId();
   const [days, setDays] = useState(30);
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await api.post<{ message: string }>(`/workspaces/${workspaceId}/courtesies`, {
-        days,
-        reason: reason.trim(),
-      });
-      toast.push(result.message, 'success');
-      onSaved();
-      onClose();
-      setReason('');
-      setDays(30);
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
-    <Modal
-      open={open}
+    <ConfirmDialog
+      open
       onClose={onClose}
       title="Dar dias de cortesia"
       description="Os dias entram depois do que a empresa já tem: quem está com o plano pago até dezembro passa a ter acesso até janeiro. A assinatura não é alterada."
+      confirmLabel={`Dar ${days} dia(s)`}
+      fields={['days']}
+      onConfirm={(reason) => onConfirm(days, reason, sendId.idFor([days, reason]))}
     >
-      <form onSubmit={submit} className="stack">
-        <label className="field">
-          <span className="field__label">Dias</span>
-          <div className="row">
+      {(error) => (
+        <>
+          <div className="row" role="group" aria-label="Quantidades mais usadas">
             {COURTESY_PRESETS.map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                className={`btn btn--sm ${days === preset ? 'btn--primary' : 'btn--ghost'}`}
-                onClick={() => setDays(preset)}
-              >
+              <button key={preset} type="button" aria-pressed={days === preset} className={`btn btn--sm ${days === preset ? 'btn--primary' : 'btn--ghost'}`} onClick={() => setDays(preset)}>
                 {preset}
               </button>
             ))}
-            <input
-              className="input"
-              type="number"
-              min={1}
-              max={365}
-              value={days}
-              onChange={(event) => setDays(Number(event.target.value))}
-              style={{ maxWidth: '7rem' }}
-              required
-            />
           </div>
-        </label>
-        <label className="field">
-          <span className="field__label">Motivo</span>
-          <textarea
-            className="textarea"
-            rows={2}
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            maxLength={500}
-            placeholder="Ex.: compensação pelo saldo que não sincronizou"
-            required
-          />
-        </label>
-        {error && <div className="field__error">{error}</div>}
-        <div className="modal__actions">
-          <button type="button" className="btn btn--ghost" onClick={onClose} disabled={busy}>Cancelar</button>
-          <button type="submit" className="btn btn--primary" disabled={busy || reason.trim().length < 3 || days < 1 || days > 365}>
-            Dar {days} dia(s)
-          </button>
-        </div>
-      </form>
-    </Modal>
+          <Field label="Dias" hint="De 1 a 365." error={fieldError(error, 'days')}>
+            <NumberInput value={days} onChange={setDays} min={1} max={365} />
+          </Field>
+        </>
+      )}
+    </ConfirmDialog>
   );
 }
 
-function RenameDialog({ open, onClose, ws, onSaved }: { open: boolean; onClose: () => void; ws: WorkspaceDetail; onSaved: () => void }) {
-  const toast = useToast();
+function RenameDialog({ onClose, ws, onConfirm }: { onClose: () => void; ws: WorkspaceDetail; onConfirm: (name: string, reason: string) => Promise<void> }) {
   const [name, setName] = useState(ws.name);
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await api.patch<{ message: string }>(`/workspaces/${ws.id}`, { name: name.trim(), reason });
-      toast.push(result.message, 'success');
-      onSaved();
-      onClose();
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
-    <Modal open={open} onClose={onClose} title="Renomear empresa">
-      <form onSubmit={submit} className="stack">
-        <label className="field"><span className="field__label">Nome</span><input className="input" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required /></label>
-        <label className="field"><span className="field__label">Motivo</span><textarea className="textarea" rows={2} value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} required /></label>
-        {error && <div className="field__error">{error}</div>}
-        <div className="modal__actions">
-          <button type="button" className="btn btn--ghost" onClick={onClose} disabled={busy}>Cancelar</button>
-          <button type="submit" className="btn btn--primary" disabled={busy || reason.trim().length < 3}>Salvar</button>
-        </div>
-      </form>
-    </Modal>
+    <ConfirmDialog open onClose={onClose} title="Renomear empresa" confirmLabel="Salvar" fields={['name']} dirty={name !== ws.name} onConfirm={(reason) => onConfirm(name.trim(), reason)}>
+      {(error) => (
+        <Field label="Nome" error={fieldError(error, 'name')}>
+          <input className="input" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required />
+        </Field>
+      )}
+    </ConfirmDialog>
   );
 }
 
-function TransferDialog({ open, onClose, ws, onConfirm }: { open: boolean; onClose: () => void; ws: WorkspaceDetail; onConfirm: (userId: string, reason: string) => Promise<void> }) {
+function TransferDialog({ onClose, ws, onConfirm }: { onClose: () => void; ws: WorkspaceDetail; onConfirm: (userId: string, reason: string) => Promise<void> }) {
   const [target, setTarget] = useState('');
   const candidates = ws.members.filter((member) => member.status === 'active' && member.role !== 'proprietario' && member.userStatus === 'active');
   return (
     <ConfirmDialog
-      open={open}
+      open
       onClose={onClose}
       title="Transferir propriedade"
       description="O membro escolhido vira proprietário; o dono atual passa a administrador e continua com acesso."
       confirmLabel="Transferir"
       danger
       confirmWord="transferir"
+      fields={['newOwnerUserId']}
+      dirty={target !== ''}
       onConfirm={(reason) => onConfirm(target, reason)}
     >
-      <label className="field">
-        <span className="field__label">Novo proprietário</span>
-        <select className="select" value={target} onChange={(event) => setTarget(event.target.value)} required>
-          <option value="">Escolha um membro ativo…</option>
-          {candidates.map((member) => (
-            <option key={member.userId} value={member.userId}>{member.name} ({member.email})</option>
-          ))}
-        </select>
-      </label>
+      {(error) => (
+        <Field label="Novo proprietário" error={fieldError(error, 'newOwnerUserId')}>
+          <select className="select" value={target} onChange={(event) => setTarget(event.target.value)} required>
+            <option value="">Escolha um membro ativo…</option>
+            {candidates.map((member) => (
+              <option key={member.userId} value={member.userId}>{member.name} ({member.email})</option>
+            ))}
+          </select>
+        </Field>
+      )}
     </ConfirmDialog>
   );
 }
 
-function RoleDialog({ open, onClose, current, onConfirm }: { open: boolean; onClose: () => void; current: string; onConfirm: (role: string, reason: string) => Promise<void> }) {
+function RoleDialog({ onClose, current, onConfirm }: { onClose: () => void; current: string; onConfirm: (role: string, reason: string) => Promise<void> }) {
   const [role, setRole] = useState(current);
   return (
-    <ConfirmDialog open={open} onClose={onClose} title="Alterar papel do membro" description="O token do membro é invalidado e ele passa a operar com o novo papel na próxima renovação." confirmLabel="Alterar" onConfirm={(reason) => onConfirm(role, reason)}>
-      <label className="field">
-        <span className="field__label">Papel</span>
-        <select className="select" value={role || current} onChange={(event) => setRole(event.target.value)}>
-          {ROLE_OPTIONS.map((option) => (
-            <option key={option} value={option}>{ROLE_LABEL[option]}</option>
-          ))}
-        </select>
-      </label>
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title="Alterar papel do membro"
+      description="O token do membro é invalidado e ele passa a operar com o novo papel na próxima renovação."
+      confirmLabel="Alterar"
+      fields={['role']}
+      dirty={role !== current}
+      onConfirm={(reason) => onConfirm(role, reason)}
+    >
+      {(error) => (
+        <Field label="Papel" error={fieldError(error, 'role')}>
+          <select className="select" value={role} onChange={(event) => setRole(event.target.value)}>
+            {ROLE_OPTIONS.map((option) => (
+              <option key={option} value={option}>{ROLE_LABEL[option]}</option>
+            ))}
+          </select>
+        </Field>
+      )}
     </ConfirmDialog>
   );
 }

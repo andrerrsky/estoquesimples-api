@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { api, type Paginated } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { Icon } from '../components/Icon';
-import { Badge, Card, ConfirmDialog, Empty, errorMessage, Notice, PageHeader, Skeleton, Time, useToast } from '../components/ui';
+import { Badge, Card, ConfirmDialog, Empty, errorMessage, Notice, PageHeader, QueryError, Skeleton, Time, useToast, Waiting } from '../components/ui';
 import { fmtDuration } from '../lib/format';
 import { JOB_KIND } from '../lib/labels';
 
@@ -74,7 +74,7 @@ export function AiPage() {
         ? blog.data.settings.aiEnabled
           ? <>Escreve posts sozinha (terça, quinta e sexta, 9h). Próxima: <Time value={blog.data.nextAiRun} relative={false} />. {blog.data.settings.aiAutoPublish ? 'Publica direto.' : 'Sai como rascunho para revisão.'}</>
           : 'Geração automática desligada; o botão "Escrever com IA" continua disponível.'
-        : '…',
+        : blog.error ? 'Não foi possível ver a configuração agora.' : '…',
       to: '/blog?tab=ia',
       action: 'Configurar o blog',
     },
@@ -97,9 +97,11 @@ export function AiPage() {
         <Notice tone="warning" title="Sem chave da OpenAI">O blog não escreve posts e os rascunhos de avaliações e atendimento ficam desligados até cadastrar a chave abaixo.</Notice>
       )}
 
+      <QueryError query={[status, blog, support, running, recent]} title="Não foi possível carregar parte desta página" />
+
       <div className="grid grid--2-1">
         <div className="stack">
-          <OpenAiCard status={status.data} canEdit={can('owner')} canTest={can('support')} onChanged={() => void queryClient.invalidateQueries({ queryKey: ['settings'] })} />
+          <OpenAiCard status={status.data} failed={Boolean(status.error)} canEdit={can('owner')} canTest={can('support')} onChanged={() => void queryClient.invalidateQueries({ queryKey: ['settings'] })} />
 
           <Card title="Onde a IA é usada" subtitle="Todas usam a mesma chave e o mesmo modelo">
             <div className="stack stack--tight">
@@ -108,7 +110,7 @@ export function AiPage() {
                   <div>
                     <div className="row" style={{ gap: 8 }}>
                       <strong>{use.title}</strong>
-                      {configured ? <Badge tone="success">ativo</Badge> : <Badge tone="warning">sem chave</Badge>}
+                      {status.data && (configured ? <Badge tone="success">ativo</Badge> : <Badge tone="warning">sem chave</Badge>)}
                     </div>
                     <div className="small muted">{use.text}</div>
                   </div>
@@ -121,11 +123,11 @@ export function AiPage() {
 
         <div className="stack">
           <Card title="Agora" subtitle="Tarefas de IA em execução (atualiza a cada 5 s)">
-            {running.isLoading ? <Skeleton /> : (running.data?.items.length ?? 0) === 0 ? (
+            {!running.data ? <Waiting query={running} /> : running.data.items.length === 0 ? (
               <span className="small muted">Nada rodando neste momento.</span>
             ) : (
               <ul style={{ margin: 0, paddingLeft: 18 }} className="small">
-                {running.data!.items.map((job) => (
+                {running.data.items.map((job) => (
                   <li key={job.id}><strong>{JOB_KIND[job.kind] ?? job.kind}</strong> · há {since(job.lockedAt)} · {job.progress ?? 'sem passo informado'} · <Link to={`/operacao/tarefas/${job.id}`}>Acompanhar o log</Link></li>
                 ))}
               </ul>
@@ -133,11 +135,11 @@ export function AiPage() {
           </Card>
 
           <Card title="Últimas execuções" subtitle="Posts escritos pela IA" flush actions={<Link to="/operacao" className="btn btn--ghost btn--sm">Fila completa</Link>}>
-            {recent.isLoading ? <div style={{ padding: 18 }}><Skeleton /></div> : (recent.data?.items.length ?? 0) === 0 ? (
+            {!recent.data ? <div style={{ padding: 18 }}><Waiting query={recent} /></div> : recent.data.items.length === 0 ? (
               <Empty icon="sparkle" title="Nenhuma execução ainda" />
             ) : (
               <ul style={{ listStyle: 'none', margin: 0, padding: '4px 18px 14px' }}>
-                {recent.data!.items.map((job) => (
+                {recent.data.items.map((job) => (
                   <li key={job.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
                     <div className="row" style={{ justifyContent: 'space-between' }}>
                       <Link to={`/operacao/tarefas/${job.id}`} className="small mono" title="Abrir a execução com o log">{job.uniqueKey ?? job.id}</Link>
@@ -158,7 +160,7 @@ export function AiPage() {
   );
 }
 
-export function OpenAiCard({ status, canEdit, canTest, onChanged }: { status: OpenAiStatus | undefined; canEdit: boolean; canTest: boolean; onChanged: () => void }) {
+export function OpenAiCard({ status, failed = false, canEdit, canTest, onChanged }: { status: OpenAiStatus | undefined; failed?: boolean; canEdit: boolean; canTest: boolean; onChanged: () => void }) {
   const toast = useToast();
   const [key, setKey] = useState('');
   const [editing, setEditing] = useState(false);
@@ -186,7 +188,7 @@ export function OpenAiCard({ status, canEdit, canTest, onChanged }: { status: Op
   return (
     <Card title="Chave da OpenAI" subtitle="Uma chave para tudo que usa IA no painel; guardada cifrada no servidor">
       {!status ? (
-        <Skeleton />
+        <Waiting query={{ error: failed || null }} />
       ) : (
         <div className="stack stack--tight">
           <div className="row">
@@ -195,7 +197,7 @@ export function OpenAiCard({ status, canEdit, canTest, onChanged }: { status: Op
           </div>
           {canEdit && (editing || !status.configured) && (
             <form className="stack stack--tight" onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>
-              <input className="input" type="password" autoComplete="off" placeholder="sk-…" value={key} onChange={(event) => setKey(event.target.value)} />
+              <input className="input" type="password" autoComplete="off" aria-label="Chave da OpenAI" placeholder="sk-…" value={key} onChange={(event) => setKey(event.target.value)} />
               <span className="field__hint">A chave é testada na OpenAI antes de ser guardada e nunca volta em claro para o painel.</span>
               <div className="row" style={{ justifyContent: 'flex-end' }}>
                 {status.configured && <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(false)}>Cancelar</button>}

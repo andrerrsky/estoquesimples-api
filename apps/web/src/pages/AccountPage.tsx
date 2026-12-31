@@ -7,8 +7,9 @@ import type { DeviceSummary, SessionSummary, User } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { Icon } from '../components/Icon';
 import { OpenInBrowserCard } from '../components/OpenInBrowserCard';
-import { Badge, Card, ConfirmDialog, Empty, Field, Notice, PageHeader, QueryState, Time, useToast } from '../components/ui';
+import { Badge, Card, ConfirmDialog, Empty, Field, FieldRefused, Notice, PageHeader, QueryState, Time, useToast } from '../components/ui';
 import { APP_VERSION } from '../lib/device';
+import { focusFirstError } from '../lib/form-errors';
 import { fmtDate } from '../lib/format';
 import { setupGoogle } from '../lib/google-signin';
 import { openCookiePreferences } from '../lib/ga';
@@ -98,23 +99,21 @@ function ProfileCard() {
   });
 
   if (!user) return null;
-  const nameError = error instanceof ApiError ? error.fieldError('name') : undefined;
+  const nameError = error === null ? undefined : ((error instanceof ApiError ? error.fieldError('name') : undefined) ?? errorMessage(error));
   const changed = name.trim() !== user.name && name.trim() !== '';
 
   return (
     <Card title="Perfil">
       <div className="stack">
         <form className="inline-form" onSubmit={save}>
-          <Field label="Seu nome">
-            <input className="input" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} autoComplete="name" required aria-invalid={error !== null ? true : undefined} />
+          <Field label="Seu nome" error={nameError}>
+            <input className="input" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} autoComplete="name" required />
           </Field>
           <button type="submit" className="btn btn--secondary" disabled={busy || !changed}>
             {busy ? 'Salvando…' : 'Salvar'}
           </button>
         </form>
-        {error !== null ? (
-          <span className="field__error" role="alert" style={{ marginTop: -8 }}>{nameError ?? errorMessage(error)}</span>
-        ) : (
+        {error === null && (
           <span className="field__hint" style={{ marginTop: -8 }}>O nome aparece para a equipe e no histórico de movimentações.</span>
         )}
 
@@ -193,18 +192,27 @@ function PasswordCard() {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [revokeOthers, setRevokeOthers] = useState(true);
+  const [local, setLocal] = useState<{ current?: string; next?: string }>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
+    // Tudo o que dá para ver daqui é dito antes de enviar, junto do campo.
+    const missing = {
+      ...(!noPassword && current === '' ? { current: 'Digite a senha atual.' } : {}),
+      ...(next.length < 10 ? { next: 'A senha precisa ter pelo menos 10 caracteres.' } : {}),
+    };
+    setLocal(missing);
+    if (Object.keys(missing).length > 0) return focusFirstError();
     setBusy(true);
     setError(null);
     try {
       await api.post('/v1/auth/change-password', { currentPassword: current, newPassword: next, revokeOtherSessions: noPassword ? false : revokeOthers });
       setCurrent('');
       setNext('');
+      setLocal({});
       if (noPassword) void reloadUser().catch(() => undefined);
       // A API mantém a sessão de quem trocou a senha e, se pedido, encerra as
       // outras. Se algum dia esta também cair, a próxima chamada leva a pessoa
@@ -213,6 +221,7 @@ function PasswordCard() {
       toast.success(noPassword ? 'Senha criada. Agora você também pode entrar com e-mail e senha.' : revokeOthers ? 'Senha alterada. Os outros aparelhos foram desconectados.' : 'Senha alterada.');
     } catch (caught) {
       setError(caught);
+      focusFirstError();
     } finally {
       setBusy(false);
     }
@@ -232,11 +241,11 @@ function PasswordCard() {
           : 'A mesma senha vale em todas as plataformas: aplicativo Android, navegador e web app.'
       }
     >
-      <form className="stack" onSubmit={submit}>
+      <form className="stack" onSubmit={submit} noValidate>
         {error !== null && !wrongCurrent && !weak && <Notice tone="error">{errorMessage(error)}</Notice>}
         <div className="form-grid">
-          {!noPassword && <PasswordInput label="Senha atual" value={current} onChange={setCurrent} autoComplete="current-password" error={wrongCurrent} />}
-          <PasswordInput label={noPassword ? 'Senha' : 'Nova senha'} value={next} onChange={setNext} autoComplete="new-password" error={weak} />
+          {!noPassword && <PasswordInput label="Senha atual" value={current} onChange={setCurrent} autoComplete="current-password" error={local.current ?? wrongCurrent} />}
+          <PasswordInput label={noPassword ? 'Senha' : 'Nova senha'} value={next} onChange={setNext} autoComplete="new-password" error={local.next ?? weak} />
         </div>
         <PasswordRules password={next} email={user?.email ?? ''} />
         {!noPassword && (
@@ -451,7 +460,7 @@ function MyDataCard() {
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } catch (caught) {
-      toast.error(errorMessage(caught));
+      toast.error(caught);
     } finally {
       setBusy(false);
     }
@@ -511,6 +520,7 @@ function DeleteAccountCard() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | undefined>(undefined);
   const [closeWorkspaces, setCloseWorkspaces] = useState(false);
   // O que sai junto com a conta: empresas de que a pessoa é dona, membros e assinatura.
   const preview = useQuery({ queryKey: ['me', 'deletion-preview'], queryFn: () => api.get<DeletionPreview>('/v1/me/deletion-preview'), staleTime: 30_000 });
@@ -518,6 +528,7 @@ function DeleteAccountCard() {
   useEffect(() => {
     if (open) {
       setPassword('');
+      setPasswordError(undefined);
       setCloseWorkspaces(false);
     }
   }, [open]);
@@ -527,8 +538,13 @@ function DeleteAccountCard() {
   const others = owned.reduce((total, item) => total + item.otherMembers, 0);
 
   const remove = async () => {
-    if (password === '') throw new Error(noPassword ? 'Confirme com o Google para excluir.' : 'Digite sua senha para confirmar.');
     if (owned.length > 0 && !closeWorkspaces) throw new Error('Marque a caixa para excluir também as empresas.');
+    if (password === '' && noPassword) throw new Error('Confirme com o Google para excluir.');
+    if (password === '') {
+      setPasswordError('Digite sua senha para confirmar.');
+      focusFirstError();
+      throw new FieldRefused();
+    }
     const result = await api.delete<{ message: string; recoverableUntil: string }>('/v1/me', {
       ...(noPassword ? { googleCredential: password } : { password }),
       ...(owned.length > 0 ? { closeWorkspaces: true } : {}),
@@ -547,6 +563,13 @@ function DeleteAccountCard() {
           <li>Ela fica em recuperação por {preview.data?.recoveryDays ?? 30} dias: nesse prazo o suporte consegue reativá-la. Depois, a exclusão é definitiva.</li>
           <li>O que está gravado no aplicativo do celular não é apagado.</li>
         </ul>
+
+        {/* Sem saber quais empresas saem junto, não dá para confirmar uma exclusão. */}
+        {preview.isError && !preview.data && (
+          <Notice tone="warning" action={<button type="button" className="btn btn--secondary btn--sm" onClick={() => void preview.refetch()}>Tentar de novo</button>}>
+            Não foi possível conferir o que seria excluído junto com a conta.
+          </Notice>
+        )}
 
         {owned.length > 0 && (
           <Notice tone="warning" title={owned.length === 1 ? 'Você é proprietário de uma empresa' : `Você é proprietário de ${owned.length} empresas`}>
@@ -577,7 +600,7 @@ function DeleteAccountCard() {
         )}
 
         <div className="row">
-          <button type="button" className="btn btn--danger" onClick={() => setOpen(true)} disabled={preview.isLoading || playRenewing.length > 0}>
+          <button type="button" className="btn btn--danger" onClick={() => setOpen(true)} disabled={!preview.data || playRenewing.length > 0}>
             {owned.length > 0 ? 'Excluir minha conta e as empresas' : 'Excluir minha conta'}
           </button>
         </div>
@@ -603,7 +626,7 @@ function DeleteAccountCard() {
           {noPassword ? (
             <GoogleConfirm confirmed={password !== ''} onCredential={setPassword} />
           ) : (
-            <Field label="Sua senha" hint="Pedimos a senha para ter certeza de que é você.">
+            <Field label="Sua senha" error={passwordError} hint="Pedimos a senha para ter certeza de que é você.">
               <input className="input" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" maxLength={200} />
             </Field>
           )}

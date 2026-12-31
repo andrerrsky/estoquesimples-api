@@ -7,7 +7,8 @@ import type { Invite, Member, RoleKey } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { Icon } from '../components/Icon';
 import { InviteShare } from '../components/InviteShare';
-import { Badge, Card, ConfirmDialog, Empty, Field, Menu, Meter, Modal, Notice, PageHeader, QueryState, useToast, type MenuItem } from '../components/ui';
+import { Badge, CancelButton, Card, ConfirmDialog, Empty, Field, Menu, Meter, Modal, Notice, PageHeader, QueryState, useToast, type MenuItem } from '../components/ui';
+import { checkEmail, focusFirstError } from '../lib/form-errors';
 import { fmtDate, initials, plural } from '../lib/format';
 import { INVITABLE_ROLES, ROLE_DESCRIPTION, ROLE_LABEL } from '../lib/labels';
 import { useCurrentWorkspace } from '../workspace/WorkspaceProvider';
@@ -16,6 +17,8 @@ import '../styles/pages-company.css';
 
 /** Na API `invitedBy` é anulável (quem convidou pode ter saído); em `api/types.ts` está como `string`. */
 type TeamInvite = Omit<Invite, 'invitedBy'> & { invitedBy: string | null };
+/** Resposta de quem convida: `emailSent: false` = o convite vale, mas o e-mail não saiu. */
+type CreatedInvite = TeamInvite & { emailSent?: boolean };
 
 /**
  * Ordem dos papéis, do maior para o menor — a mesma de `roles.rank` na API.
@@ -88,10 +91,11 @@ export function TeamPage() {
 
   // Convidar o mesmo e-mail de novo substitui o convite anterior e manda outro link.
   const resend = useMutation({
-    mutationFn: (invite: TeamInvite) => api.post<TeamInvite>(`${base}/invites`, { email: invite.email, roleKey: invite.roleKey }),
+    mutationFn: (invite: TeamInvite) => api.post<CreatedInvite>(`${base}/invites`, { email: invite.email, roleKey: invite.roleKey }),
     onSuccess: (created) => {
       void reload();
-      toast.success(`Novo convite enviado para ${created.email}.`);
+      if (created.emailSent === false) toast.error('O e-mail não saiu agora. Mande o link do convite você mesmo.');
+      else toast.success(`Novo convite enviado para ${created.email}.`);
     },
     onError: (error) => toast.error(error),
   });
@@ -461,8 +465,9 @@ const grantableRoles = (actorRole: string): RoleKey[] => INVITABLE_ROLES.filter(
 function InviteDialog({ open, actorRole, onClose, onSent }: { open: boolean; actorRole: string; onClose: () => void; onSent: () => void }) {
   const { base, workspace } = useCurrentWorkspace();
   const roles = grantableRoles(actorRole);
-  const [sent, setSent] = useState<TeamInvite | null>(null);
+  const [sent, setSent] = useState<CreatedInvite | null>(null);
   const [email, setEmail] = useState('');
+  const [localError, setLocalError] = useState<string | undefined>(undefined);
   const [role, setRole] = useState<RoleKey | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -471,6 +476,7 @@ function InviteDialog({ open, actorRole, onClose, onSent }: { open: boolean; act
     if (!open) return;
     setSent(null);
     setEmail('');
+    setLocalError(undefined);
     // Operador é o papel do dia a dia (cadastra e movimenta, sem excluir).
     setRole(roles.includes('operador') ? 'operador' : (roles[roles.length - 1] ?? null));
     setBusy(false);
@@ -481,25 +487,29 @@ function InviteDialog({ open, actorRole, onClose, onSent }: { open: boolean; act
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy || !role) return;
-    setBusy(true);
+    const wrong = email.trim() === '' ? 'Informe o e-mail da pessoa.' : checkEmail(email);
+    setLocalError(wrong);
     setError(null);
+    if (wrong) return focusFirstError();
+    setBusy(true);
     try {
-      const invite = await api.post<TeamInvite>(`${base}/invites`, { email: email.trim(), roleKey: role });
+      const invite = await api.post<CreatedInvite>(`${base}/invites`, { email: email.trim(), roleKey: role });
       onSent();
       setSent(invite);
     } catch (caught) {
       setError(caught);
+      focusFirstError();
     } finally {
       setBusy(false);
     }
   };
 
   const apiError = error instanceof ApiError ? error : null;
-  const emailError = apiError?.fieldError('email');
+  const emailError = localError ?? apiError?.fieldError('email');
 
   if (sent) {
     return (
-      <Modal open={open} onClose={onClose} title="Convite enviado" description={`Mandamos o convite para ${sent.email}. Vale até ${fmtDate(sent.expiresAt)}.`}>
+      <Modal open={open} onClose={onClose} guard={false} title={sent.emailSent === false ? 'Convite criado' : 'Convite enviado'} description={sent.emailSent === false ? `O convite para ${sent.email} vale até ${fmtDate(sent.expiresAt)}, mas o e-mail não saiu. Mande o link abaixo.` : `Mandamos o convite para ${sent.email}. Vale até ${fmtDate(sent.expiresAt)}.`}>
         <div className="stack">
           <p>
             A pessoa só entra na equipe depois de abrir o link e tocar em <strong>Aceitar convite</strong>. Criar uma conta por fora não basta.
@@ -522,7 +532,7 @@ function InviteDialog({ open, actorRole, onClose, onSent }: { open: boolean; act
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Convidar pessoa" description="Enviamos um link por e-mail. Quem ainda não tem conta cria a senha ao aceitar.">
+    <Modal open={open} onClose={onClose} busy={busy} title="Convidar pessoa" description="Enviamos um link por e-mail. Quem ainda não tem conta cria a senha ao aceitar.">
       <form className="stack" onSubmit={submit}>
         {error !== null && !emailError && (
           <Notice
@@ -547,7 +557,7 @@ function InviteDialog({ open, actorRole, onClose, onSent }: { open: boolean; act
           <Notice tone="warning">O seu papel não permite conceder nenhum papel a outra pessoa.</Notice>
         )}
         <div className="row row--end">
-          <button type="button" className="btn btn--ghost" onClick={onClose} disabled={busy}>Cancelar</button>
+          <CancelButton disabled={busy} />
           <button type="submit" className="btn btn--primary" disabled={busy || !role}>
             {busy ? 'Enviando…' : 'Enviar convite'}
           </button>
@@ -594,6 +604,7 @@ function RoleDialog({ member, actorRole, onClose, onSaved }: { member: Member | 
     <Modal
       open={member !== null}
       onClose={onClose}
+      busy={busy}
       title="Alterar papel"
       description={member ? <>O que {member.name} pode fazer nesta empresa. A mudança vale na hora, em todos os aparelhos da pessoa.</> : undefined}
     >
@@ -602,7 +613,7 @@ function RoleDialog({ member, actorRole, onClose, onSaved }: { member: Member | 
         <RoleOptions value={role} onChange={setRole} roles={roles} />
         <p className="caption">Para tornar alguém proprietário, use “Transferir propriedade” no menu da pessoa.</p>
         <div className="row row--end">
-          <button type="button" className="btn btn--ghost" onClick={onClose} disabled={busy}>Cancelar</button>
+          <CancelButton disabled={busy} />
           <button type="submit" className="btn btn--primary" disabled={busy || !role}>
             {busy ? 'Salvando…' : 'Salvar papel'}
           </button>
@@ -664,7 +675,7 @@ function TransferDialog({ member, onClose, onDone }: { member: Member | null; on
           Entendi e quero transferir a empresa.
         </label>
         <div className="row row--end">
-          <button type="button" className="btn btn--ghost" onClick={onClose} disabled={busy}>Cancelar</button>
+          <CancelButton disabled={busy} />
           <button type="submit" className="btn btn--danger-solid" disabled={busy || !confirmed}>
             {busy ? 'Transferindo…' : 'Transferir propriedade'}
           </button>

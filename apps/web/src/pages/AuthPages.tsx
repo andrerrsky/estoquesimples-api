@@ -9,8 +9,9 @@ import { FullScreenLoading } from '../components/AppShell';
 import { BrandMark } from '../components/BrandMark';
 import { Icon } from '../components/Icon';
 import { openSupportChat } from '../components/SupportChat';
-import { Field, Notice, Spinner } from '../components/ui';
+import { Field, Notice, Spinner, usePageTitle } from '../components/ui';
 import { track } from '../lib/analytics';
+import { checkEmail, focusFirstError, splitServerError } from '../lib/form-errors';
 import { originContent, setChosenSegment } from '../lib/attribution';
 import { isInAppBrowser, markOneTapShown, oneTapAllowed, setupGoogle } from '../lib/google-signin';
 import { applyRememberedLogin, readRememberedLogin } from '../lib/remembered-login';
@@ -34,6 +35,7 @@ function AuthLayout({ title, subtitle, children, footer, aside }: { title: strin
   // Sem marca de empresa, a moldura usa o visual da página inicial (fundo
   // claro e a mesma foto); a página de entrada de uma empresa continua na cor dela.
   const home = !brand && !aside;
+  usePageTitle(title);
   return (
     <div className={home ? 'auth auth--home' : 'auth'}>
       <aside className="auth__aside">
@@ -91,7 +93,7 @@ function AuthLayout({ title, subtitle, children, footer, aside }: { title: strin
   );
 }
 
-function PasswordField({ value, onChange, label = 'Senha', autoComplete, error }: { value: string; onChange: (value: string) => void; label?: string; autoComplete: string; error?: string | undefined }) {
+export function PasswordField({ value, onChange, label = 'Senha', autoComplete, error }: { value: string; onChange: (value: string) => void; label?: string; autoComplete: string; error?: string | undefined }) {
   const [visible, setVisible] = useState(false);
   return (
     <Field label={label} error={error}>
@@ -111,7 +113,8 @@ function PasswordRules({ password, email }: { password: string; email: string })
   const rules = [
     { ok: password.length >= 10, text: 'Pelo menos 10 caracteres' },
     { ok: password.length > 0 && !/^(.)\1+$/.test(password), text: 'Não pode ser um único caractere repetido' },
-    { ok: password.length > 0 && !(local.length >= 4 && password.toLowerCase().includes(local)), text: 'Não pode conter o seu e-mail' },
+    // Sem saber o e-mail (link de redefinição), dizer "cumprida" seria um chute.
+    ...(email ? [{ ok: password.length > 0 && !(local.length >= 4 && password.toLowerCase().includes(local)), text: 'Não pode conter o seu e-mail' }] : []),
   ];
   return (
     <ul className="rules" aria-live="polite">
@@ -413,6 +416,19 @@ export function SignupChoices({ autoFocus = true, submitLabel }: { autoFocus?: b
   );
 }
 
+type CredentialErrors = { name?: string; email?: string; password?: string };
+
+/** O que dá para dizer antes de enviar. `creating` confere o tamanho mínimo. */
+function credentialErrors({ name, email, password, creating = false }: { name?: string; email?: string; password: string; creating?: boolean }): CredentialErrors {
+  const errors: CredentialErrors = {};
+  if (name !== undefined && name.trim() === '') errors.name = 'Informe o seu nome.';
+  const wrongEmail = email === undefined ? undefined : email.trim() === '' ? 'Informe o e-mail.' : checkEmail(email);
+  if (wrongEmail) errors.email = wrongEmail;
+  if (password === '') errors.password = creating ? 'Crie uma senha.' : 'Digite a senha.';
+  else if (creating && password.length < 10) errors.password = 'A senha precisa ter pelo menos 10 caracteres.';
+  return errors;
+}
+
 export function LoginPage({ brandSlug, aside, companyName }: { brandSlug?: string; aside?: BrandAside; companyName?: string | null }) {
   const googleOn = Boolean(useGoogleClientId());
   const { login } = useAuth();
@@ -425,6 +441,7 @@ export function LoginPage({ brandSlug, aside, companyName }: { brandSlug?: strin
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(saved !== null);
   const [busy, setBusy] = useState(false);
+  const [fields, setFields] = useState<CredentialErrors>({});
   const [error, setError] = useState<string | null>(null);
   // Sessão que caiu por bloqueio da conta, ou login recusado pelo mesmo motivo.
   const [blocked, setBlocked] = useState(wasAccountBlocked);
@@ -434,9 +451,13 @@ export function LoginPage({ brandSlug, aside, companyName }: { brandSlug?: strin
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
+    if (busy) return;
+    const wrong = credentialErrors({ email, password });
+    setFields(wrong);
     setError(null);
     setBlocked(false);
+    if (Object.keys(wrong).length > 0) return focusFirstError();
+    setBusy(true);
     try {
       await login(email.trim(), password);
       // Só depois de entrar: um login recusado não guarda nem apaga nada.
@@ -453,7 +474,7 @@ export function LoginPage({ brandSlug, aside, companyName }: { brandSlug?: strin
         setBlocked(true);
         return;
       }
-      setError(caught instanceof ApiError && caught.code === 'AUTH_ACCOUNT_LOCKED' ? 'Muitas tentativas seguidas. Aguarde alguns minutos e tente de novo.' : errorMessage(caught));
+      setError(caught instanceof ApiError && caught.code === 'AUTH_ACCOUNT_LOCKED' && !caught.extra?.['retryAfterSeconds'] ? 'Muitas tentativas seguidas. Aguarde alguns minutos e tente de novo.' : errorMessage(caught));
     } finally {
       setBusy(false);
     }
@@ -462,7 +483,7 @@ export function LoginPage({ brandSlug, aside, companyName }: { brandSlug?: strin
   return (
     <AuthLayout aside={aside} title="Entrar" subtitle={(brand?.displayName ?? companyName) ? `Acesse o estoque de ${brand?.displayName ?? companyName} com a sua conta.` : 'Entre com o Google ou com o e-mail e a senha.'} footer={<>Ainda não tem conta? <Link to="/criar-conta" state={location.state}>Criar conta grátis</Link></>}>
       {!brandSlug && <GoogleSignIn />}
-      <form className="stack" onSubmit={submit}>
+      <form className="stack" onSubmit={submit} noValidate>
         {blocked && <AccountBlockedNotice />}
         {error && (
           <Notice tone="error">
@@ -470,10 +491,10 @@ export function LoginPage({ brandSlug, aside, companyName }: { brandSlug?: strin
             {googleOn && ' Se você criou a conta com o Google, toque em “Continuar com o Google” acima.'}
           </Notice>
         )}
-        <Field label="E-mail">
+        <Field label="E-mail" error={fields.email} check={checkEmail}>
           <input className="input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" autoFocus={saved === null} required />
         </Field>
-        <PasswordField value={password} onChange={setPassword} autoComplete="current-password" />
+        <PasswordField value={password} onChange={setPassword} autoComplete="current-password" error={fields.password} />
         <label className="checkbox">
           <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
           Lembrar meu e-mail
@@ -585,6 +606,7 @@ export function RegisterForm({ autoFocus = true, submitLabel = 'Criar conta' }: 
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | Error | null>(null);
+  const [fields, setFields] = useState<CredentialErrors>({});
   const started = useRef(false);
 
   const markStarted = () => {
@@ -596,24 +618,30 @@ export function RegisterForm({ autoFocus = true, submitLabel = 'Criar conta' }: 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     markStarted();
-    setBusy(true);
+    if (busy) return;
+    const wrong = credentialErrors({ name, email, password, creating: true });
+    setFields(wrong);
     setError(null);
+    if (Object.keys(wrong).length > 0) return focusFirstError();
+    setBusy(true);
     setWelcomePending(true);
     try {
       await register(name.trim(), email.trim(), password);
     } catch (caught) {
       setWelcomePending(false);
-      setError(caught as Error);
+      const inUse = caught instanceof ApiError && caught.code === 'AUTH_EMAIL_IN_USE';
+      const refused = splitServerError(caught, ['name', 'email', 'password'] as const);
+      setFields(inUse ? {} : refused.fields);
+      setError(inUse || refused.message ? (caught as Error) : null);
+      if (!refused.message) focusFirstError();
     } finally {
       setBusy(false);
     }
   };
 
-  const passwordError = error instanceof ApiError ? error.fieldError('password') : undefined;
-
   return (
-    <form className="stack" onSubmit={submit} onInputCapture={markStarted}>
-      {error && !passwordError && (
+    <form className="stack" onSubmit={submit} onInputCapture={markStarted} noValidate>
+      {error && (
         <Notice tone="error">
           {error instanceof ApiError && error.code === 'AUTH_EMAIL_IN_USE' ? (
             <>
@@ -627,13 +655,13 @@ export function RegisterForm({ autoFocus = true, submitLabel = 'Criar conta' }: 
           )}
         </Notice>
       )}
-      <Field label="Seu nome">
+      <Field label="Seu nome" error={fields.name}>
         <input className="input" value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" maxLength={120} autoFocus={autoFocus} required />
       </Field>
-      <Field label="E-mail">
+      <Field label="E-mail" error={fields.email} check={checkEmail}>
         <input className="input" type="email" inputMode="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required />
       </Field>
-      <PasswordField value={password} onChange={setPassword} autoComplete="new-password" error={passwordError} />
+      <PasswordField value={password} onChange={setPassword} autoComplete="new-password" error={fields.password} />
       <PasswordRules password={password} email={email} />
       <button type="submit" className="btn btn--primary btn--lg btn--block" disabled={busy}>
         {busy ? 'Criando…' : submitLabel}
@@ -858,11 +886,16 @@ export function ForgotPasswordPage() {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | undefined>(undefined);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
+    if (busy) return;
+    const wrong = email.trim() === '' ? 'Informe o e-mail da conta.' : checkEmail(email);
+    setEmailError(wrong);
     setError(null);
+    if (wrong) return focusFirstError();
+    setBusy(true);
     try {
       await api.post('/v1/auth/forgot-password', { email: email.trim() }, { auth: false });
       setSent(true);
@@ -878,11 +911,14 @@ export function ForgotPasswordPage() {
       {sent ? (
         <Notice tone="success" title="Confira seu e-mail">
           Se houver uma conta com <strong>{email}</strong>, o link para criar uma nova senha chega em instantes. Ele vale por 30 minutos.
+          <br />
+          Não chegou? Olhe a caixa de spam ou{' '}
+          <button type="button" className="link-button" onClick={() => setSent(false)}>confira o e-mail e envie de novo</button>.
         </Notice>
       ) : (
-        <form className="stack" onSubmit={submit}>
+        <form className="stack" onSubmit={submit} noValidate>
           {error && <Notice tone="error">{error}</Notice>}
-          <Field label="E-mail da conta">
+          <Field label="E-mail da conta" error={emailError} check={checkEmail}>
             <input className="input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" autoFocus required />
           </Field>
           <button type="submit" className="btn btn--primary btn--lg btn--block" disabled={busy}>
@@ -903,16 +939,27 @@ export function ResetPasswordPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | Error | null>(null);
   const [done, setDone] = useState(false);
+  const [tokenError, setTokenError] = useState<string | undefined>(undefined);
+  const [passwordError, setPasswordError] = useState<string | undefined>(undefined);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
+    if (busy) return;
+    const wrong = credentialErrors({ password, creating: true });
+    const missing = token.trim() === '' ? 'Cole o código que chegou por e-mail.' : undefined;
+    setTokenError(missing);
+    setPasswordError(wrong.password);
     setError(null);
+    if (missing || wrong.password) return focusFirstError();
+    setBusy(true);
     try {
       await api.post('/v1/auth/reset-password', { token: token.trim(), newPassword: password }, { auth: false });
       setDone(true);
     } catch (caught) {
-      setError(caught as Error);
+      const refused = splitServerError(caught, ['password'] as const, { newPassword: 'password' });
+      setPasswordError(refused.fields.password);
+      setError(refused.message ? (caught as Error) : null);
+      if (!refused.message) focusFirstError();
     } finally {
       setBusy(false);
     }
@@ -929,14 +976,18 @@ export function ResetPasswordPage() {
 
   return (
     <AuthLayout title="Criar nova senha" footer={<Link to="/entrar">Voltar para a entrada</Link>}>
-      <form className="stack" onSubmit={submit}>
-        {error && <Notice tone="error">{errorMessage(error)}</Notice>}
+      <form className="stack" onSubmit={submit} noValidate>
+        {error && (
+          <Notice tone="error" action={error instanceof ApiError && error.status >= 400 && error.status < 500 ? <Link to="/esqueci-a-senha" className="btn btn--secondary btn--sm">Pedir outro link</Link> : undefined}>
+            {errorMessage(error)}
+          </Notice>
+        )}
         {!params.get('token') && (
-          <Field label="Código recebido por e-mail">
+          <Field label="Código recebido por e-mail" error={tokenError}>
             <input className="input mono" value={token} onChange={(event) => setToken(event.target.value)} required />
           </Field>
         )}
-        <PasswordField label="Nova senha" value={password} onChange={setPassword} autoComplete="new-password" error={error instanceof ApiError ? error.fieldError('newPassword') ?? error.fieldError('password') : undefined} />
+        <PasswordField label="Nova senha" value={password} onChange={setPassword} autoComplete="new-password" error={passwordError} />
         <PasswordRules password={password} email="" />
         <button type="submit" className="btn btn--primary btn--lg btn--block" disabled={busy}>
           {busy ? 'Salvando…' : 'Salvar nova senha'}
@@ -954,10 +1005,12 @@ export function VerifyEmailPage() {
   useStripTokenFromUrl();
   const [state, setState] = useState<'working' | 'done' | 'error'>('working');
   const [message, setMessage] = useState('');
+  // Sem rede o link continua bom: dá para tentar de novo; recusado, só pedindo outro.
+  const [temporary, setTemporary] = useState(false);
   const sent = useRef(false);
 
   useEffect(() => {
-    if (!token || sent.current || status === 'loading') return;
+    if (state !== 'working' || !token || sent.current || status === 'loading') return;
     sent.current = true;
     api
       .post('/v1/auth/verify-email', { token }, { auth: false })
@@ -966,10 +1019,12 @@ export function VerifyEmailPage() {
         setState('done');
       })
       .catch((error: unknown) => {
+        setTemporary(!(error instanceof ApiError) || error.status === 0 || error.status >= 500 || error.status === 429);
         setMessage(errorMessage(error));
         setState('error');
+        sent.current = false;
       });
-  }, [token, status, reloadUser]);
+  }, [state, token, status, reloadUser]);
 
   return (
     <AuthLayout title="Confirmação de e-mail">
@@ -980,7 +1035,10 @@ export function VerifyEmailPage() {
       ) : state === 'done' ? (
         <Notice tone="success" title="E-mail confirmado">Agora você pode convidar pessoas e recuperar a senha por este endereço.</Notice>
       ) : (
-        <Notice tone="error" title="Não foi possível confirmar">{message} Peça um novo código em Minha conta.</Notice>
+        <Notice tone="error" title="Não foi possível confirmar" action={temporary ? <button type="button" className="btn btn--secondary btn--sm" onClick={() => setState('working')}>Tentar de novo</button> : undefined}>
+          {message}
+          {!temporary && ' Peça um novo e-mail de confirmação em Minha conta.'}
+        </Notice>
       )}
       <Link className="btn btn--primary btn--lg btn--block" to={status === 'authed' ? '/app' : '/entrar'}>
         {status === 'authed' ? 'Ir para o estoque' : 'Entrar'}
@@ -999,6 +1057,7 @@ export function InvitePage() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | Error | null>(null);
+  const [fields, setFields] = useState<CredentialErrors>({});
 
   const preview = useQuery({
     queryKey: ['invite', token],
@@ -1008,6 +1067,17 @@ export function InvitePage() {
 
   if (status === 'loading' || preview.isLoading) return <FullScreenLoading />;
 
+  const lost = preview.error instanceof ApiError && preview.error.status !== 0 && preview.error.status < 500 && preview.error.status !== 429;
+  if (!preview.data && !lost) {
+    return (
+      <AuthLayout title="Não foi possível abrir o convite">
+        <Notice tone="error">{errorMessage(preview.error)}</Notice>
+        <button type="button" className="btn btn--primary btn--lg btn--block" onClick={() => void preview.refetch()} disabled={preview.isFetching}>
+          {preview.isFetching ? 'Tentando…' : 'Tentar de novo'}
+        </button>
+      </AuthLayout>
+    );
+  }
   if (preview.error || !preview.data) {
     return (
       <AuthLayout title="Convite indisponível">
@@ -1032,8 +1102,12 @@ export function InvitePage() {
 
   const accept = async (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
+    if (busy) return;
+    const wrong = !invite.hasAccount ? credentialErrors({ name, password, creating: true }) : status !== 'authed' ? credentialErrors({ password }) : {};
+    setFields(wrong);
     setError(null);
+    if (Object.keys(wrong).length > 0) return focusFirstError();
+    setBusy(true);
     try {
       if (invite.hasAccount && status !== 'authed') {
         await login(invite.email, password);
@@ -1041,7 +1115,10 @@ export function InvitePage() {
       const result = await sessionApi.acceptInvite(token, invite.hasAccount ? undefined : { name: name.trim(), password });
       await finish(result.workspaceId);
     } catch (caught) {
-      setError(caught as Error);
+      const refused = splitServerError(caught, ['name', 'password'] as const);
+      setFields(refused.fields);
+      setError(refused.message ? (caught as Error) : null);
+      if (!refused.message) focusFirstError();
     } finally {
       setBusy(false);
     }
@@ -1058,20 +1135,20 @@ export function InvitePage() {
           <button type="button" className="btn btn--secondary btn--block" onClick={() => void logout()}>Sair e entrar com {invite.email}</button>
         </>
       ) : (
-        <form className="stack" onSubmit={accept}>
+        <form className="stack" onSubmit={accept} noValidate>
           {error && <Notice tone="error">{errorMessage(error)}</Notice>}
           {status !== 'authed' && invite.hasAccount && (
             <>
               <p className="muted">Já existe uma conta com este e-mail. Digite a senha dela para aceitar.</p>
-              <PasswordField value={password} onChange={setPassword} autoComplete="current-password" />
+              <PasswordField value={password} onChange={setPassword} autoComplete="current-password" error={fields.password} />
             </>
           )}
           {!invite.hasAccount && (
             <>
-              <Field label="Seu nome">
+              <Field label="Seu nome" error={fields.name}>
                 <input className="input" value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" maxLength={120} autoFocus required />
               </Field>
-              <PasswordField label="Crie uma senha" value={password} onChange={setPassword} autoComplete="new-password" error={error instanceof ApiError ? error.fieldError('password') : undefined} />
+              <PasswordField label="Crie uma senha" value={password} onChange={setPassword} autoComplete="new-password" error={fields.password} />
               <PasswordRules password={password} email={invite.email} />
             </>
           )}

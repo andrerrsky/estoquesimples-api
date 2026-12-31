@@ -1,13 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { api, type Paginated } from '../api/client';
 import { describeUserAgent } from '../lib/format';
+import { useListParams } from '../lib/hooks';
 import { auditLabel, PLATFORM_LABEL } from '../lib/labels';
 import { EventLabel } from './EventLabel';
 import { Icon, type IconName } from './Icon';
-import { Details, Empty, Pagination, Props, Skeleton, Time } from './ui';
+import { Details, Empty, Pagination, Props, QueryError, Skeleton, Time } from './ui';
 
 export interface TimelineItem {
   source: 'user' | 'admin';
@@ -102,8 +102,8 @@ export function TimelineList({ items, selfUserId }: { items: TimelineItem[]; sel
 }
 
 export function TimelinePanel({ path, queryKey, selfUserId, securityFilter = false }: { path: string; queryKey: unknown[]; selfUserId?: string; securityFilter?: boolean }) {
-  const [page, setPage] = useState(1);
-  const [security, setSecurity] = useState(false);
+  const { values, set, page } = useListParams();
+  const security = values['seguranca'] === 'sim';
   const query = useQuery({
     queryKey: [...queryKey, 'timeline', page, security],
     queryFn: () => api.get<Paginated<TimelineItem>>(path, { page, pageSize: 50, security: security ? 'true' : undefined }),
@@ -114,13 +114,14 @@ export function TimelinePanel({ path, queryKey, selfUserId, securityFilter = fal
       {securityFilter && (
         <div className="filters" style={{ marginBottom: 12 }}>
           <label className="checkbox">
-            <input type="checkbox" checked={security} onChange={(event) => { setSecurity(event.target.checked); setPage(1); }} /> só segurança (acessos, senha, sessões, aparelhos, exclusão)
+            <input type="checkbox" checked={security} onChange={(event) => set({ seguranca: event.target.checked ? 'sim' : null })} /> só segurança (acessos, senha, sessões, aparelhos, exclusão)
           </label>
         </div>
       )}
-      {query.isLoading ? <Skeleton lines={6} /> : <TimelineList items={query.data?.items ?? []} selfUserId={selfUserId} />}
+      <QueryError query={query} title="Não foi possível carregar o histórico" />
+      {query.isLoading ? <Skeleton lines={6} /> : query.data && <TimelineList items={query.data.items} selfUserId={selfUserId} />}
       {query.data && query.data.total > 50 && (
-        <Pagination page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} onPage={setPage} />
+        <Pagination page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} onPage={(next) => set({ page: next })} />
       )}
     </div>
   );
@@ -140,13 +141,14 @@ export interface EventItem {
 }
 
 export function EventsPanel({ path, queryKey }: { path: string; queryKey: unknown[] }) {
-  const [page, setPage] = useState(1);
+  const { set, page } = useListParams();
   const query = useQuery({
     queryKey: [...queryKey, 'events', page],
     queryFn: () => api.get<Paginated<EventItem>>(path, { page, pageSize: 50 }),
     placeholderData: (previous) => previous,
   });
   if (query.isLoading) return <Skeleton lines={6} />;
+  if (!query.data) return <QueryError query={query} title="Não foi possível carregar os eventos" />;
   const items = query.data?.items ?? [];
   if (items.length === 0) {
     return (
@@ -157,6 +159,7 @@ export function EventsPanel({ path, queryKey }: { path: string; queryKey: unknow
   }
   return (
     <div>
+      <QueryError query={query} />
       <div className="table-wrap">
         <table className="table table--compact">
           <thead>
@@ -196,7 +199,7 @@ export function EventsPanel({ path, queryKey }: { path: string; queryKey: unknow
         </table>
       </div>
       {query.data && query.data.total > 50 && (
-        <Pagination page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} onPage={setPage} />
+        <Pagination page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} onPage={(next) => set({ page: next })} />
       )}
     </div>
   );

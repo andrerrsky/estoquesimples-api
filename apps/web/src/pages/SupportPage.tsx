@@ -6,9 +6,10 @@ import { api, ApiError, errorMessage } from '../api/client';
 import type { Ticket, TicketMessage } from '../api/types';
 import { PushSettings } from '../components/PushSettings';
 import { Icon } from '../components/Icon';
-import { Badge, Card, ConfirmDialog, Empty, Field, Notice, PageHeader, QueryState, Time, useToast } from '../components/ui';
+import { Badge, Card, ConfirmDialog, Empty, Field, Notice, PageHeader, QueryState, Time, UnsavedGuard, useToast } from '../components/ui';
 import { track } from '../lib/analytics';
-import { installId, supportDevice } from '../lib/device';
+import { installId, newId, supportDevice } from '../lib/device';
+import { focusFirstError } from '../lib/form-errors';
 import { TICKET_CATEGORY, TICKET_STATUS } from '../lib/labels';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 
@@ -140,6 +141,10 @@ export function SupportNewPage() {
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState<unknown>(null);
+  const [missing, setMissing] = useState<{ subject?: string; message?: string }>({});
+  // Fixo por formulário: reenviar depois de perder a resposta não abre a solicitação duas vezes.
+  const [id] = useState(newId);
+  const sent = useRef(false);
 
   const selected = options.some((item) => item.key === category) ? category : (options[0]?.key ?? 'question');
 
@@ -155,6 +160,7 @@ export function SupportNewPage() {
         ...(entitlement ? { planKey: entitlement.planKey } : {}),
       };
       return api.post<Ticket>('/v1/support/tickets', {
+        id,
         installId: installId(),
         subject: subject.trim(),
         message: message.trim(),
@@ -164,23 +170,33 @@ export function SupportNewPage() {
       });
     },
     onSuccess: (ticket) => {
+      sent.current = true;
       void queryClient.invalidateQueries({ queryKey: supportKeys.list });
       toast.success(`Solicitação #${ticket.number} enviada.`);
       navigate(`/app/suporte/${ticket.id}`, { replace: true });
     },
-    onError: (caught) => setError(caught),
+    onError: (caught) => {
+      setError(caught);
+      focusFirstError();
+    },
   });
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setError(null);
-    if (subject.trim() === '' || message.trim() === '') return setError(new Error('Preencha o assunto e a mensagem.'));
+    if (create.isPending) return;
+    const found = {
+      ...(subject.trim() === '' ? { subject: 'Escreva um resumo do assunto.' } : {}),
+      ...(message.trim() === '' ? { message: 'Escreva a mensagem.' } : {}),
+    };
+    setMissing(found);
+    if (Object.keys(found).length > 0) return focusFirstError();
     track('support.ticket_submitted', { category: selected });
     create.mutate();
   };
 
-  const subjectError = error instanceof ApiError ? error.fieldError('subject') : undefined;
-  const messageError = error instanceof ApiError ? error.fieldError('message') : undefined;
+  const subjectError = missing.subject ?? (error instanceof ApiError ? error.fieldError('subject') : undefined);
+  const messageError = missing.message ?? (error instanceof ApiError ? error.fieldError('message') : undefined);
 
   return (
     <div className="page">
@@ -190,8 +206,9 @@ export function SupportNewPage() {
         subtitle="Conte o que está acontecendo. Quem lê e responde é a equipe do Estoque Simples."
       />
 
+      <UnsavedGuard when={() => !sent.current && (subject.trim() !== '' || message.trim() !== '')} />
       <Card>
-        <form className="stack" onSubmit={submit}>
+        <form className="stack" onSubmit={submit} noValidate>
           {error !== null && !subjectError && !messageError && <Notice tone="error">{errorMessage(error)}</Notice>}
           <Field label="Sobre o que é?">
             <select className="select" value={selected} onChange={(event) => setCategory(event.target.value)}>
@@ -270,7 +287,7 @@ function TicketConversation({ ticketId }: { ticketId: string }) {
     queryFn: () => api.get<TicketDetail>(path, { installId: installId() }),
     // Conversa aberta se atualiza sozinha; o TanStack Query pausa o intervalo
     // enquanto a aba está escondida. Depois de um erro (404), para de tentar.
-    refetchInterval: (query) => (query.state.error ? false : REFRESH_MS),
+    refetchInterval: (query) => (query.state.error instanceof ApiError && query.state.error.status < 500 && query.state.error.status !== 0 ? false : REFRESH_MS),
   });
 
   const ticket = detail.data?.ticket;
@@ -292,6 +309,14 @@ function TicketConversation({ ticketId }: { ticketId: string }) {
   const count = messages.length;
   useEffect(() => {
     if (count === 0 || count === scrolledAt.current) return;
+    const first = scrolledAt.current === 0;
+    const nearEnd = (end.current?.getBoundingClientRect().top ?? 0) < window.innerHeight + 200;
+    const typing = document.activeElement instanceof HTMLTextAreaElement && document.activeElement.value !== '';
+    // Lendo o começo da conversa ou escrevendo: a tela não anda sozinha.
+    if (!first && (!nearEnd || typing)) {
+      scrolledAt.current = count;
+      return;
+    }
     const frame = requestAnimationFrame(() => {
       const calm = scrolledAt.current === 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       scrolledAt.current = count;
@@ -300,9 +325,15 @@ function TicketConversation({ ticketId }: { ticketId: string }) {
     return () => cancelAnimationFrame(frame);
   }, [count]);
 
+  const attempt = useRef<{ text: string; id: string } | null>(null);
   const reply = useMutation({
-    mutationFn: (text: string) => api.post<{ ticket: Ticket; message: TicketMessage | null }>(`${path}/messages`, { installId: installId(), message: text }),
+    mutationFn: (text: string) => {
+      // O id acompanha o texto: enviar o mesmo de novo depois de uma falha não repete a mensagem.
+      if (attempt.current?.text !== text) attempt.current = { text, id: newId() };
+      return api.post<{ ticket: Ticket; message: TicketMessage | null }>(`${path}/messages`, { id: attempt.current.id, installId: installId(), message: text });
+    },
     onSuccess: (result) => {
+      attempt.current = null;
       setDraft('');
       const sent = result.message;
       queryClient.setQueryData<TicketDetail>(key, (current) =>
@@ -395,6 +426,7 @@ function TicketConversation({ ticketId }: { ticketId: string }) {
       {/* Quem espera resposta é quem mais ganha com o aviso: oferece aqui, se ainda não está ligado. */}
       {!resolved && <PushSettings compact />}
 
+      <UnsavedGuard when={draft.trim() !== ''} />
       <div className="thread-panel">
         <div className="thread" role="log" aria-label="Conversa com o suporte">
           {messages.map((message) => (

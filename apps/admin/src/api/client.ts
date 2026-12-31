@@ -31,10 +31,24 @@ export class ApiError extends Error {
 type Listener = () => void;
 const unauthorizedListeners = new Set<Listener>();
 
-/** O AuthProvider se inscreve aqui para derrubar a sessão local num 401. */
+/** O AuthProvider se inscreve aqui para saber que a sessão acabou (401). */
 export function onUnauthorized(listener: Listener): () => void {
   unauthorizedListeners.add(listener);
   return () => unauthorizedListeners.delete(listener);
+}
+
+/** Muda a cada entrada: um 401 de antes dela, que chega atrasado, não vale para a sessão nova. */
+let sessionEpoch = 0;
+/** A sessão acabou e a pessoa ainda não entrou de novo (ver `SessionExpired`). */
+let sessionOver = false;
+
+export function markSessionOver(): void {
+  sessionOver = true;
+}
+
+export function markSessionResumed(): void {
+  sessionOver = false;
+  sessionEpoch += 1;
 }
 
 export type QueryParams = Record<string, string | number | boolean | Date | null | undefined>;
@@ -50,24 +64,59 @@ function buildQuery(params?: QueryParams): string {
   return text ? `?${text}` : '';
 }
 
-async function request<T>(method: string, path: string, options: { params?: QueryParams; body?: unknown } = {}): Promise<T> {
+/**
+ * Tempo limite: sem ele, uma conexão que morre no meio deixa a tela em
+ * "carregando" para sempre. Escrita espera mais (IA, envio de arquivo) e
+ * nunca é repetida sozinha: a primeira tentativa pode ter dado certo.
+ */
+const READ_TIMEOUT_MS = 30_000;
+const WRITE_TIMEOUT_MS = 60_000;
+
+function networkError(method: string, timedOut: boolean): ApiError {
+  if (method === 'GET') {
+    return new ApiError(0, null, timedOut ? 'O servidor demorou demais para responder. Tente de novo.' : 'Sem conexão com o servidor. Verifique a rede e tente de novo.');
+  }
+  return new ApiError(
+    0,
+    null,
+    timedOut
+      ? 'O servidor demorou demais para responder. A ação pode ter sido concluída: confira antes de repetir.'
+      : 'A conexão com o servidor falhou. Verifique a rede e confira se a ação foi concluída antes de repetir.',
+  );
+}
+
+async function request<T>(method: string, path: string, options: { params?: QueryParams; body?: unknown; file?: Blob } = {}): Promise<T> {
+  // As telas continuam montadas esperando a pessoa entrar: as atualizações
+  // automáticas não precisam ir ao servidor só para receber outro 401.
+  if (sessionOver && method === 'GET' && path !== '/auth/me') {
+    throw new ApiError(401, null, 'Sua sessão terminou. Entre de novo para continuar.');
+  }
+  const epoch = sessionEpoch;
   const headers: Record<string, string> = { accept: 'application/json' };
   if (method !== 'GET') headers[CSRF_HEADER] = CSRF_VALUE;
-  if (options.body !== undefined) headers['content-type'] = 'application/json';
+  if (options.file) headers['content-type'] = options.file.type;
+  else if (options.body !== undefined) headers['content-type'] = 'application/json';
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), method === 'GET' ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS);
   let response: Response;
+  let text: string;
   try {
     response = await fetch(`${API_BASE}${path}${buildQuery(options.params)}`, {
       method,
       headers,
       credentials: 'same-origin',
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      body: options.file ?? (options.body !== undefined ? JSON.stringify(options.body) : undefined),
+      signal: controller.signal,
     });
+    // Dentro do try: a rede também cai no meio do corpo da resposta.
+    text = await response.text();
   } catch {
-    throw new ApiError(0, null, 'Sem conexão com a API. Verifique a rede e tente de novo.');
+    throw networkError(method, controller.signal.aborted);
+  } finally {
+    clearTimeout(timer);
   }
 
-  const text = await response.text();
   let body: Record<string, unknown> | null = null;
   if (text) {
     try {
@@ -78,10 +127,13 @@ async function request<T>(method: string, path: string, options: { params?: Quer
   }
 
   if (!response.ok) {
-    if (response.status === 401 && !path.startsWith('/auth/login')) {
+    const error = new ApiError(response.status, body, `O servidor respondeu com erro ${response.status}. Tente de novo.`);
+    // Senha ou código errado (login, desativar o segundo fator) também é 401,
+    // mas a sessão continua valendo: só derruba quando ela é que acabou.
+    if (response.status === 401 && epoch === sessionEpoch && error.code !== 'AUTH_INVALID_CREDENTIALS' && !path.startsWith('/auth/login')) {
       for (const listener of unauthorizedListeners) listener();
     }
-    throw new ApiError(response.status, body, `Erro ${response.status} ao chamar a API.`);
+    throw error;
   }
   // Ação feita pelo painel (responder suporte, suspender conta, reembolsar…):
   // vai para o GA só o método e o caminho sem ids, nunca o conteúdo.
@@ -97,6 +149,8 @@ export const api = {
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, { body }),
   patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, { body }),
   delete: <T>(path: string) => request<T>('DELETE', path),
+  /** Envia o arquivo como corpo da requisição, com as mesmas regras das demais escritas. */
+  upload: <T>(path: string, file: Blob) => request<T>('PUT', path, { file }),
 };
 
 export interface Paginated<T> {

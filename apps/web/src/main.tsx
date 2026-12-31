@@ -27,6 +27,8 @@ const queryClient = new QueryClient({
       // Erro de negócio (403, 404, 409) não melhora repetindo; só rede e 5xx.
       retry: (failures, error) => {
         if (error instanceof ApiError && error.status >= 400 && error.status < 500) return false;
+        // Já esperou o limite inteiro: repetir sozinho só alongaria a espera sem aviso.
+        if (error instanceof ApiError && error.code === 'TIMEOUT') return false;
         return failures < 2;
       },
     },

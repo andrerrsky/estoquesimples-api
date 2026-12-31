@@ -203,13 +203,13 @@ function BackgroundVideo() {
 export function BlackFridayPage() {
   const { status } = useAuth();
   const authed = status === 'authed';
-  const { promo, phase, loading } = usePromo();
+  const { promo, phase, loading, failed, retry } = usePromo();
   const live = phase === 'active';
   const now = useNow(live);
 
   useEffect(() => {
-    document.title = 'Black Friday: Estoque Simples por R$ 9,99/mês · Estoque Simples';
-    const restore = setMeta('description', 'Black Friday Estoque Simples: plano Equipe por R$ 9,99/mês no anual (R$ 119,90 à vista, de R$ 199,90). Ou 1º mês por R$ 12,49. Cupom BF26 até 01/12.');
+    document.title = 'Black Friday · Estoque Simples';
+    const restore = setMeta('description', 'Black Friday do Estoque Simples: veja a oferta do plano Equipe e as datas em que ela vale.');
     return () => {
       document.title = 'Estoque Simples';
       restore();
@@ -231,7 +231,7 @@ export function BlackFridayPage() {
   const left = countdown(promo?.endsAt, now);
   const startDay = endDayLabel(promo?.startsAt) || '20/11';
   const endDay = endDayLabel(promo?.endsAt) || '01/12';
-  const ended = !loading && (phase === 'ended' || phase === 'none' || (live && left.done) || !prices);
+  const ended = !loading && !failed && (phase === 'ended' || phase === 'none' || (live && left.done) || !prices);
   const open = live && !left.done;
 
   const cta = (label: string, variant: 'solid' | 'line' = 'solid') =>
@@ -283,6 +283,11 @@ export function BlackFridayPage() {
 
             {loading ? (
               <p className="bfx-clock">Carregando a oferta…</p>
+            ) : failed ? (
+              <div>
+                <p className="bfx-clock" role="alert">Não foi possível carregar a oferta. Confira a internet.</p>
+                <button type="button" className="bfx-btn bfx-btn--solid" onClick={retry}>Tentar de novo</button>
+              </div>
             ) : ended ? (
               <p className="bfx-clock">A oferta terminou.</p>
             ) : phase === 'upcoming' ? (

@@ -119,3 +119,19 @@
     gap: 32px 20px;
   }
 }
+
+/* Dedo precisa de 44 px. Os links já trazem a altura: o vão entre eles sai. */
+@media (hover: none) and (pointer: coarse) {
+  .hm-footer__col ul {
+    gap: 0;
+  }
+  .hm-footer__col a,
+  .hm-footer__button,
+  .hm-footer .hm-brand,
+  .hm-footer .social-links a {
+    min-height: 44px;
+  }
+  .hm-footer .social-links a {
+    min-width: 44px;
+  }
+}

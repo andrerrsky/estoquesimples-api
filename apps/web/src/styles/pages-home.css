@@ -1087,3 +1087,19 @@
     transition: none;
   }
 }
+
+@media (hover: none) and (pointer: coarse) {
+  .hm-brand,
+  .hm-textlink,
+  .hm-nav__links a,
+  .hm-nav__login,
+  .hm-btn--sm,
+  .lp-skip {
+    min-height: 44px;
+  }
+  .hm-nav__links a,
+  .hm-nav__login {
+    display: inline-flex;
+    align-items: center;
+  }
+}

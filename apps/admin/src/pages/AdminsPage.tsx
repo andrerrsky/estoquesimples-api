@@ -5,7 +5,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { Icon } from '../components/Icon';
-import { ActionMenu, Badge, Card, ConfirmDialog, Empty, errorMessage, Modal, Notice, PageHeader, Skeleton, Time, useToast } from '../components/ui';
+import { ActionMenu, Badge, Card, ConfirmDialog, Empty, Field, fieldError, formError, Modal, Notice, PageHeader, QueryError, Skeleton, Time, useToast } from '../components/ui';
 import { ADMIN_ROLE } from '../lib/labels';
 
 interface Admin {
@@ -48,9 +48,13 @@ export function AdminsPage() {
       <Card flush>
         {query.isLoading ? (
           <div style={{ padding: 18 }}><Skeleton /></div>
+        ) : !query.data ? (
+          <div style={{ padding: 18 }}><QueryError query={query} title="Não foi possível carregar os administradores" /></div>
         ) : (query.data?.items.length ?? 0) === 0 ? (
           <Empty icon="shield" title="Nenhum administrador" />
         ) : (
+          <>
+          {query.error && <div className="table-alert"><QueryError query={query} /></div>}
           <div className="table-wrap">
             <table className="table">
               <thead><tr><th>Administrador</th><th>Papel</th><th>Situação</th><th>2º fator</th><th>Último acesso</th><th>Criado</th><th></th></tr></thead>
@@ -84,10 +88,12 @@ export function AdminsPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </Card>
 
-      <CreateAdminDialog open={dialog === 'create'} onClose={() => setDialog(null)} onCreated={refresh} />
+      {/* Montado só quando aberto: a senha digitada some ao cancelar. */}
+      {dialog === 'create' && <CreateAdminDialog onClose={() => setDialog(null)} onCreated={refresh} />}
 
       <ConfirmDialog open={typeof dialog === 'object' && dialog?.kind === 'role'} onClose={() => setDialog(null)} title="Alterar papel" requireReason={false} confirmLabel="Alterar" onConfirm={async () => {
         if (typeof dialog !== 'object' || dialog?.kind !== 'role') return;
@@ -126,22 +132,22 @@ export function AdminsPage() {
         const result = await api.post<{ revokedSessions: number }>(`/admins/${dialog.admin.id}/revoke-sessions`);
         toast.push(`${result.revokedSessions} sessão(ões) encerrada(s).`, 'success');
       }} />
-      <ConfirmDialog open={typeof dialog === 'object' && dialog?.kind === 'password'} onClose={() => setDialog(null)} title="Redefinir senha" description="Mínimo de 10 caracteres. As sessões atuais são encerradas." requireReason={false} confirmLabel="Redefinir" onConfirm={async () => {
+      <ConfirmDialog open={typeof dialog === 'object' && dialog?.kind === 'password'} onClose={() => setDialog(null)} title="Redefinir senha" description="Mínimo de 10 caracteres. As sessões atuais são encerradas." requireReason={false} confirmLabel="Redefinir" fields={['password']} dirty={password !== ''} onConfirm={async () => {
         if (typeof dialog !== 'object' || dialog?.kind !== 'password') return;
         await api.post(`/admins/${dialog.admin.id}/reset-password`, { password });
         toast.push('Senha redefinida.', 'success');
       }}>
-        <label className="field"><span className="field__label">Nova senha</span><input className="input" type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={10} autoComplete="new-password" /></label>
+        {(error) => <Field label="Nova senha" error={fieldError(error, 'password')}><input className="input" type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={10} required autoComplete="new-password" /></Field>}
       </ConfirmDialog>
     </div>
   );
 }
 
-function CreateAdminDialog({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: () => void }) {
+function CreateAdminDialog({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const toast = useToast();
   const [form, setForm] = useState({ name: '', email: '', password: '', role: 'support' as Admin['role'] });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -150,32 +156,31 @@ function CreateAdminDialog({ open, onClose, onCreated }: { open: boolean; onClos
     try {
       await api.post('/admins', form);
       toast.push('Administrador criado.', 'success');
-      setForm({ name: '', email: '', password: '', role: 'support' });
       onCreated();
       onClose();
     } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
+      setError(caught);
       setBusy(false);
     }
   };
 
+  const footer = formError(error, ['name', 'email', 'password']);
   return (
-    <Modal open={open} onClose={onClose} title="Novo administrador">
+    <Modal open onClose={onClose} title="Novo administrador" busy={busy} dirty={Boolean(form.name || form.email || form.password)}>
       <form onSubmit={submit} className="stack">
-        <label className="field"><span className="field__label">Nome</span><input className="input" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required maxLength={120} /></label>
-        <label className="field"><span className="field__label">E-mail</span><input className="input" type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required /></label>
-        <label className="field"><span className="field__label">Senha inicial</span><input className="input" type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required minLength={10} autoComplete="new-password" /><span className="field__hint">Mínimo de 10 caracteres. Peça para trocar no primeiro acesso.</span></label>
+        <Field label="Nome" error={fieldError(error, 'name')}><input className="input" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required maxLength={120} /></Field>
+        <Field label="E-mail" error={fieldError(error, 'email')}><input className="input" type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required /></Field>
+        <Field label="Senha inicial" hint="Mínimo de 10 caracteres. Peça para trocar no primeiro acesso." error={fieldError(error, 'password')}><input className="input" type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required minLength={10} autoComplete="new-password" /></Field>
         <label className="field">
           <span className="field__label">Papel</span>
           <select className="select" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value as Admin['role'] })}>
             {(['owner', 'support', 'viewer'] as const).map((key) => <option key={key} value={key}>{ADMIN_ROLE[key]?.label} — {ADMIN_ROLE[key]?.hint}</option>)}
           </select>
         </label>
-        {error && <div className="field__error">{error}</div>}
+        {footer && <div className="field__error" role="alert">{footer}</div>}
         <div className="modal__actions">
           <button type="button" className="btn btn--ghost" onClick={onClose} disabled={busy}>Cancelar</button>
-          <button type="submit" className="btn btn--primary" disabled={busy}>Criar</button>
+          <button type="submit" className="btn btn--primary" disabled={busy}>{busy ? 'Criando…' : 'Criar'}</button>
         </div>
       </form>
     </Modal>

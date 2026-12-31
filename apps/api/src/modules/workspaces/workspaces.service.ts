@@ -155,7 +155,11 @@ export class WorkspaceService {
     await withTenant(this.db, { workspaceId, userId }, async (tx) => {
       const patch: Record<string, unknown> = {};
       if (input.name !== undefined) patch['name'] = input.name;
-      if (input.settings !== undefined) patch['settings'] = input.settings;
+      if (input.settings !== undefined) {
+        // Junta ao que existe: quem muda uma opção manda só ela, e a tela aberta
+        // em outra aba não desfaz o que mudou enquanto isso.
+        patch['settings'] = sql`${workspaces.settings} || ${JSON.stringify(input.settings)}::jsonb`;
+      }
       if (Object.keys(patch).length === 0) return;
 
       await tx.update(workspaces).set(patch).where(eq(workspaces.id, workspaceId));
@@ -493,7 +497,9 @@ export class WorkspaceService {
       .limit(1);
 
     if (existing.length > 0) {
-      throw conflict(ErrorCode.DUPLICATE_NAME, 'Você já tem uma empresa com este nome.');
+      throw conflict(ErrorCode.DUPLICATE_NAME, 'Você já tem uma empresa com este nome.', {
+        details: [{ field: 'name', message: 'Você já tem uma empresa com este nome.' }],
+      });
     }
   }
 }

@@ -1,14 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { api, type Paginated } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { Funnel, HorizontalBars } from '../charts/charts';
 import { Icon } from '../components/Icon';
-import { Badge, Card, ConfirmDialog, Empty, errorMessage, KeyValue, Notice, PageHeader, Pagination, Skeleton, StatTile, Tabs, Time, useToast } from '../components/ui';
+import { Badge, Card, Chips, type Column, ConfirmDialog, DataTable, Empty, errorMessage, Field, isNotFound, KeyValue, NoResults, Notice, NumberInput, PageHeader, Pagination, QueryError, Skeleton, StatTile, Tabs, Time, useToast } from '../components/ui';
 import { fmtNumber, fmtPercent } from '../lib/format';
-import { useListParams } from '../lib/hooks';
+import { useListParams, useUnsavedChanges } from '../lib/hooks';
 import { PLATFORM_LABEL, type Tone } from '../lib/labels';
 
 // ---------------------------------------------------------------------------
@@ -108,6 +108,15 @@ const FAILURE_LABEL: Record<string, string> = {
   error: 'Erro do FCM',
 };
 
+/** Situação de cada aparelho numa campanha. */
+const DELIVERY_STATUS: Record<string, { label: string; tone: Tone }> = {
+  pending: { label: 'pendente', tone: 'neutral' },
+  accepted: { label: 'aceita, sem confirmação', tone: 'neutral' },
+  delivered: { label: 'entregue', tone: 'info' },
+  opened: { label: 'aberta', tone: 'success' },
+  failed: { label: 'falhou', tone: 'error' },
+};
+
 type AudienceKind = Audience['type'];
 
 const AUDIENCE_OPTIONS: Array<{ key: AudienceKind; label: string; hint: string }> = [
@@ -166,6 +175,20 @@ export function NotificationsPage() {
   const deliveryRate = s && s.accepted > 0 ? s.delivered / s.accepted : null;
   const openRate = s && s.delivered > 0 ? s.opened / s.delivered : null;
 
+  const filtered = Boolean(values['status']);
+
+  const columns: Array<Column<Campaign>> = [
+    { key: 'campaign', header: 'Campanha', render: (campaign) => <><div className="cell-main">{campaign.title}{campaign.isTest && <Badge tone="info" plain> teste</Badge>}</div><div className="cell-sub">{campaign.body}</div></> },
+    { key: 'audience', header: 'Público', render: (campaign) => <span className="muted small">{campaign.audienceLabel}</span> },
+    { key: 'status', header: 'Situação', render: (campaign) => <Badge tone={STATUS[campaign.status].tone}>{STATUS[campaign.status].label}</Badge> },
+    { key: 'targeted', header: <span title="Aparelhos com push no público">Alvo</span>, numeric: true, render: (campaign) => fmtNumber(campaign.targeted) },
+    { key: 'accepted', header: 'Aceitas', numeric: true, render: (campaign) => fmtNumber(campaign.accepted) },
+    { key: 'delivered', header: 'Entregues', numeric: true, render: (campaign) => fmtNumber(campaign.delivered) },
+    { key: 'opened', header: 'Abertas', numeric: true, render: (campaign) => <>{fmtNumber(campaign.opened)}{campaign.delivered > 0 && <span className="caption"> ({Math.round((campaign.opened / campaign.delivered) * 100)}%)</span>}</> },
+    { key: 'inbox', header: <span title="Contas que receberam na caixa de notificações (app e web)">Caixa</span>, numeric: true, render: (campaign) => (campaign.status === 'sent' ? fmtNumber(campaign.inboxCount) : <span className="muted">—</span>) },
+    { key: 'created', header: 'Criada', render: (campaign) => <><Time value={campaign.createdAt} /><div className="cell-sub">{campaign.createdByEmail}</div></> },
+  ];
+
   return (
     <div className="page">
       <PageHeader
@@ -185,6 +208,7 @@ export function NotificationsPage() {
         </Notice>
       )}
 
+      <QueryError query={stats} title="Não foi possível carregar os números" />
       <div className="grid grid--tiles">
         <StatTile label="Aparelhos alcançáveis" value={fmtNumber(s?.reachable)} foot={`${fmtNumber(s?.reachableSignedIn ?? 0)} com conta · ${fmtNumber(s?.reachableMuted ?? 0)} com notificações desligadas`} hint="Tokens válidos vistos nos últimos 90 dias." />
         <StatTile label="Novos aparelhos (7d)" value={fmtNumber(s?.new7d)} foot="tokens registrados na semana" />
@@ -201,7 +225,7 @@ export function NotificationsPage() {
       ) : (
         <Card flush>
           <div className="filters" style={{ padding: '14px 18px' }}>
-            <select className="select select--sm" value={values['status'] ?? ''} onChange={(event) => set({ status: event.target.value })}>
+            <select className="select select--sm" aria-label="Situação da campanha" value={values['status'] ?? ''} onChange={(event) => set({ status: event.target.value })}>
               <option value="">Todas as situações</option>
               {Object.entries(STATUS).map(([key, info]) => (
                 <option key={key} value={key}>{info.label}</option>
@@ -209,34 +233,16 @@ export function NotificationsPage() {
             </select>
             <label className="checkbox"><input type="checkbox" checked={values['includeTests'] === 'true'} onChange={(event) => set({ includeTests: event.target.checked ? 'true' : '' })} /> mostrar testes</label>
           </div>
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr><th>Campanha</th><th>Público</th><th>Situação</th><th className="num" title="Aparelhos com push no público">Alvo</th><th className="num">Aceitas</th><th className="num">Entregues</th><th className="num">Abertas</th><th className="num" title="Contas que receberam na caixa de notificações (app e web)">Caixa</th><th>Criada</th></tr>
-              </thead>
-              <tbody>
-                {campaigns.isLoading ? (
-                  <tr><td colSpan={9}><Skeleton /></td></tr>
-                ) : (campaigns.data?.items.length ?? 0) === 0 ? (
-                  <tr><td colSpan={9}><Empty icon="mail" title="Nenhuma campanha ainda">Crie a primeira em “Nova campanha”.</Empty></td></tr>
-                ) : (
-                  campaigns.data?.items.map((campaign) => (
-                    <tr key={campaign.id} className="clickable" onClick={() => navigate(`/notificacoes/${campaign.id}`)}>
-                      <td><div className="cell-main">{campaign.title}{campaign.isTest && <Badge tone="info" plain> teste</Badge>}</div><div className="cell-sub">{campaign.body}</div></td>
-                      <td className="muted small">{campaign.audienceLabel}</td>
-                      <td><Badge tone={STATUS[campaign.status].tone}>{STATUS[campaign.status].label}</Badge></td>
-                      <td className="num">{fmtNumber(campaign.targeted)}</td>
-                      <td className="num">{fmtNumber(campaign.accepted)}</td>
-                      <td className="num">{fmtNumber(campaign.delivered)}</td>
-                      <td className="num">{fmtNumber(campaign.opened)}{campaign.delivered > 0 && <span className="caption"> ({Math.round((campaign.opened / campaign.delivered) * 100)}%)</span>}</td>
-                      <td className="num">{campaign.status === 'sent' ? fmtNumber(campaign.inboxCount) : <span className="muted">—</span>}</td>
-                      <td><Time value={campaign.createdAt} /><div className="cell-sub">{campaign.createdByEmail}</div></td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            rows={campaigns.data?.items ?? []}
+            columns={columns}
+            rowKey={(campaign) => campaign.id}
+            rowHref={(campaign) => `/notificacoes/${campaign.id}`}
+            loading={campaigns.isLoading}
+            error={campaigns.error}
+            onRetry={() => void campaigns.refetch()}
+            empty={filtered ? <NoResults onClear={() => set({ status: null })} /> : <Empty icon="mail" title="Nenhuma campanha ainda">Crie a primeira em “Nova campanha”.</Empty>}
+          />
           {campaigns.data && <Pagination page={campaigns.data.page} pageSize={campaigns.data.pageSize} total={campaigns.data.total} onPage={(next) => set({ page: next }, { resetPage: false })} />}
         </Card>
       )}
@@ -247,6 +253,8 @@ export function NotificationsPage() {
 // ---------------------------------------------------------------------------
 // Composição
 // ---------------------------------------------------------------------------
+
+const COMPOSER_PARAMS = ['tab', 'editar'];
 
 function Composer({ onDone, initial }: { onDone: (campaignId: string) => void; initial?: Campaign }) {
   const toast = useToast();
@@ -267,6 +275,14 @@ function Composer({ onDone, initial }: { onDone: (campaignId: string) => void; i
     [title, body, screen, url, audience, activeWithinDays],
   );
   const ready = payload.title.length > 0 && payload.body.length > 0 && audienceReady(audience) && (!url.trim() || /^https?:\/\//.test(url.trim()));
+
+  /** Campanha já criada por esta tela: repetir depois de uma falha não cria outra. */
+  const savedId = useRef<string | null>(initial?.id ?? null);
+  const persist = async (): Promise<Campaign> => {
+    const campaign = savedId.current ? await api.put<Campaign>(`/push/campaigns/${savedId.current}`, payload) : await api.post<Campaign>('/push/campaigns', payload);
+    savedId.current = campaign.id;
+    return campaign;
+  };
 
   const preview = useQuery({
     queryKey: ['push', 'preview', audience, activeWithinDays],
@@ -290,6 +306,14 @@ function Composer({ onDone, initial }: { onDone: (campaignId: string) => void; i
   // Agendamento: vazio = enviar agora. O valor vem do navegador de quem
   // agenda, no fuso dele; a API recebe o instante absoluto.
   const [quando, setQuando] = useState('');
+  // Trocar de aba ou cancelar a edição desmonta o formulário.
+  const snapshot = JSON.stringify([payload, quando]);
+  const [untouched] = useState(snapshot);
+  const release = useUnsavedChanges(snapshot !== untouched, COMPOSER_PARAMS);
+  const finish = (id: string) => {
+    release();
+    onDone(id);
+  };
   const quandoData = quando ? new Date(quando) : null;
   const quandoValido = !quando || (!!quandoData && !Number.isNaN(quandoData.getTime()) && quandoData.getTime() > Date.now() + 60_000);
 
@@ -300,10 +324,10 @@ function Composer({ onDone, initial }: { onDone: (campaignId: string) => void; i
   });
 
   const saveDraft = useMutation({
-    mutationFn: () => (initial ? api.put<Campaign>(`/push/campaigns/${initial.id}`, payload) : api.post<Campaign>('/push/campaigns', payload)),
+    mutationFn: persist,
     onSuccess: (campaign) => {
       toast.push('Rascunho salvo.', 'success');
-      onDone(campaign.id);
+      finish(campaign.id);
     },
     onError: (error) => toast.push(errorMessage(error), 'error'),
   });
@@ -343,10 +367,9 @@ function Composer({ onDone, initial }: { onDone: (campaignId: string) => void; i
         </Card>
 
         <Card title="Público" subtitle="Resolvido na hora do envio; a estimativa ao lado é de agora. O push vai para os aparelhos; a caixa, para as contas.">
-          <div className="chips" style={{ marginBottom: 12 }}>
-            {AUDIENCE_OPTIONS.map((option) => (
-              <button key={option.key} type="button" className={`chip ${kind === option.key ? 'active' : ''}`} title={option.hint} onClick={() => changeKind(option.key)}>{option.label}</button>
-            ))}
+          <div style={{ marginBottom: 12 }}>
+            <Chips label="Público" value={kind} onChange={changeKind} items={AUDIENCE_OPTIONS} />
+            <div className="field__hint" style={{ marginTop: 6 }}>{AUDIENCE_OPTIONS.find((option) => option.key === kind)?.hint}</div>
           </div>
           <div className="form-grid">
             {audience.type === 'subscription' && (
@@ -359,18 +382,14 @@ function Composer({ onDone, initial }: { onDone: (campaignId: string) => void; i
               </label>
             )}
             {audience.type === 'inactive' && (
-              <label className="field">
-                <span className="field__label">Sem atividade há (dias)</span>
-                <input className="input" type="number" min={3} max={365} value={audience.days} onChange={(event) => setAudience({ type: 'inactive', days: Math.max(3, Math.min(365, Number(event.target.value) || 30)) })} />
-                <span className="field__hint">Conta eventos do app, logins e sincronização.</span>
-              </label>
+              <Field label="Sem atividade há (dias)" hint="De 3 a 365. Conta eventos do app, logins e sincronização.">
+                <NumberInput min={3} max={365} value={audience.days} onChange={(days) => setAudience({ type: 'inactive', days })} />
+              </Field>
             )}
             {audience.type === 'app_version' && (
-              <label className="field">
-                <span className="field__label">versionCode até</span>
-                <input className="input" type="number" min={1} value={audience.maxVersionCode} onChange={(event) => setAudience({ type: 'app_version', maxVersionCode: Math.max(1, Number(event.target.value) || 1) })} />
-                <span className="field__hint">Aparelhos com essa versão ou mais antiga.</span>
-              </label>
+              <Field label="versionCode até" hint="Aparelhos com essa versão ou mais antiga.">
+                <NumberInput min={1} max={1_000_000} value={audience.maxVersionCode} onChange={(maxVersionCode) => setAudience({ type: 'app_version', maxVersionCode })} />
+              </Field>
             )}
             {audience.type === 'users' && (
               <label className="field field--full">
@@ -385,11 +404,9 @@ function Composer({ onDone, initial }: { onDone: (campaignId: string) => void; i
                 <input className="input" value={audience.workspaceId} onChange={(event) => setAudience({ type: 'workspace', workspaceId: event.target.value.trim() })} placeholder="uuid (copie na tela da empresa)" />
               </label>
             )}
-            <label className="field">
-              <span className="field__label">Só aparelhos vistos nos últimos (dias)</span>
-              <input className="input" type="number" min={1} max={365} value={activeWithinDays} onChange={(event) => setActiveWithinDays(Math.max(1, Math.min(365, Number(event.target.value) || 90)))} />
-              <span className="field__hint">Evita gastar cota com tokens de aparelhos abandonados. Vale só para o push; a caixa de notificações não depende de aparelho.</span>
-            </label>
+            <Field label="Só aparelhos vistos nos últimos (dias)" hint="De 1 a 365. Evita gastar cota com tokens de aparelhos abandonados. Vale só para o push; a caixa de notificações não depende de aparelho.">
+              <NumberInput min={1} max={365} value={activeWithinDays} onChange={setActiveWithinDays} />
+            </Field>
           </div>
         </Card>
 
@@ -407,12 +424,15 @@ function Composer({ onDone, initial }: { onDone: (campaignId: string) => void; i
             <span className="muted small">Complete o público para estimar.</span>
           ) : preview.data ? (
             <div className="stack stack--tight">
+              <QueryError query={preview} />
               <div className="tile__value">{fmtNumber(preview.data.total)} <span className="muted" style={{ fontSize: 'var(--fs-supporting)', fontWeight: 500 }}>aparelho(s)</span></div>
               <div className="caption">{preview.data.label}</div>
               <div className="caption">{fmtNumber(preview.data.signedIn)} com conta · {fmtNumber(preview.data.users)} usuário(s) distinto(s)</div>
               <div><strong>{fmtNumber(preview.data.inboxUsers)}</strong> <span className="muted small">conta(s) pela caixa de notificações (app e web)</span></div>
               {preview.data.versions.length > 0 && <HorizontalBars items={preview.data.versions.map((item) => ({ label: `v${item.version}`, value: item.count }))} />}
             </div>
+          ) : preview.error ? (
+            <QueryError query={preview} title="Não foi possível estimar o alcance" />
           ) : (
             <Skeleton />
           )}
@@ -469,10 +489,14 @@ function Composer({ onDone, initial }: { onDone: (campaignId: string) => void; i
         confirmWord={quando ? 'agendar' : 'enviar'}
         requireReason={false}
         onConfirm={async () => {
-          const campaign = initial ? await api.put<Campaign>(`/push/campaigns/${initial.id}`, payload) : await api.post<Campaign>('/push/campaigns', payload);
-          await api.post(`/push/campaigns/${campaign.id}/send`, quando ? { scheduledAt: quandoData!.toISOString() } : {});
+          const campaign = await persist();
+          try {
+            await api.post(`/push/campaigns/${campaign.id}/send`, quando ? { scheduledAt: quandoData!.toISOString() } : {});
+          } catch (error) {
+            throw new Error(`O rascunho foi salvo, mas o envio não foi confirmado. ${errorMessage(error)}`);
+          }
           toast.push(quando ? 'Campanha agendada.' : 'Campanha na fila de envio.', 'success');
-          onDone(campaign.id);
+          finish(campaign.id);
         }}
       >
         <DevicePreview title={title} body={body} compact />
@@ -508,9 +532,10 @@ export function CampaignDetailPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [editing, setEditing] = useState(false);
-  const [deliveriesPage, setDeliveriesPage] = useState(1);
-  const [deliveryStatus, setDeliveryStatus] = useState('');
+  const { values, set, page: deliveriesPage } = useListParams();
+  // Na URL, sair da edição passa pela mesma pergunta de texto não salvo.
+  const editing = values['editar'] === 'sim';
+  const deliveryStatus = values['entrega'] ?? '';
   const [cancelOpen, setCancelOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
@@ -533,13 +558,20 @@ export function CampaignDetailPage() {
   const campaign = query.data;
 
   if (query.isLoading) return <div className="page"><Skeleton lines={8} /></div>;
-  if (!campaign) return <div className="page"><Notice tone="error">Campanha não encontrada.</Notice></div>;
+  if (!campaign) {
+    return (
+      <div className="page">
+        <PageHeader crumbs={[{ label: 'Notificações', to: '/notificacoes' }]} title="Campanha" />
+        {isNotFound(query.error) ? <Notice tone="error">Campanha não encontrada.</Notice> : <QueryError query={query} title="Não foi possível carregar a campanha" />}
+      </div>
+    );
+  }
 
   if (editing && campaign.status === 'draft') {
     return (
       <div className="page">
-        <PageHeader crumbs={[{ label: 'Notificações', to: '/notificacoes' }, { label: campaign.title }]} title="Editar rascunho" actions={<button type="button" className="btn btn--ghost" onClick={() => setEditing(false)}>Cancelar</button>} />
-        <Composer initial={campaign} onDone={(id) => { setEditing(false); refresh(); if (id !== campaignId) navigate(`/notificacoes/${id}`); }} />
+        <PageHeader crumbs={[{ label: 'Notificações', to: '/notificacoes' }, { label: campaign.title }]} title="Editar rascunho" actions={<button type="button" className="btn btn--ghost" onClick={() => set({ editar: null })}>Cancelar</button>} />
+        <Composer initial={campaign} onDone={() => { set({ editar: null }); refresh(); }} />
       </div>
     );
   }
@@ -566,7 +598,7 @@ export function CampaignDetailPage() {
         actions={
           can('support') && (
             <div className="row">
-              {campaign.status === 'draft' && <button type="button" className="btn btn--secondary" onClick={() => setEditing(true)}><Icon name="edit" /> Editar e enviar</button>}
+              {campaign.status === 'draft' && <button type="button" className="btn btn--secondary" onClick={() => set({ editar: 'sim' })}><Icon name="edit" /> Editar e enviar</button>}
               {['scheduled', 'queued', 'sending'].includes(campaign.status) && <button type="button" className="btn btn--danger" onClick={() => setCancelOpen(true)}>Cancelar envio</button>}
               {(campaign.status === 'draft' || campaign.isTest) && <button type="button" className="btn btn--ghost" onClick={() => setDeleteOpen(true)}><Icon name="trash" /> Apagar</button>}
             </div>
@@ -574,6 +606,7 @@ export function CampaignDetailPage() {
         }
       />
 
+      <QueryError query={query} />
       {campaign.status === 'failed' && <Notice tone="error" title="O envio falhou">{campaign.error ?? 'Erro desconhecido.'}</Notice>}
       {campaign.status === 'sending' && <Notice tone="info">Envio em andamento; os números atualizam sozinhos.</Notice>}
       {campaign.status === 'scheduled' && campaign.scheduledAt && (
@@ -624,7 +657,7 @@ export function CampaignDetailPage() {
         subtitle="Uma linha por token de push; quem recebeu só pela caixa de notificações não aparece aqui"
         flush
         actions={
-          <select className="select select--sm" value={deliveryStatus} onChange={(event) => { setDeliveryStatus(event.target.value); setDeliveriesPage(1); }}>
+          <select className="select select--sm" aria-label="Situação dos aparelhos" value={deliveryStatus} onChange={(event) => set({ entrega: event.target.value })}>
             <option value="">Todos</option>
             <option value="opened">Abertas</option>
             <option value="delivered">Entregues</option>
@@ -634,12 +667,17 @@ export function CampaignDetailPage() {
           </select>
         }
       >
+        {deliveries.data && deliveries.error && <div className="table-alert"><QueryError query={deliveries} /></div>}
         <div className="table-wrap">
           <table className="table table--compact">
             <thead><tr><th>Conta</th><th>Instalação</th><th>App</th><th>Situação</th><th>Aceita</th><th>Entregue</th><th>Aberta</th></tr></thead>
             <tbody>
               {deliveries.isLoading ? (
                 <tr><td colSpan={7}><Skeleton /></td></tr>
+              ) : !deliveries.data ? (
+                <tr><td colSpan={7}><QueryError query={deliveries} title="Não foi possível carregar os aparelhos" /></td></tr>
+              ) : deliveryStatus && deliveries.data.items.length === 0 ? (
+                <tr><td colSpan={7}><NoResults onClear={() => set({ entrega: null })} /></td></tr>
               ) : (deliveries.data?.items.length ?? 0) === 0 ? (
                 <tr><td colSpan={7}><Empty icon="phone" title="Nenhum aparelho nesta lista" /></td></tr>
               ) : (
@@ -649,7 +687,7 @@ export function CampaignDetailPage() {
                     <td className="mono small">{item.installId.slice(0, 8)}</td>
                     <td className="muted">{item.platform ? PLATFORM_LABEL[item.platform] ?? item.platform : '—'}{item.appVersionCode ? ` v${item.appVersionCode}` : ''}</td>
                     <td>
-                      <Badge tone={item.status === 'opened' ? 'success' : item.status === 'delivered' ? 'info' : item.status === 'failed' ? 'error' : 'neutral'}>{item.status}</Badge>
+                      <Badge tone={DELIVERY_STATUS[item.status]?.tone ?? 'neutral'}>{DELIVERY_STATUS[item.status]?.label ?? item.status}</Badge>
                       {item.error && <div className="caption">{FAILURE_LABEL[item.error] ?? item.error}</div>}
                     </td>
                     <td><Time value={item.acceptedAt} /></td>
@@ -661,7 +699,7 @@ export function CampaignDetailPage() {
             </tbody>
           </table>
         </div>
-        {deliveries.data && <Pagination page={deliveries.data.page} pageSize={deliveries.data.pageSize} total={deliveries.data.total} onPage={setDeliveriesPage} />}
+        {deliveries.data && <Pagination page={deliveries.data.page} pageSize={deliveries.data.pageSize} total={deliveries.data.total} onPage={(next) => set({ page: next })} />}
       </Card>
 
       <ConfirmDialog open={cancelOpen} onClose={() => setCancelOpen(false)} title="Cancelar envio" description="Os aparelhos que ainda não receberam ficam de fora; o que o FCM já aceitou não pode ser retirado." confirmLabel="Cancelar envio" danger requireReason={false} onConfirm={async () => { await api.post(`/push/campaigns/${campaignId}/cancel`); toast.push('Envio cancelado.'); refresh(); }} />

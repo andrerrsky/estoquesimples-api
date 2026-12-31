@@ -115,7 +115,9 @@ export class AuthService {
         .limit(1);
 
       if (existing.length > 0) {
-        throw conflict(ErrorCode.AUTH_EMAIL_IN_USE, 'Já existe uma conta com este e-mail.');
+        throw conflict(ErrorCode.AUTH_EMAIL_IN_USE, 'Já existe uma conta com este e-mail.', {
+          details: [{ field: 'email', message: 'Já existe uma conta com este e-mail.' }],
+        });
       }
 
       const inserted = await tx
@@ -644,7 +646,7 @@ export class AuthService {
 
         const stored = rows[0];
         if (!stored) {
-          throw unauthorized(ErrorCode.AUTH_TOKEN_INVALID, 'Refresh token inválido.');
+          throw unauthorized(ErrorCode.AUTH_TOKEN_INVALID, 'Sua sessão não vale mais. Entre de novo.');
         }
 
         if (stored.usedAt) {
@@ -664,7 +666,7 @@ export class AuthService {
             throw unauthorized(ErrorCode.AUTH_SESSION_REVOKED, 'Sessão encerrada. Faça login novamente.');
           }
           if (sessao.expiresAt.getTime() <= Date.now()) {
-            throw unauthorized(ErrorCode.AUTH_TOKEN_EXPIRED, 'Refresh token expirado.');
+            throw unauthorized(ErrorCode.AUTH_TOKEN_EXPIRED, 'Sua sessão terminou. Entre de novo.');
           }
 
           // A janela longa é para aparelho, não para a rota: um cookie da web
@@ -734,7 +736,7 @@ export class AuthService {
         }
 
         if (stored.expiresAt.getTime() <= Date.now()) {
-          throw unauthorized(ErrorCode.AUTH_TOKEN_EXPIRED, 'Refresh token expirado.');
+          throw unauthorized(ErrorCode.AUTH_TOKEN_EXPIRED, 'Sua sessão terminou. Entre de novo.');
         }
 
         const rotacionado = await this.rotacionar(tx, stored.sessionId, meta, { consumir: stored.id });
@@ -990,20 +992,26 @@ export class AuthService {
       });
     });
 
-    await this.services.mailer.send({
-      to: user.email,
-      kind: 'password_reset',
-      subject: googleOnly ? 'Sua conta usa o Google para entrar - Estoque Simples' : 'Redefinição de senha - Estoque Simples',
-      text:
-        `Olá, ${user.name}.\n\n` +
-        (googleOnly
-          ? 'Sua conta do Estoque Simples foi criada com o Google e ainda não tem senha. Para entrar, toque em "Continuar com o Google" na tela de entrada.\n\n' +
-            `Se preferir entrar também com e-mail e senha (por exemplo, no aplicativo Android), crie uma senha com o código abaixo. Ele vale por ${this.env.PASSWORD_RESET_TTL_MINUTES} minutos e só pode ser usado uma vez.\n\n`
-          : `Use o código abaixo para redefinir sua senha. Ele vale por ${this.env.PASSWORD_RESET_TTL_MINUTES} minutos e só pode ser usado uma vez.\n\n`) +
-        `${token}\n\n` +
-        webLink(this.env.WEB_APP_URL, `/redefinir-senha?token=${encodeURIComponent(token)}`, 'Ou redefina pelo navegador') +
-        'Se você não pediu isso, ignore este e-mail: sua senha continua a mesma.',
-    });
+    // Provedor fora do ar não vira erro: além de não ajudar, a diferença de
+    // resposta diria a qualquer um que aquele e-mail tem conta.
+    try {
+      await this.services.mailer.send({
+        to: user.email,
+        kind: 'password_reset',
+        subject: googleOnly ? 'Sua conta usa o Google para entrar - Estoque Simples' : 'Redefinição de senha - Estoque Simples',
+        text:
+          `Olá, ${user.name}.\n\n` +
+          (googleOnly
+            ? 'Sua conta do Estoque Simples foi criada com o Google e ainda não tem senha. Para entrar, toque em "Continuar com o Google" na tela de entrada.\n\n' +
+              `Se preferir entrar também com e-mail e senha (por exemplo, no aplicativo Android), crie uma senha com o código abaixo. Ele vale por ${this.env.PASSWORD_RESET_TTL_MINUTES} minutos e só pode ser usado uma vez.\n\n`
+            : `Use o código abaixo para redefinir sua senha. Ele vale por ${this.env.PASSWORD_RESET_TTL_MINUTES} minutos e só pode ser usado uma vez.\n\n`) +
+          `${token}\n\n` +
+          webLink(this.env.WEB_APP_URL, `/redefinir-senha?token=${encodeURIComponent(token)}`, 'Ou redefina pelo navegador') +
+          'Se você não pediu isso, ignore este e-mail: sua senha continua a mesma.',
+      });
+    } catch (error) {
+      this.services.logger?.error({ err: error }, 'o e-mail de redefinição de senha não saiu');
+    }
   }
 
   async resetPassword(token: string, newPassword: string, meta: RequestMeta): Promise<void> {
@@ -1185,16 +1193,7 @@ export class AuthService {
       return this.sendEmailVerification(tx, user.id, user.email);
     });
 
-    await this.services.mailer.send({
-      to: user.email,
-      kind: 'email_verification',
-      subject: 'Confirme seu e-mail - Estoque Simples',
-      text:
-        'Use o código abaixo para confirmar seu e-mail:\n\n' +
-        `${token}\n\n` +
-        webLink(this.env.WEB_APP_URL, `/confirmar-email?token=${encodeURIComponent(token)}`, 'Ou confirme pelo navegador') +
-        `O código vale por ${this.env.EMAIL_VERIFICATION_TTL_HOURS} horas.`,
-    });
+    await this.deliverVerificationEmail(user.email, token);
   }
 
   async verifyEmail(token: string, meta: RequestMeta): Promise<void> {

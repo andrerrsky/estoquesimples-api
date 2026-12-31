@@ -89,7 +89,7 @@ export class InvitesService {
     actor: { userId: string; roleKey: string; emailVerified: boolean },
     body: CreateInviteBody,
     meta: RequestMeta,
-  ): Promise<InviteView> {
+  ): Promise<InviteView & { emailSent: boolean }> {
     // Convidar é a única ação que dispara e-mail em nome da empresa. Sem
     // confirmar o próprio endereço, uma conta recém-criada com e-mail alheio
     // poderia usar o produto como forma de enviar mensagens.
@@ -132,7 +132,9 @@ export class InvitesService {
         );
 
       if (jaMembro) {
-        throw conflict(ErrorCode.ALREADY_MEMBER, 'Esta pessoa já participa da empresa.');
+        throw conflict(ErrorCode.ALREADY_MEMBER, 'Esta pessoa já participa da empresa.', {
+          details: [{ field: 'email', message: 'Esta pessoa já participa da empresa.' }],
+        });
       }
 
       // Cancelar o pendente antes de inserir o novo: o índice único cobre um
@@ -184,7 +186,10 @@ export class InvitesService {
       .from(workspaces)
       .where(eq(workspaces.id, workspaceId));
 
-    await this.services.mailer.send({
+    // O convite já vale (tem link para copiar): provedor de e-mail fora do ar
+    // não pode virar "erro interno" e levar a pessoa a convidar de novo.
+    const emailSent = await this.services.mailer
+      .send({
       to: body.email,
       subject: `Convite para ${empresa?.name ?? 'uma empresa'} no EstoqueSimples`,
       text:
@@ -193,9 +198,16 @@ export class InvitesService {
         webLink(this.services.env.WEB_APP_URL, `/convite/${encodeURIComponent(token)}`, 'Ou aceite pelo navegador') +
         `O convite vale até ${expiresAt.toLocaleDateString('pt-BR')}.`,
       kind: 'invite',
-    });
+      })
+      .then(
+        () => true,
+        (error: unknown) => {
+          this.services.logger?.error({ err: error }, 'convite criado, mas o e-mail não saiu');
+          return false;
+        },
+      );
 
-    return this.toView(convite);
+    return { ...this.toView(convite), emailSent };
   }
 
   async list(workspaceId: string, userId: string, canInvite: boolean): Promise<InviteView[]> {

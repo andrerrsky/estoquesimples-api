@@ -49,6 +49,8 @@ export const diagnosticsSchema = z
 
 export const createTicketBodySchema = z
   .object({
+    /** Gerado por quem envia: repetir o mesmo envio devolve a solicitação já aberta. */
+    id: z.string().uuid().optional(),
     installId: installIdSchema,
     subject: z.string().trim().min(1).max(SUBJECT_MAX_LENGTH),
     message: z.string().trim().min(1).max(MESSAGE_MAX_LENGTH),
@@ -67,6 +69,7 @@ export const identityBodySchema = z.object({ installId: installIdSchema }).stric
 
 export const userMessageBodySchema = z
   .object({
+    id: z.string().uuid().optional(),
     installId: installIdSchema,
     message: z.string().trim().min(1).max(MESSAGE_MAX_LENGTH),
   })
@@ -80,6 +83,7 @@ export const ticketParamsSchema = z.object({ ticketId: z.string().uuid() });
 
 export const adminReplyBodySchema = z
   .object({
+    id: z.string().uuid().optional(),
     body: z.string().trim().min(1).max(MESSAGE_MAX_LENGTH),
     /** Nota interna: fica só no painel e não notifica o usuário. */
     internal: z.boolean().default(false),

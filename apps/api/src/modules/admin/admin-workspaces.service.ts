@@ -577,13 +577,22 @@ export class AdminWorkspacesService {
   async grantCourtesy(
     actor: AdminActor,
     workspaceId: string,
-    input: { days: number; planKey: string; reason: string },
+    input: { id?: string | undefined; days: number; planKey: string; reason: string },
   ): Promise<{ startsAt: Date; endsAt: Date }> {
-    const inicio = await new BillingService(this.services).accessGuaranteedUntil(workspaceId);
-    const fim = new Date(inicio.getTime() + input.days * 86_400_000);
-
     return this.db.transaction(async (tx) => {
       const workspace = await this.lock(tx, workspaceId);
+      if (input.id) {
+        // Reenvio do mesmo pedido: a cortesia já foi dada e não soma de novo.
+        const [given] = await tx
+          .select({ startsAt: courtesyGrants.startsAt, endsAt: courtesyGrants.endsAt })
+          .from(courtesyGrants)
+          .where(and(eq(courtesyGrants.id, input.id), eq(courtesyGrants.workspaceId, workspaceId)));
+        if (given) return given;
+      }
+      // Depois do lock: duas cortesias ao mesmo tempo entram em fila, e a
+      // segunda começa onde a primeira termina.
+      const inicio = await new BillingService(this.services).accessGuaranteedUntil(workspaceId);
+      const fim = new Date(inicio.getTime() + input.days * 86_400_000);
       if (workspace.deletedAt) {
         throw conflict(ErrorCode.CONFLICT, 'A empresa está excluída.');
       }
@@ -594,6 +603,7 @@ export class AdminWorkspacesService {
       const [grant] = await tx
         .insert(courtesyGrants)
         .values({
+          ...(input.id ? { id: input.id } : {}),
           workspaceId,
           planKey: input.planKey,
           days: input.days,

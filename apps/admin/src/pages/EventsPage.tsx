@@ -1,12 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { api, type Paginated } from '../api/client';
 import { EventLabel } from '../components/EventLabel';
-import { Badge, Card, Details, Empty, PageHeader, Pagination, Props, Skeleton, Tabs, Time } from '../components/ui';
+import { Badge, Card, Details, Empty, NoResults, PageHeader, Pagination, Props, QueryError, Skeleton, Tabs, Time } from '../components/ui';
 import { fmtNumber } from '../lib/format';
-import { useListParams } from '../lib/hooks';
+import { useDebouncedSearch, useListParams } from '../lib/hooks';
 import { eventDomain, PLATFORM_LABEL } from '../lib/labels';
 
 interface EventRow {
@@ -41,15 +40,7 @@ interface EventName {
 export function EventsPage() {
   const { values, set, page, pageSize } = useListParams();
   const tab = (values['tab'] as 'explorer' | 'catalog') ?? 'explorer';
-  const [search, setSearch] = useState(values['q'] ?? '');
-
-  useEffect(() => setSearch(values['q'] ?? ''), [values['q']]);
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if ((values['q'] ?? '') !== search) set({ q: search });
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [search, values, set]);
+  const [search, setSearch] = useDebouncedSearch(values['q'] ?? '', (text) => set({ q: text }));
 
   const names = useQuery({ queryKey: ['analytics', 'event-names'], queryFn: () => api.get<{ items: EventName[] }>('/analytics/event-names') });
   const events = useQuery({
@@ -59,11 +50,14 @@ export function EventsPage() {
     enabled: tab === 'explorer',
   });
 
+  const filtered = ['name', 'source', 'platform', 'from', 'to', 'q'].some((key) => values[key]);
+
   return (
     <div className="page">
       <PageHeader title="Eventos" subtitle="Cada evento é um fato: quem, quando, em qual empresa, com quais propriedades." />
       <Tabs value={tab} onChange={(next) => set({ tab: next })} items={[{ key: 'explorer', label: 'Explorar' }, { key: 'catalog', label: 'Catálogo', count: names.data?.items.length }]} />
 
+      <QueryError query={names} title="Não foi possível carregar o catálogo de eventos" />
       {tab === 'explorer' ? (
         <Card flush>
           <div className="filters" style={{ padding: '14px 18px' }}>
@@ -86,8 +80,9 @@ export function EventsPage() {
             </select>
             <input className="input input--sm" type="date" value={values['from'] ?? ''} onChange={(event) => set({ from: event.target.value })} aria-label="De" />
             <input className="input input--sm" type="date" value={values['to'] ?? ''} onChange={(event) => set({ to: event.target.value })} aria-label="Até" />
-            <input className="input input--sm input--search" placeholder="E-mail, empresa ou instalação" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <input className="input input--sm input--search" type="search" aria-label="Buscar evento" placeholder="E-mail, empresa ou instalação" value={search} onChange={(event) => setSearch(event.target.value)} />
           </div>
+          {events.data && events.error && <div className="table-alert"><QueryError query={events} /></div>}
           <div className="table-wrap">
             <table className="table table--compact">
               <thead>
@@ -96,8 +91,10 @@ export function EventsPage() {
               <tbody>
                 {events.isLoading ? (
                   <tr><td colSpan={6}><Skeleton /></td></tr>
-                ) : (events.data?.items.length ?? 0) === 0 ? (
-                  <tr><td colSpan={6}><Empty icon="activity" title="Nenhum evento com esses filtros" /></td></tr>
+                ) : !events.data ? (
+                  <tr><td colSpan={6}><QueryError query={events} title="Não foi possível carregar os eventos" /></td></tr>
+                ) : events.data.items.length === 0 ? (
+                  <tr><td colSpan={6}>{filtered ? <NoResults onClear={() => set({ name: null, source: null, platform: null, from: null, to: null, q: null })} /> : <Empty icon="activity" title="Nenhum evento ainda" />}</td></tr>
                 ) : (
                   events.data?.items.map((event) => (
                     <tr key={event.id}>

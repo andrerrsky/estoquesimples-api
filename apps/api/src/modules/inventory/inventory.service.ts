@@ -877,7 +877,10 @@ export class InventoryService {
     }
     const status =
       result.code === ErrorCode.MISSING_PERMISSION ? 403 : result.code === ErrorCode.NOT_FOUND ? 404 : result.code === ErrorCode.VALIDATION_FAILED ? 400 : 409;
-    throw new AppError(status, (result.code as never) ?? ErrorCode.CONFLICT, result.message ?? 'A alteração não foi aceita.');
+    const message = result.message ?? 'A alteração não foi aceita.';
+    throw new AppError(status, (result.code as never) ?? ErrorCode.CONFLICT, message, {
+      ...(result.code === ErrorCode.DUPLICATE_NAME ? { details: [{ field: 'name', message }] } : {}),
+    });
   }
 
   private async lockProduct(tx: Transaction, workspaceId: string, productId: string): Promise<Row> {
@@ -1116,7 +1119,9 @@ export class InventoryService {
         AND lower(name) = lower(${current['name'] as string}) LIMIT 1
     `);
     if (taken.rows.length > 0) {
-      throw conflict(ErrorCode.DUPLICATE_NAME, 'Já existe um produto com este nome nesta empresa.');
+      throw conflict(ErrorCode.DUPLICATE_NAME, 'Já existe um produto com este nome nesta empresa.', {
+        details: [{ field: 'name', message: 'Já existe um produto com este nome.' }],
+      });
     }
     await this.ensureWritable(tx, ctx.workspaceId);
     const seq = await nextChangeSeq(tx, ctx.workspaceId);
@@ -1152,6 +1157,16 @@ export class InventoryService {
     const unit = (product['unit'] as string | null) ?? null;
     const balance = num(product['quantity_cache']);
 
+    // A resposta da primeira tentativa se perdeu e a tela repetiu: a
+    // movimentação já está gravada. Vem antes do saldo porque a própria saída
+    // pode tê-lo zerado, e "quantidade insuficiente" aqui seria mentira.
+    if (body.id) {
+      const repeated = await tx.execute(
+        sql`SELECT 1 FROM stock_movements WHERE workspace_id = ${ctx.workspaceId} AND id = ${body.id} AND product_id = ${body.productId}`,
+      );
+      if (repeated.rows.length > 0) return { movementId: body.id, product: await this.getProduct(tx, ctx.workspaceId, body.productId) };
+    }
+
     if (isWholeUnit(unit) && hasFraction(balance)) {
       throw new AppError(409, ErrorCode.CONFLICT, 'Este produto está com quantidade quebrada. Corrija a quantidade antes de movimentar.');
     }
@@ -1161,12 +1176,15 @@ export class InventoryService {
     if (balance + signed < 0) {
       throw new AppError(409, ErrorCode.CONFLICT, 'Quantidade insuficiente em estoque.', {
         extra: { available: balance },
+        details: [{ field: 'quantity', message: 'Quantidade insuficiente em estoque.' }],
       });
     }
 
     const taker = body.type === 'saida' ? body.loanTo || body.takenBy || null : null;
     const signature = body.type === 'saida' ? (body.signature ?? null) : null;
-    if (signature && !taker) throw new AppError(400, ErrorCode.VALIDATION_FAILED, 'Informe quem está retirando para guardar a assinatura.');
+    if (signature && !taker) throw new AppError(400, ErrorCode.VALIDATION_FAILED, 'Informe quem está retirando para guardar a assinatura.', {
+      details: [{ field: 'takenBy', message: 'Informe quem está retirando.' }],
+    });
 
     const now = Date.now();
     const occurredAt = body.occurredAt ? Math.min(body.occurredAt.getTime(), now) : now;
@@ -1359,7 +1377,10 @@ export class InventoryService {
     const quantity = body.quantity ?? pending;
     this.validateUnit(product['unit'] as string | null, quantity);
     if (quantity > pending) {
-      throw new AppError(409, ErrorCode.CONFLICT, 'A devolução é maior do que falta devolver.', { extra: { pending } });
+      throw new AppError(409, ErrorCode.CONFLICT, 'A devolução é maior do que falta devolver.', {
+        extra: { pending },
+        details: [{ field: 'quantity', message: 'A devolução é maior do que falta devolver.' }],
+      });
     }
 
     const now = Date.now();
@@ -1390,6 +1411,7 @@ export class InventoryService {
     const ids = [...new Set(body.productIds)];
     const operations: Operation[] = [];
     const movementIds: string[] = [];
+    let repeatedCount = 0;
     const stamp = new Intl.DateTimeFormat('pt-BR', {
       timeZone: 'America/Sao_Paulo',
       day: '2-digit',
@@ -1403,12 +1425,23 @@ export class InventoryService {
     for (const productId of ids) {
       const product = await this.lockProduct(tx, ctx.workspaceId, productId);
       if (body.action.type === 'adjust') {
+        const movementId = body.id ? derivedUuid(`web:bulk:${body.id}:${productId}`) : randomUUID();
+        // Repetição do mesmo envio: este produto já foi ajustado e não soma de novo.
+        if (body.id) {
+          const repeated = await tx.execute(
+            sql`SELECT 1 FROM stock_movements WHERE workspace_id = ${ctx.workspaceId} AND id = ${movementId}`,
+          );
+          if (repeated.rows.length > 0) {
+            movementIds.push(movementId);
+            repeatedCount += 1;
+            continue;
+          }
+        }
         const current = num(product['quantity_cache']);
         // Não deixa o saldo negativo: subtrair mais do que há zera o produto.
         const target = Math.max(0, current + body.action.delta);
         const delta = Math.round((target - current) * 10_000) / 10_000;
         if (delta === 0) continue;
-        const movementId = randomUUID();
         movementIds.push(movementId);
         const sign = body.action.delta > 0 ? '+' : '';
         operations.push({
@@ -1443,10 +1476,10 @@ export class InventoryService {
       }
     }
 
-    if (operations.length === 0) return { affected: 0, movementIds: [] as string[], failed: [] as Array<{ id: string; message: string }> };
+    if (operations.length === 0) return { affected: repeatedCount, movementIds, failed: [] as Array<{ id: string; message: string }> };
     const results = await this.push(tx, ctx, operations);
     const failed: Array<{ id: string; message: string }> = [];
-    let affected = 0;
+    let affected = repeatedCount;
     for (const operation of operations) {
       const result = results.get(operation.opId);
       if (result && (result.status === 'aplicada' || result.status === 'duplicada')) affected += 1;
