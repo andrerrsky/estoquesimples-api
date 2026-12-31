@@ -50,16 +50,21 @@
 
     </LinearLayout>
 
-    <LinearLayout
+    <HorizontalScrollView
         android:id="@+id/filterBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_below="@+id/searchBar"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:paddingLeft="@dimen/screen_padding_horizontal"
         android:paddingRight="@dimen/screen_padding_horizontal"
-        android:paddingBottom="@dimen/field_gap"
-        android:visibility="gone">
+        android:paddingBottom="2dp">
 
         <TextView
             android:id="@+id/chipAll"
@@ -76,11 +81,25 @@
 
     </LinearLayout>
 
+    </HorizontalScrollView>
+
+    <!-- Os avisos rolam em conjunto e nunca passam de uma parte da tela: a
+         lista de produtos continua à vista com letra grande ou deitado. -->
+    <br.com.gameloop.estoquesimples.AreaDeAvisos
+        android:id="@+id/avisosArea"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_below="@+id/filterBar">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
     <LinearLayout
         android:id="@+id/inviteBanner"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_below="@+id/filterBar"
         android:layout_marginLeft="@dimen/screen_padding_horizontal"
         android:layout_marginRight="@dimen/screen_padding_horizontal"
         android:layout_marginBottom="@dimen/field_gap"
@@ -122,7 +141,6 @@
         android:id="@+id/conflictsBanner"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_below="@+id/inviteBanner"
         android:layout_marginLeft="@dimen/screen_padding_horizontal"
         android:layout_marginRight="@dimen/screen_padding_horizontal"
         android:layout_marginBottom="@dimen/field_gap"
@@ -163,7 +181,6 @@
         android:id="@+id/planBanner"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_below="@+id/conflictsBanner"
         android:layout_marginLeft="@dimen/screen_padding_horizontal"
         android:layout_marginRight="@dimen/screen_padding_horizontal"
         android:layout_marginBottom="@dimen/field_gap"
@@ -221,7 +238,6 @@
         android:id="@+id/cloudBanner"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_below="@+id/planBanner"
         android:layout_marginLeft="@dimen/screen_padding_horizontal"
         android:layout_marginRight="@dimen/screen_padding_horizontal"
         android:layout_marginBottom="@dimen/field_gap"
@@ -281,7 +297,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:minHeight="36dp"
+                android:minHeight="48dp"
                 android:gravity="center_vertical"
                 android:background="@drawable/bg_cloud_banner_cta"
                 android:drawableStart="@drawable/ic_cloud_upload"
@@ -297,10 +313,10 @@
 
         <ImageView
             android:id="@+id/cloudBannerClose"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginTop="-8dp"
-            android:padding="11dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginTop="-12dp"
+            android:padding="15dp"
             android:src="@drawable/ic_close"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Fechar aviso" />
@@ -313,7 +329,6 @@
         android:id="@+id/promoCard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_below="@+id/cloudBanner"
         android:layout_marginLeft="@dimen/screen_padding_horizontal"
         android:layout_marginRight="@dimen/screen_padding_horizontal"
         android:layout_marginBottom="@dimen/field_gap"
@@ -375,11 +390,11 @@
 
         <ImageButton
             android:id="@+id/promoCardClose"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/promo_card_close"
-            android:padding="10dp"
+            android:padding="14dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_close" />
 
@@ -392,7 +407,6 @@
         android:id="@+id/updateBanner"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_below="@+id/promoCard"
         android:layout_marginLeft="@dimen/screen_padding_horizontal"
         android:layout_marginRight="@dimen/screen_padding_horizontal"
         android:layout_marginBottom="@dimen/field_gap"
@@ -437,6 +451,11 @@
             android:id="@+id/updateBannerAction"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:layout_marginTop="-12dp"
+            android:layout_marginBottom="-12dp"
+            android:gravity="center_vertical"
+            android:background="?attr/selectableItemBackground"
             android:layout_marginStart="@dimen/field_gap"
             android:text="Atualizar"
             android:textColor="@color/color_brand"
@@ -445,22 +464,33 @@
 
         <ImageView
             android:id="@+id/updateBannerClose"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_marginStart="4dp"
-            android:padding="6dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginTop="-12dp"
+            android:layout_marginEnd="-12dp"
+            android:layout_marginBottom="-12dp"
+            android:padding="14dp"
             android:src="@drawable/ic_close"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Fechar aviso" />
 
     </LinearLayout>
 
+        </LinearLayout>
+
+    </br.com.gameloop.estoquesimples.AreaDeAvisos>
+
+    <FrameLayout
+        android:id="@+id/listaArea"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_below="@+id/avisosArea"
+        android:layout_above="@+id/bottomNavigation">
+
     <ListView
         android:id="@+id/listView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_below="@+id/updateBanner"
-        android:layout_above="@+id/bottomNavigation"
         android:paddingLeft="@dimen/screen_padding_horizontal"
         android:paddingRight="@dimen/screen_padding_horizontal"
         android:paddingTop="@dimen/field_gap"
@@ -471,25 +501,17 @@
         android:dividerHeight="@dimen/list_item_spacing"
         android:background="@color/color_surface" />
 
-    <com.google.android.material.bottomnavigation.BottomNavigationView
-        android:id="@+id/bottomNavigation"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_alignParentBottom="true"
-        android:background="@drawable/bg_bottom_nav"
-        app:elevation="0dp"
-        app:menu="@menu/bottom_navigation_menu"
-        app:itemIconTint="@color/bottom_navigation_selector"
-        app:itemTextColor="@color/bottom_navigation_selector"
-        app:labelVisibilityMode="labeled" />
-
-    <LinearLayout
+    <!-- Rola: com letra grande as opções não cabem na altura da tela. -->
+    <ScrollView
         android:id="@+id/empty_list_item"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_below="@+id/updateBanner"
-        android:layout_above="@+id/bottomNavigation"
-        android:visibility="gone"
+        android:fillViewport="true"
+        android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         android:orientation="vertical"
         android:gravity="center"
         android:paddingLeft="@dimen/screen_padding_horizontal"
@@ -632,6 +654,23 @@
         </LinearLayout>
 
     </LinearLayout>
+
+    </ScrollView>
+
+    </FrameLayout>
+
+
+    <com.google.android.material.bottomnavigation.BottomNavigationView
+        android:id="@+id/bottomNavigation"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true"
+        android:background="@drawable/bg_bottom_nav"
+        app:elevation="0dp"
+        app:menu="@menu/bottom_navigation_menu"
+        app:itemIconTint="@color/bottom_navigation_selector"
+        app:itemTextColor="@color/bottom_navigation_selector"
+        app:labelVisibilityMode="labeled" />
 
     <!-- Sincronização em andamento: pílula flutuante abaixo dos filtros, por
          cima da lista (não empurra nada). Vira "Sincronizado" com um check e

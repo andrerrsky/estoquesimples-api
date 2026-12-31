@@ -116,6 +116,8 @@
 
         <TextView
             android:id="@+id/importStatus"
+            android:freezesText="true"
+            android:accessibilityLiveRegion="polite"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/section_gap"
@@ -132,6 +134,7 @@
 
             <LinearLayout
                 android:id="@+id/advancedHeader"
+                android:minHeight="48dp"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"

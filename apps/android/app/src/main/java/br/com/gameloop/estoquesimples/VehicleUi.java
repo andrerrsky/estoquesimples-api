@@ -135,10 +135,14 @@ final class VehicleUi {
                     android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
                             | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
+        FormularioEmDialogo.proteger(dialog);
         dialog.show();
         nome.getEditText().requestFocus();
         nome.getEditText().setSelection(nome.getEditText().length());
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (!dialog.isShowing()) {
+                return; // segundo toque enquanto fecha: cadastraria dois
+            }
             if (!FormValidation.required(nome, "Informe o nome do caminhão.")) {
                 return;
             }

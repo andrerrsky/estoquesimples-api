@@ -38,10 +38,16 @@ public abstract class BaseActivity extends AppCompatActivity {
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         // Registro de erros (Admin › Erros): quedas do app e falhas inesperadas.
         br.com.gameloop.estoquesimples.diagnostics.ErrorReporter.install(this);
+        // O que for gravado nesta tela entra na fila da nuvem, mesmo que o app
+        // tenha renascido direto nela.
+        br.com.gameloop.estoquesimples.sync.SyncBootstrap.prepararFila(this);
         // Identidade visual da empresa: antes de qualquer layout ser inflado.
         BrandApplier.apply(this);
         brandKey = BrandStore.key(BrandStore.current(this));
         EdgeToEdgeHelper.enable(this);
+        // A moeda escolhida define vírgula ou ponto: as leituras em segundo plano
+        // formatam números e precisam encontrá-la já lida.
+        CurrencyHelper.getCurrencySymbol(this);
         super.onCreate(savedInstanceState);
         EstoqueFirebaseMessagingService.ensureChannel(this);
     }
@@ -100,9 +106,43 @@ public abstract class BaseActivity extends AppCompatActivity {
         }
     }
 
+    /** Margem lateral com que esta tela foi desenhada (muda em telas largas). */
+    private int margemLateral;
+
+    /**
+     * Telas com formulário em diálogo não são recriadas ao girar (configChanges
+     * no manifesto): recriar apagava o que estava digitado. O único recurso que
+     * muda com a largura é a margem lateral, reaplicada aqui.
+     */
+    @Override
+    public void onConfigurationChanged(@androidx.annotation.NonNull android.content.res.Configuration nova) {
+        super.onConfigurationChanged(nova);
+        int margem = getResources().getDimensionPixelSize(R.dimen.screen_padding_horizontal);
+        if (margemLateral > 0 && margem != margemLateral) {
+            trocarMargem(findViewById(android.R.id.content), margemLateral, margem);
+        }
+        margemLateral = margem;
+    }
+
+    private static void trocarMargem(View view, int antes, int depois) {
+        if (view == null) {
+            return;
+        }
+        if (view.getPaddingLeft() == antes && view.getPaddingRight() == antes) {
+            view.setPadding(depois, view.getPaddingTop(), depois, view.getPaddingBottom());
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup grupo = (ViewGroup) view;
+            for (int i = 0; i < grupo.getChildCount(); i++) {
+                trocarMargem(grupo.getChildAt(i), antes, depois);
+            }
+        }
+    }
+
     @Override
     public void setContentView(int layoutResID) {
         super.setContentView(layoutResID);
+        margemLateral = getResources().getDimensionPixelSize(R.dimen.screen_padding_horizontal);
         EdgeToEdgeHelper.applyInsets(this);
         BrandApplier.applyChrome(this);
     }

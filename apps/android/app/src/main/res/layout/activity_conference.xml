@@ -79,16 +79,23 @@
             android:paddingRight="@dimen/search_padding_horizontal"
             android:paddingTop="10dp"
             android:paddingBottom="10dp"
+            android:minHeight="48dp"
             android:textSize="15sp" />
 
         <!-- Chips de filtro: durante a contagem o que importa é "o que ainda
              falta"; no fim, "o que não bateu". -->
-        <LinearLayout
-            android:id="@+id/conferenceFilters"
+        <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginTop="10dp" />
+            android:layout_marginTop="4dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/conferenceFilters"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
     </LinearLayout>
 
     <ScrollView

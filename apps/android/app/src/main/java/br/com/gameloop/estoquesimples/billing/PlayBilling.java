@@ -150,7 +150,7 @@ public final class PlayBilling implements PurchasesUpdatedListener {
                 // enquanto o spinner ainda carrega o estado real.
                 if (connectionListener != null && isPermanentSetupFailure(
                         billingResult.getResponseCode())) {
-                    connectionListener.onError("Não conseguimos falar com a Play Store. Confira a internet e toque em Tentar novamente.");
+                    connectionListener.onError("Não conseguimos falar com a Play Store. Confira a internet e toque em Tentar de novo.");
                 }
             }
 

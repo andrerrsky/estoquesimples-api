@@ -46,14 +46,31 @@
             android:layout_gravity="center"
             android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/blogEmpty"
+        <LinearLayout
+            android:id="@+id/blogEmptyBox"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:gravity="center"
+            android:orientation="vertical"
             android:padding="32dp"
-            android:textAppearance="@style/TextAppearance.Estoque.Body.Muted"
-            android:visibility="gone" />
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/blogEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:accessibilityLiveRegion="polite"
+                android:textAppearance="@style/TextAppearance.Estoque.Body.Muted" />
+
+            <Button
+                android:id="@+id/blogRetry"
+                style="@style/Widget.Estoque.Button.Secondary"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/field_gap"
+                android:text="Tentar de novo" />
+        </LinearLayout>
     </FrameLayout>
 </LinearLayout>

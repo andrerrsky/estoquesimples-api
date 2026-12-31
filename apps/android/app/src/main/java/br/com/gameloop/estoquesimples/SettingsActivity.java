@@ -17,7 +17,6 @@ import br.com.gameloop.estoquesimples.sync.CompanyOptions;
 import br.com.gameloop.estoquesimples.sync.EntitlementManager;
 
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * Tela de configurações do aplicativo.
@@ -40,7 +39,7 @@ public class SettingsActivity extends BaseActivity {
     /** Verdadeiro enquanto a tela só reflete o estado, sem escolha da pessoa. */
     private boolean pintando;
     private MaterialAutoCompleteTextView spinnerDefaultCurrency;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService executor = Tela.executor();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -108,7 +107,7 @@ public class SettingsActivity extends BaseActivity {
                 boolean aceita = opcoes.push();
                 runOnUiThread(() -> {
                     pintarOpcoes();
-                    if (!aceita && !isFinishing()) {
+                    if (!aceita && Tela.viva(this)) {
                         Feedback.show(this, "Você não tem permissão para mudar as opções da empresa.");
                     }
                 });
@@ -130,7 +129,7 @@ public class SettingsActivity extends BaseActivity {
     }
 
     private void pintarOpcoes() {
-        if (isFinishing()) return;
+        if (!Tela.viva(this)) return;
         EntitlementManager plano = new EntitlementManager(this);
         pintando = true;
         pintarOpcao(CompanyOptions.Option.BATCHES, R.id.switchBatchTracking, 0, true);
@@ -217,9 +216,8 @@ public class SettingsActivity extends BaseActivity {
                             // Sem permissão o aviso não chega: o interruptor
                             // não pode ficar ligado fingindo que sim.
                             switchLowStockAlerts.setChecked(false);
-                            android.widget.Toast.makeText(this,
-                                    "Permita as notificações do Estoque Simples nas configurações do aparelho para receber os avisos.",
-                                    android.widget.Toast.LENGTH_LONG).show();
+                            Feedback.showPermissionDenied(this,
+                                    "Sem a permissão de notificações, os avisos não chegam.");
                         }
                     });
 

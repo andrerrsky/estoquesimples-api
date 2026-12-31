@@ -32,7 +32,6 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import br.com.gameloop.estoquesimples.data.Diagnostics;
 import br.com.gameloop.estoquesimples.data.LocalDb;
@@ -65,7 +64,7 @@ public class AccountActivity extends BaseActivity {
 
     private static final String TAG = "AccountActivity";
 
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService executor = Tela.executor();
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private LinearLayout signedInSection;
@@ -329,7 +328,11 @@ public class AccountActivity extends BaseActivity {
             // Sem empresa escolhida não há plano nem equipe para gerenciar.
             boolean temEmpresa = session.workspaceId() != null;
             findViewById(R.id.planCard).setVisibility(temEmpresa ? View.VISIBLE : View.GONE);
-            findViewById(R.id.switchWorkspaceButton).setVisibility(temEmpresa ? View.VISIBLE : View.GONE);
+            // Sem empresa, este botão é a única saída da tela: some a escolha
+            // (rotação, erro do servidor) e a conta ficava presa.
+            Button trocar = findViewById(R.id.switchWorkspaceButton);
+            trocar.setVisibility(View.VISIBLE);
+            trocar.setText(temEmpresa ? "Trocar de empresa" : "Escolher ou criar empresa");
             findViewById(R.id.verifyEmailButton).setVisibility(
                     session.needsEmailVerification() ? View.VISIBLE : View.GONE);
             if (!session.isEmailVerified()) {
@@ -400,7 +403,7 @@ public class AccountActivity extends BaseActivity {
             try {
                 accounts.refreshProfile();
                 main.post(() -> {
-                    if (isFinishing() || !session.isSignedIn()) {
+                    if (!Tela.viva(this) || !session.isSignedIn()) {
                         return;
                     }
                     findViewById(R.id.verifyEmailButton).setVisibility(
@@ -426,7 +429,7 @@ public class AccountActivity extends BaseActivity {
             try {
                 new EntitlementManager(this).refresh();
                 main.post(() -> {
-                    if (isFinishing() || !session.isSignedIn()) {
+                    if (!Tela.viva(this) || !session.isSignedIn()) {
                         return;
                     }
                     render();
@@ -634,7 +637,7 @@ public class AccountActivity extends BaseActivity {
         registerMode = !registerMode;
         nameLayout.setVisibility(registerMode ? View.VISIBLE : View.GONE);
         passwordRules.setVisibility(registerMode ? View.VISIBLE : View.GONE);
-        primaryButton.setText(registerMode ? "Criar conta" : "Entrar");
+        primaryButton.setText(rotuloPrincipal());
         toggleModeButton.setText(registerMode ? "Já tenho conta" : "Ainda não tenho conta");
         legalNotice.setVisibility(registerMode ? View.VISIBLE : View.GONE);
         rememberLogin.setVisibility(registerMode ? View.GONE : View.VISIBLE);
@@ -692,11 +695,12 @@ public class AccountActivity extends BaseActivity {
             return;
         }
 
+        autenticando = true;
         setBusy(true);
         executor.execute(() -> {
             try {
                 if (registerMode) {
-                    accounts.register(nome, email, senha);
+                    cadastrar(nome, email, senha);
                 } else {
                     accounts.login(email, senha);
                 }
@@ -707,7 +711,7 @@ public class AccountActivity extends BaseActivity {
                 List<AccountService.Workspace> workspaces = accounts.listWorkspaces();
 
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
@@ -727,34 +731,88 @@ public class AccountActivity extends BaseActivity {
 
             } catch (ApiException e) {
                 Log.w(TAG, "autenticação recusada: " + e.getCode(), e);
-                if (registerMode) {
+                boolean entrou = session.isSignedIn();
+                if (registerMode && !entrou) {
                     cadastroFalhou(e.getCode());
                 }
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
+                    if (entrou) {
+                        entrouSemListar();
+                        return;
+                    }
                     if (!ConnectivityPrompt.report(this, e, this::submitCredentials)) {
-                        showMessage(friendlyMessage(e));
+                        // 401 ao entrar significa credencial recusada, não sessão
+                        // expirada: ninguém estava conectado ainda.
+                        showMessage(e.getStatusCode() == 401 && !registerMode && !e.isAccountBlocked()
+                                ? "E-mail ou senha incorretos. Confira ou toque em \u201cEsqueci minha senha\u201d."
+                                : e.actionMessage());
                     }
                 });
             } catch (Exception e) {
                 // Sem este catch o executor morre em silêncio, o spinner fica
                 // para sempre e o logcat filtrado pelo pacote não mostra nada.
                 Log.e(TAG, "falha inesperada ao autenticar", e);
-                if (registerMode) {
+                boolean entrou = session.isSignedIn();
+                if (registerMode && !entrou) {
                     cadastroFalhou("inesperado");
                 }
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
+                    if (entrou) {
+                        entrouSemListar();
+                        return;
+                    }
                     showMessage("Não foi possível falar com o servidor. Tente de novo.");
                 });
             }
         });
+    }
+
+    /**
+     * A conta entrou e só a lista de empresas falhou. Repetir o cadastro daqui
+     * responderia "e-mail já existe"; o que falta é escolher a empresa.
+     */
+    private void entrouSemListar() {
+        passwordField.setText("");
+        render();
+        showMessage("Você já entrou, mas não foi possível ver suas empresas. "
+                + "Toque em \u201cEscolher ou criar empresa\u201d.");
+    }
+
+    /** E-mail do cadastro que ficou sem resposta: a conta pode ter sido criada. */
+    private String cadastroSemResposta;
+
+    /**
+     * Cria a conta. Se a tentativa anterior ficou sem resposta e agora o
+     * servidor diz que o e-mail já existe, a conta é a desta pessoa: entra com
+     * a mesma senha em vez de acusar um erro que não houve.
+     */
+    private void cadastrar(String nome, String email, String senha) throws ApiException {
+        try {
+            accounts.register(nome, email, senha);
+        } catch (ApiException e) {
+            if (ConnectivityPrompt.isOffline(e)) {
+                cadastroSemResposta = email;
+                throw e;
+            }
+            if (!"AUTH_EMAIL_IN_USE".equals(e.getCode()) || !email.equals(cadastroSemResposta)) {
+                throw e;
+            }
+            try {
+                accounts.login(email, senha);
+            } catch (ApiException outra) {
+                // Senha diferente: a conta era de antes. Vale o aviso original.
+                throw ConnectivityPrompt.isOffline(outra) ? outra : e;
+            }
+        }
+        cadastroSemResposta = null;
     }
 
     /**
@@ -788,7 +846,7 @@ public class AccountActivity extends BaseActivity {
             }
             final TeamClient.MyInvites convites = meus;
             main.post(() -> {
-                if (isFinishing()) {
+                if (!Tela.viva(this)) {
                     return;
                 }
                 setBusy(false);
@@ -819,7 +877,7 @@ public class AccountActivity extends BaseActivity {
                 .setCancelable(false)
                 .setNegativeButton("Agora não", (d, w) -> seguir.run())
                 .setPositiveButton("Aceitar convite", (d, w) -> aceitar(
-                        () -> new TeamClient(this).acceptMyInvite(convite.id)))
+                        umaVez(new String[1], () -> new TeamClient(this).acceptMyInvite(convite.id)), null))
                 .show();
     }
 
@@ -865,56 +923,81 @@ public class AccountActivity extends BaseActivity {
                         : "Seu estoque será guardado nesta empresa. "
                                 + "Depois você pode convidar outras pessoas para acessá-la.")
                 .setView(caixa)
-                .setCancelable(fromSwitch)
-                // Listener sobrescrito depois do show(): assim o clique não fecha
-                // o diálogo sozinho quando o nome está vazio.
-                .setPositiveButton("Criar", null);
-        if (fromSwitch) {
-            builder.setNegativeButton("Cancelar", null);
-        }
+                .setPositiveButton("Criar", null)
+                // Desistir é seguro: "Escolher ou criar empresa" fica na tela.
+                .setNegativeButton(fromSwitch ? "Cancelar" : "Agora não", null);
         AlertDialog dialog = builder.show();
 
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            if (!FormValidation.required(campoLayout, "Informe o nome da empresa.")) {
-                return;
+        DialogoEnvio[] envio = new DialogoEnvio[1];
+        envio[0] = new DialogoEnvio(dialog, caixa, () -> {
+            if (FormValidation.required(campoLayout, "Informe o nome da empresa.")) {
+                createWorkspace(campoLayout.getEditText().getText().toString().trim(), envio[0]);
             }
-            String nome = campoLayout.getEditText().getText().toString().trim();
-            dialog.dismiss();
-            createWorkspace(nome);
         });
     }
 
-    private void createWorkspace(String nome) {
+    /** Nome da criação que ficou sem resposta: o servidor pode ter criado. */
+    private String criacaoSemResposta;
+
+    /** Se a tentativa anterior chegou ao servidor, usa a empresa que ela criou em vez de criar outra. */
+    private AccountService.Workspace empresaJaCriada(String nome) throws ApiException {
+        if (!nome.equals(criacaoSemResposta)) {
+            return null;
+        }
+        String atual = session.workspaceId();
+        for (AccountService.Workspace workspace : accounts.listWorkspaces()) {
+            if (workspace.isOwner && nome.equals(workspace.name)
+                    && workspace.id != null && !workspace.id.equals(atual)) {
+                return workspace;
+            }
+        }
+        return null;
+    }
+
+    private void createWorkspace(String nome, DialogoEnvio envio) {
         setBusy(true);
+        envio.enviando("Criando…");
         executor.execute(() -> {
             try {
-                AccountService.Workspace workspace = accounts.createWorkspace(nome);
+                AccountService.Workspace existente = empresaJaCriada(nome);
+                AccountService.Workspace workspace =
+                        existente != null ? existente : accounts.createWorkspace(nome);
+                criacaoSemResposta = null;
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
+                    if (!envio.aberto() && session.workspaceId() != null) {
+                        // Desistiu durante a espera, mas o pedido já tinha
+                        // chegado: a empresa existe, e trocar é escolha da pessoa.
+                        showMessage("A empresa " + workspace.name + " foi criada. Para usá-la, "
+                                + "toque em \u201cTrocar de empresa\u201d.");
+                        return;
+                    }
+                    envio.fechar();
                     selectWorkspace(workspace);
                 });
             } catch (ApiException e) {
                 Log.w(TAG, "falha ao criar empresa: " + e.getCode(), e);
+                if (ConnectivityPrompt.isOffline(e)) {
+                    criacaoSemResposta = nome;
+                }
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    if (!ConnectivityPrompt.report(this, e, () -> createWorkspace(nome))) {
-                        showMessage(friendlyMessage(e));
-                    }
+                    falhouNoDialogo(envio, e);
                 });
             } catch (Exception e) {
                 Log.e(TAG, "falha inesperada ao criar empresa", e);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    showMessage("Não foi possível criar a empresa. Tente de novo.");
+                    envio.falhou("Não foi possível criar a empresa. Tente de novo.");
                 });
             }
         });
@@ -958,7 +1041,7 @@ public class AccountActivity extends BaseActivity {
             } catch (Exception e) {
                 Log.e(TAG, "falha ao preparar o aparelho para outra empresa", e);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
@@ -969,7 +1052,7 @@ public class AccountActivity extends BaseActivity {
             if (pendente != null) {
                 final String motivo = pendente;
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
@@ -979,7 +1062,7 @@ public class AccountActivity extends BaseActivity {
             }
             final boolean trocou = limpou;
             main.post(() -> {
-                if (isFinishing()) {
+                if (!Tela.viva(this)) {
                     return;
                 }
                 if (trocou) {
@@ -1023,7 +1106,7 @@ public class AccountActivity extends BaseActivity {
                 }
                 final boolean syncLiberada = podeSincronizar;
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
@@ -1037,7 +1120,7 @@ public class AccountActivity extends BaseActivity {
                         // Um instante para a pessoa ver que entrou; a assinatura
                         // reabre por cima (onResume recarrega o plano).
                         main.postDelayed(() -> {
-                            if (!isFinishing()) {
+                            if (Tela.viva(this)) {
                                 finish();
                             }
                         }, 900);
@@ -1046,7 +1129,7 @@ public class AccountActivity extends BaseActivity {
             } catch (Exception e) {
                 Log.e(TAG, "falha ao escolher a empresa", e);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
@@ -1101,55 +1184,55 @@ public class AccountActivity extends BaseActivity {
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Enviar", null)
                 .show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        DialogoEnvio[] envio = new DialogoEnvio[1];
+        envio[0] = new DialogoEnvio(dialog, caixa, () -> {
             String email = emailLayoutDialog.getEditText().getText().toString().trim();
             if (!FormValidation.check(emailLayoutDialog, !email.contains("@") || email.length() < 5,
                     "Informe o e-mail da sua conta.")) {
                 return;
             }
-            dialog.dismiss();
             emailField.setText(email);
-            sendPasswordReset(email);
+            sendPasswordReset(email, envio[0]);
         });
     }
 
-    private void sendPasswordReset(String email) {
+    private void sendPasswordReset(String email, DialogoEnvio envio) {
         setBusy(true);
+        envio.enviando("Enviando…");
         executor.execute(() -> {
             try {
                 accounts.requestPasswordReset(email);
                 br.com.gameloop.estoquesimples.analytics.Analytics.track(this, "auth.password_reset_requested");
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    promptResetCode(email, null);
+                    envio.fechar();
+                    promptResetCode(email);
                 });
             } catch (ApiException e) {
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    if (!ConnectivityPrompt.report(this, e, () -> sendPasswordReset(email))) {
-                        showMessage(e.userMessage());
-                    }
+                    envio.falhou(e);
                 });
             } catch (Exception e) {
                 Log.e(TAG, "falha ao pedir redefinição de senha", e);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    showMessage("Não foi possível falar com o servidor. Tente de novo.");
+                    envio.falhou("Não foi possível falar com o servidor. Tente de novo.");
                 });
             }
         });
     }
 
-    private void promptResetCode(String email, String erro) {
+    private void promptResetCode(String email) {
         LinearLayout caixa = new LinearLayout(this);
         caixa.setOrientation(LinearLayout.VERTICAL);
         int margem = (int) (24 * getResources().getDisplayMetrics().density);
@@ -1161,9 +1244,6 @@ public class AccountActivity extends BaseActivity {
         TextInputLayout senhaLayout = FormValidation.addField(caixa, "Senha nova",
                 android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         senhaLayout.setEndIconMode(TextInputLayout.END_ICON_PASSWORD_TOGGLE);
-        if (erro != null) {
-            senhaLayout.setError(erro);
-        }
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Confira seu e-mail")
@@ -1175,7 +1255,8 @@ public class AccountActivity extends BaseActivity {
                 .setPositiveButton("Trocar senha", null)
                 .setCancelable(false)
                 .show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        DialogoEnvio[] envio = new DialogoEnvio[1];
+        envio[0] = new DialogoEnvio(dialog, caixa, () -> {
             String codigo = codigoLayout.getEditText().getText().toString().trim();
             String senha = senhaLayout.getEditText().getText().toString();
             boolean codigoOk = FormValidation.required(codigoLayout, "Cole o código do e-mail.");
@@ -1185,22 +1266,24 @@ public class AccountActivity extends BaseActivity {
             if (!codigoOk || !senhaOk) {
                 return;
             }
-            dialog.dismiss();
-            confirmPasswordReset(email, codigo, senha);
+            confirmPasswordReset(email, codigo, senha, codigoLayout, envio[0]);
         });
     }
 
-    private void confirmPasswordReset(String email, String codigo, String senha) {
+    private void confirmPasswordReset(String email, String codigo, String senha,
+                                      TextInputLayout codigoLayout, DialogoEnvio envio) {
         setBusy(true);
+        envio.enviando("Trocando…");
         executor.execute(() -> {
             try {
                 accounts.resetPassword(codigo, senha);
                 br.com.gameloop.estoquesimples.analytics.Analytics.track(this, "auth.password_reset_completed");
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
+                    envio.fechar();
                     // A senha lembrada era a antiga: deixá-la levaria a um
                     // "senha incorreta" logo na próxima abertura.
                     RememberedLogin.clear(this);
@@ -1212,25 +1295,28 @@ public class AccountActivity extends BaseActivity {
                 });
             } catch (ApiException e) {
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    if (ConnectivityPrompt.report(this, e, () -> confirmPasswordReset(email, codigo, senha))) {
-                        return;
+                    if ("AUTH_TOKEN_INVALID".equals(e.getCode())) {
+                        // O problema é do código, então o erro fica nele.
+                        envio.falhou((String) null);
+                        FormValidation.check(codigoLayout, true, "Código inválido ou vencido (vale "
+                                + "30 minutos). Peça outro em \u201cEsqueci minha senha\u201d.");
+                        codigoLayout.requestFocus();
+                    } else {
+                        envio.falhou(e);
                     }
-                    promptResetCode(email, "AUTH_TOKEN_INVALID".equals(e.getCode())
-                            ? "Código inválido ou vencido (vale 30 minutos). Peça outro em \u201cEsqueci minha senha\u201d."
-                            : e.userMessage());
                 });
             } catch (Exception e) {
                 Log.e(TAG, "falha ao redefinir senha", e);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    showMessage("Não foi possível falar com o servidor. Tente de novo.");
+                    envio.falhou("Não foi possível falar com o servidor. Tente de novo.");
                 });
             }
         });
@@ -1259,43 +1345,54 @@ public class AccountActivity extends BaseActivity {
                 .setPositiveButton("Continuar", null)
                 .show();
 
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            if (!FormValidation.required(campoLayout, "Cole o código do convite.")) {
-                return;
+        DialogoEnvio[] envio = new DialogoEnvio[1];
+        envio[0] = new DialogoEnvio(dialog, caixa, () -> {
+            if (FormValidation.required(campoLayout, "Cole o código do convite.")) {
+                previewInvite(InviteShare.codigo(campoLayout.getEditText().getText().toString()),
+                        campoLayout, envio[0]);
             }
-            String codigo = InviteShare.codigo(campoLayout.getEditText().getText().toString());
-            dialog.dismiss();
-            previewInvite(codigo);
         });
     }
 
-    private void previewInvite(String codigo) {
+    private void previewInvite(String codigo, TextInputLayout campoLayout, DialogoEnvio envio) {
         setBusy(true);
+        envio.enviando("Conferindo…");
         executor.execute(() -> {
             try {
                 TeamClient.Preview preview = new TeamClient(this).previewInvite(codigo);
                 main.post(() -> {
+                    if (!Tela.viva(this)) {
+                        return;
+                    }
                     setBusy(false);
+                    if (!envio.aberto()) {
+                        return; // desistiu enquanto conferia
+                    }
+                    envio.fechar();
                     confirmInvite(codigo, preview);
                 });
             } catch (ApiException e) {
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    if (!ConnectivityPrompt.report(this, e, () -> previewInvite(codigo))) {
-                        showMessage(friendlyMessage(e));
+                    if (ConnectivityPrompt.isOffline(e) || e.isTransient()) {
+                        envio.falhou(e);
+                    } else {
+                        // O servidor respondeu: o que não serve é o código.
+                        envio.falhou((String) null);
+                        FormValidation.check(campoLayout, true, e.actionMessage());
                     }
                 });
             } catch (Exception e) {
                 Log.e(TAG, "falha ao consultar convite", e);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    showMessage("Não foi possível falar com o servidor. Tente de novo.");
+                    envio.falhou("Não foi possível falar com o servidor. Tente de novo.");
                 });
             }
         });
@@ -1377,9 +1474,10 @@ public class AccountActivity extends BaseActivity {
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Entrar na empresa", null)
                 .create();
+        DialogoEnvio[] envio = new DialogoEnvio[1];
+        String[] entrou = new String[1];
         dialog.setOnShowListener(shown -> {
-            Button confirmar = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            confirmar.setOnClickListener(v -> {
+            envio[0] = new DialogoEnvio(dialog, (LinearLayout) caixa, () -> {
                 String texto = nome.getText() == null ? "" : nome.getText().toString().trim();
                 String segredo = senha.getText() == null ? "" : senha.getText().toString();
 
@@ -1397,8 +1495,8 @@ public class AccountActivity extends BaseActivity {
                 if (!nomeOk || !senhaOk) {
                     return;
                 }
-                dialog.dismiss();
-                acceptInvite(codigo, texto, segredo);
+                aceitar(umaVez(entrou, () -> new TeamClient(this).acceptInvite(codigo, texto, segredo)),
+                        envio[0]);
             });
         });
         dialog.show();
@@ -1414,11 +1512,28 @@ public class AccountActivity extends BaseActivity {
     }
 
     private void acceptInvite(String codigo, String nome, String senha) {
-        aceitar(() -> new TeamClient(this).acceptInvite(codigo, nome, senha));
+        aceitar(umaVez(new String[1], () -> new TeamClient(this).acceptInvite(codigo, nome, senha)), null);
     }
 
-    private void aceitar(Aceite aceite) {
+    /**
+     * Aceitar vale uma vez só. Se o aceite passou e foi a lista de empresas que
+     * falhou, tentar de novo continua dali em vez de ouvir "convite já usado".
+     */
+    private static Aceite umaVez(String[] entrou, Aceite aceite) {
+        return () -> {
+            if (entrou[0] == null) {
+                entrou[0] = aceite.run();
+            }
+            return entrou[0];
+        };
+    }
+
+    /** {@code envio} é o formulário aberto do convidado sem conta, ou nulo. */
+    private void aceitar(Aceite aceite, DialogoEnvio envio) {
         setBusy(true);
+        if (envio != null) {
+            envio.enviando("Entrando…");
+        }
         executor.execute(() -> {
             try {
                 String workspaceId = aceite.run();
@@ -1435,10 +1550,13 @@ public class AccountActivity extends BaseActivity {
 
                 String atual = session.workspaceId();
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
+                    if (envio != null) {
+                        envio.fechar();
+                    }
                     if (destino == null) {
                         escolherEmpresa(workspaces);
                     } else if (atual == null || atual.equals(destino.id)) {
@@ -1450,23 +1568,29 @@ public class AccountActivity extends BaseActivity {
 
             } catch (ApiException e) {
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    if (!ConnectivityPrompt.report(this, e,
-                            () -> aceitar(aceite))) {
-                        showMessage(friendlyMessage(e));
+                    if (envio != null) {
+                        falhouNoDialogo(envio, e);
+                    } else if (!ConnectivityPrompt.report(this, e, () -> aceitar(aceite, null))) {
+                        showError(e);
                     }
                 });
             } catch (Exception e) {
                 Log.e(TAG, "falha ao aceitar convite", e);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    showMessage("Não foi possível falar com o servidor. Tente de novo.");
+                    String motivo = "Não foi possível falar com o servidor. Tente de novo.";
+                    if (envio != null) {
+                        envio.falhou(motivo);
+                    } else {
+                        showMessage(motivo);
+                    }
                 });
             }
         });
@@ -1512,9 +1636,13 @@ public class AccountActivity extends BaseActivity {
             showMessage("Aguarde a sincronização terminar para trocar de empresa.");
             return;
         }
-        String bloqueio;
-        synchronized (MainActivity.DB_LOCK) {
-            bloqueio = WorkspaceSwitch.blockReason(LocalDb.open(this));
+        String bloqueio = null;
+        // Sem empresa não há para onde sincronizar antes: exigir isso fechava a
+        // única saída. O que pertence a outra empresa é conferido na escolha.
+        if (session.workspaceId() != null) {
+            synchronized (MainActivity.DB_LOCK) {
+                bloqueio = WorkspaceSwitch.blockReason(LocalDb.open(this));
+            }
         }
         if (bloqueio != null) {
             new AlertDialog.Builder(this)
@@ -1534,7 +1662,7 @@ public class AccountActivity extends BaseActivity {
             try {
                 List<AccountService.Workspace> todas = accounts.listWorkspaces();
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
@@ -1542,13 +1670,22 @@ public class AccountActivity extends BaseActivity {
                 });
             } catch (ApiException e) {
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
                     if (!ConnectivityPrompt.report(this, e, this::startSwitch)) {
-                        showMessage(friendlyMessage(e));
+                        showError(e);
                     }
+                });
+            } catch (Exception e) {
+                Log.e(TAG, "falha ao listar as empresas", e);
+                main.post(() -> {
+                    if (!Tela.viva(this)) {
+                        return;
+                    }
+                    setBusy(false);
+                    showMessage("Não foi possível falar com o servidor. Tente de novo.");
                 });
             }
         });
@@ -1556,6 +1693,10 @@ public class AccountActivity extends BaseActivity {
 
     private void chooseWorkspace(List<AccountService.Workspace> todas) {
         String atual = session.workspaceId();
+        if (atual == null && todas.isEmpty()) {
+            promptCreateWorkspace(false);
+            return;
+        }
         List<AccountService.Workspace> outras = new ArrayList<>();
         List<String> nomes = new ArrayList<>();
         for (AccountService.Workspace workspace : todas) {
@@ -1564,11 +1705,19 @@ public class AccountActivity extends BaseActivity {
                 nomes.add(workspace.name + " (" + TeamClient.papelLegivel(workspace.role) + ")");
             }
         }
-        nomes.add("+ Criar outra empresa");
+        nomes.add(atual == null ? "+ Criar empresa" : "+ Criar outra empresa");
         new AlertDialog.Builder(this)
-                .setTitle("Trocar de empresa")
+                .setTitle(atual == null ? "Escolha a empresa" : "Trocar de empresa")
                 .setItems(nomes.toArray(new String[0]), (dialog, which) -> {
-                    if (which == outras.size()) {
+                    boolean criar = which == outras.size();
+                    if (atual == null) {
+                        // Primeira escolha: não há empresa anterior para explicar.
+                        if (criar) {
+                            promptCreateWorkspace(false);
+                        } else {
+                            selectWorkspace(outras.get(which));
+                        }
+                    } else if (criar) {
                         confirmSwitch(null);
                     } else {
                         confirmSwitch(outras.get(which));
@@ -1601,7 +1750,7 @@ public class AccountActivity extends BaseActivity {
 
     private void syncNow() {
         if (session.workspaceId() == null) {
-            Toast.makeText(this, "Escolha uma empresa para sincronizar.", Toast.LENGTH_LONG).show();
+            startSwitch();
             return;
         }
 
@@ -1638,7 +1787,7 @@ public class AccountActivity extends BaseActivity {
             }
             final ApiException erro = falha;
             main.post(() -> {
-                if (isFinishing()) {
+                if (!Tela.viva(this)) {
                     return;
                 }
                 setBusy(false);
@@ -1675,7 +1824,7 @@ public class AccountActivity extends BaseActivity {
         // Rodada que não começa logo (sem rede de verdade, sistema segurando o
         // trabalho): o botão volta e a pessoa sabe que ela sai sozinha depois.
         main.postDelayed(() -> {
-            if (aguardandoSync && !SyncStatus.current().running && !isFinishing()) {
+            if (aguardandoSync && !SyncStatus.current().running && Tela.viva(this)) {
                 aguardandoSync = false;
                 showSyncRunning(false);
                 Feedback.showExplanation(this, br.com.gameloop.estoquesimples.sync.SyncHold.message(this));
@@ -1687,7 +1836,7 @@ public class AccountActivity extends BaseActivity {
     private boolean aguardandoSync;
 
     private final SyncStatus.Listener syncListener = snapshot -> {
-        if (isFinishing() || isDestroyed()) {
+        if (!Tela.viva(this)) {
             return;
         }
         if (snapshot.running) {
@@ -1752,7 +1901,7 @@ public class AccountActivity extends BaseActivity {
                 List<OutboxRepository.Operation> recusadas =
                         new OutboxRepository(LocalDb.open(this)).failures();
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
@@ -1765,7 +1914,7 @@ public class AccountActivity extends BaseActivity {
             } catch (Exception e) {
                 Log.e(TAG, "falha ao ler os dados do aparelho", e);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
@@ -1896,14 +2045,14 @@ public class AccountActivity extends BaseActivity {
                 accounts.revokeRemote();
                 discardLocalSession();
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     onLoggedOut();
                 });
             } catch (ApiException e) {
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
@@ -1916,7 +2065,7 @@ public class AccountActivity extends BaseActivity {
             } catch (Exception e) {
                 Log.e(TAG, "falha ao sair da conta", e);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
@@ -1933,7 +2082,7 @@ public class AccountActivity extends BaseActivity {
             try {
                 discardLocalSession();
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     onLoggedOut();
@@ -1941,7 +2090,7 @@ public class AccountActivity extends BaseActivity {
             } catch (Exception e) {
                 Log.e(TAG, "falha ao encerrar a sessão local", e);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
@@ -1988,17 +2137,32 @@ public class AccountActivity extends BaseActivity {
     // Apoio
     // -------------------------------------------------------------------------
 
+    /** O que está em curso é a entrada ou o cadastro: o botão diz isso. */
+    private boolean autenticando;
+
     private void setBusy(boolean busy) {
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
-        primaryButton.setEnabled(!busy);
-        toggleModeButton.setEnabled(!busy);
-        if (forgotPasswordButton != null) {
-            forgotPasswordButton.setEnabled(!busy);
+        if (!busy) {
+            autenticando = false;
         }
-        View syncNowButton = findViewById(R.id.syncNowButton);
-        if (syncNowButton != null) {
-            syncNowButton.setEnabled(!busy);
+        primaryButton.setText(rotuloPrincipal());
+        // O indicador fica no fim da tela; sem travar tudo, um segundo toque
+        // repetia a ação enquanto a primeira ainda esperava resposta.
+        for (int id : new int[]{R.id.primaryButton, R.id.toggleModeButton, R.id.forgotPasswordButton,
+                R.id.syncNowButton, R.id.switchWorkspaceButton, R.id.verifyEmailButton,
+                R.id.inviteCodeButton, R.id.diagnosticsButton, R.id.logoutButton}) {
+            View botao = findViewById(id);
+            if (botao != null) {
+                botao.setEnabled(!busy);
+            }
         }
+    }
+
+    private String rotuloPrincipal() {
+        if (autenticando) {
+            return registerMode ? "Criando conta…" : "Entrando…";
+        }
+        return registerMode ? "Criar conta" : "Entrar";
     }
 
     private void showMessage(String mensagem) {
@@ -2008,29 +2172,31 @@ public class AccountActivity extends BaseActivity {
         }
         messageView.setText(mensagem);
         messageView.setVisibility(View.VISIBLE);
+        // A mensagem fica no topo e os botões, no pé: sem rolar até ela, tocar
+        // em "Entrar" com a senha errada parecia não fazer nada.
+        hideKeyboard();
+        scrollView.post(() -> scrollView.smoothScrollTo(0, 0));
     }
 
-    /**
-     * {@link ApiException#userMessage()} para o código SEM_REDE sempre diz
-     * "sem conexão" — o texto certo quando o aparelho está mesmo offline (e
-     * faz sentido para a sincronização em segundo plano, que só espera a
-     * internet voltar). Mas a mesma exceção cobre qualquer falha de rede,
-     * inclusive aparelho online e servidor fora do ar ou inalcançável — nesse
-     * caso "sem conexão" é enganoso e não existe nada pra "esperar voltar"
-     * numa tentativa de login. Aqui, na tela de conta, corrige a mensagem
-     * quando o aparelho tem conectividade de verdade no momento do erro.
-     */
-    private String friendlyMessage(ApiException e) {
-        if (ApiException.SEM_REDE.equals(e.getCode()) && isDeviceOnline()) {
-            return "Não foi possível falar com o servidor. Tente novamente em instantes.";
+    /** Erro de uma ação de quem já estava conectado. */
+    private void showError(ApiException e) {
+        if (e.needsReauth()) {
+            // A sessão acabou de ser encerrada: a tela passa a mostrar a entrada.
+            render();
         }
-        // 401 ao entrar significa credencial recusada. A mensagem genérica de
-        // 401 ("Sua sessão expirou") é para quem já estava logado — dita a quem
-        // acabou de digitar a senha, sugere um problema que não existe.
-        if (e.getStatusCode() == 401 && !registerMode && !e.isAccountBlocked()) {
-            return "E-mail ou senha incorretos. Confira ou toque em \u201cEsqueci minha senha\u201d.";
+        showMessage(e.actionMessage());
+    }
+
+    /** Sessão encerrada não se resolve no diálogo: ele dá lugar à tela de entrada. */
+    private void falhouNoDialogo(DialogoEnvio envio, ApiException e) {
+        if (e.needsReauth() && !session.isSignedIn()) {
+            envio.fechar();
+            showError(e);
+        } else if (envio.aberto()) {
+            envio.falhou(e);
+        } else {
+            showMessage(e.actionMessage());
         }
-        return e.userMessage();
     }
 
     private boolean isDeviceOnline() {

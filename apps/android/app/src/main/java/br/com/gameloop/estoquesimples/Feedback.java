@@ -17,7 +17,42 @@ public final class Feedback {
     }
 
     public static void show(Activity activity, String message) {
-        make(activity, message, Snackbar.LENGTH_LONG).show();
+        Snackbar snackbar = make(activity, message, Snackbar.LENGTH_LONG);
+        if (snackbar != null) {
+            snackbar.show();
+        }
+    }
+
+    /** Aviso com um botão. Fica 8 s: é preciso ler e ainda decidir tocar. */
+    public static void showAction(Activity activity, String message, String rotulo, Runnable acao) {
+        Snackbar snackbar = make(activity, message, 8_000);
+        if (snackbar == null) {
+            return;
+        }
+        android.widget.TextView texto =
+                snackbar.getView().findViewById(com.google.android.material.R.id.snackbar_text);
+        if (texto != null) {
+            texto.setMaxLines(5);
+        }
+        snackbar.setAction(rotulo, v -> acao.run());
+        snackbar.show();
+    }
+
+    /**
+     * Permissão negada: o Android não pergunta de novo, então o aviso leva às
+     * configurações do app, único lugar onde ainda dá para permitir.
+     */
+    public static void showPermissionDenied(Activity activity, String message) {
+        showAction(activity, message, "Configurações", () -> {
+            try {
+                activity.startActivity(new android.content.Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.fromParts("package", activity.getPackageName(), null)));
+            } catch (android.content.ActivityNotFoundException e) {
+                Toast.makeText(activity, "Abra as configurações do aparelho para permitir.",
+                        Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     /**
@@ -38,7 +73,7 @@ public final class Feedback {
     }
 
     public static Snackbar make(Activity activity, String message, int duration) {
-        if (activity == null) {
+        if (!Tela.viva(activity)) {
             return null;
         }
         View root = activity.findViewById(android.R.id.content);

@@ -35,15 +35,20 @@
             android:background="@drawable/bg_dropdown"
             android:paddingLeft="12dp"
             android:paddingRight="12dp"
-            android:minHeight="44dp" />
+            android:minHeight="48dp" />
 
     </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/historyArea"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
 
     <TextView
         android:id="@+id/emptyHistory"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_height="match_parent"
         android:text="Nenhuma movimentação de entrada ou saída registrada ainda"
         android:textAppearance="@style/TextAppearance.Estoque.Empty"
         android:gravity="center"
@@ -53,8 +58,7 @@
     <ListView
         android:id="@+id/historyList"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_height="match_parent"
         android:divider="@android:color/transparent"
         android:dividerHeight="@dimen/list_item_spacing"
         android:paddingLeft="@dimen/screen_padding_horizontal"
@@ -63,6 +67,8 @@
         android:paddingBottom="@dimen/field_gap"
         android:clipToPadding="false"
         android:scrollbarStyle="outsideOverlay" />
+
+    </FrameLayout>
 
     <include layout="@layout/include_bottom_nav" />
 

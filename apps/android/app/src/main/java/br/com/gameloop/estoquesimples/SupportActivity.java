@@ -20,7 +20,6 @@ import androidx.annotation.NonNull;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import br.com.gameloop.estoquesimples.sync.ApiException;
 import br.com.gameloop.estoquesimples.sync.SupportClient;
@@ -32,12 +31,12 @@ import br.com.gameloop.estoquesimples.sync.SupportClient;
  */
 public class SupportActivity extends BaseActivity {
 
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService executor = Tela.executor();
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private SupportClient client;
     private ProgressBar progress;
-    private TextView messageView;
+    private AvisoDeTela aviso;
     private TextView emptyView;
     private TextView listTitle;
     private ListView listView;
@@ -56,7 +55,7 @@ public class SupportActivity extends BaseActivity {
 
         client = new SupportClient(this);
         progress = findViewById(R.id.progress);
-        messageView = findViewById(R.id.messageView);
+        aviso = new AvisoDeTela(this, findViewById(R.id.messageView), findViewById(R.id.retryButton));
         emptyView = findViewById(R.id.emptyView);
         listTitle = findViewById(R.id.listTitle);
         listView = findViewById(R.id.ticketList);
@@ -92,13 +91,13 @@ public class SupportActivity extends BaseActivity {
     }
 
     private void carregar() {
-        showMessage(null);
+        aviso.limpar();
         setBusy(tickets.isEmpty());
         executor.execute(() -> {
             try {
                 List<SupportClient.Ticket> lista = client.list();
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
@@ -106,22 +105,20 @@ public class SupportActivity extends BaseActivity {
                 });
             } catch (ApiException e) {
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    if (!ConnectivityPrompt.report(this, e, this::carregar)) {
-                        showMessage(e.userMessage());
-                    }
+                    aviso.erro(e, this::carregar);
                 });
             } catch (Exception e) {
                 android.util.Log.e("SupportActivity", "falha ao carregar solicitações", e);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
-                    showMessage("Não foi possível falar com o servidor. Tente de novo.");
+                    aviso.mostrar("Não foi possível falar com o servidor. Tente de novo.", this::carregar);
                 });
             }
         });
@@ -139,15 +136,6 @@ public class SupportActivity extends BaseActivity {
 
     private void setBusy(boolean busy) {
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
-    }
-
-    private void showMessage(String message) {
-        if (message == null) {
-            messageView.setVisibility(View.GONE);
-            return;
-        }
-        messageView.setText(message);
-        messageView.setVisibility(View.VISIBLE);
     }
 
     @Override

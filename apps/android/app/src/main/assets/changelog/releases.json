@@ -3,6 +3,20 @@
   "updatedAt": "2026-12-29",
   "releases": [
     {
+      "version": 62,
+      "date": "2026-12-31",
+      "title": "Mais rápido e sem perder o que você digita",
+      "highlights": [
+        "Início, Histórico, Relatórios e Reposição abrem mais rápido, mesmo com milhares de produtos.",
+        "Girar o celular ou tocar em Voltar sem querer não apaga mais o que você digitou, nem a assinatura.",
+        "Sem internet, o app avisa o que aconteceu e deixa tentar de novo, sem gravar duas vezes."
+      ],
+      "fixes": [
+        "Lançamentos feitos logo depois de voltar ao app agora sempre entram na fila de envio para a nuvem.",
+        "Girar o celular enquanto o PDF é gerado não interrompe mais o relatório."
+      ]
+    },
+    {
       "version": 61,
       "date": "2026-12-29",
       "title": "Uso interno, para almoxarifado e obra",

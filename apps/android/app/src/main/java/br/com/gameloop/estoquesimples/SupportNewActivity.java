@@ -15,10 +15,10 @@ import android.widget.Toast;
 import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import br.com.gameloop.estoquesimples.analytics.Analytics;
 import br.com.gameloop.estoquesimples.sync.ApiException;
+import br.com.gameloop.estoquesimples.sync.ChaveDeEnvio;
 import br.com.gameloop.estoquesimples.sync.SessionManager;
 import br.com.gameloop.estoquesimples.sync.SupportClient;
 
@@ -29,7 +29,7 @@ import br.com.gameloop.estoquesimples.sync.SupportClient;
  */
 public class SupportNewActivity extends BaseActivity {
 
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService executor = Tela.executor();
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private ScrollView scrollView;
@@ -42,6 +42,10 @@ public class SupportNewActivity extends BaseActivity {
     private ProgressBar progress;
     private TextView[] chips;
     private String category = SupportClient.CATEGORY_QUESTION;
+    /** Repetir o envio com a mesma chave não abre duas solicitações. */
+    private ChaveDeEnvio chave = new ChaveDeEnvio();
+    private DiscardGuard guard;
+    private boolean enviando;
 
     /** Sem a permissão a solicitação funciona igual; só a resposta não vira aviso. */
     private final androidx.activity.result.ActivityResultLauncher<String> notificationPermission =
@@ -66,12 +70,21 @@ public class SupportNewActivity extends BaseActivity {
         sendButton = findViewById(R.id.sendButton);
         progress = findViewById(R.id.progress);
 
+        guard = new DiscardGuard(this, "Descartar esta solicitação?");
+        if (savedInstanceState != null) {
+            category = savedInstanceState.getString("categoria", category);
+            chave = new ChaveDeEnvio(savedInstanceState.getString("envio"),
+                    savedInstanceState.getString("envio_conteudo"));
+        }
+
         boolean signedIn = SessionManager.get(this).isSignedIn();
         findViewById(R.id.contactGroup).setVisibility(signedIn ? View.GONE : View.VISIBLE);
 
         // A resposta chega por notificação: no Android 13+ ela só aparece
         // com a permissão, que até aqui só era pedida em Configurações.
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
+        // Só na abertura: recriar a tela não pergunta outra vez.
+        if (savedInstanceState == null
+                && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
                 && !new NotificationHelper(this).hasNotificationPermission()) {
             notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS);
         }
@@ -102,6 +115,26 @@ public class SupportNewActivity extends BaseActivity {
     }
 
     @Override
+    protected void onPostCreate(android.os.Bundle savedInstanceState) {
+        super.onPostCreate(savedInstanceState);
+        // Só agora os campos já têm o texto restaurado; ligado antes, o
+        // preenchimento automático contaria como digitação.
+        guard.watch(subjectLayout.getEditText(), messageLayout.getEditText(),
+                emailLayout.getEditText(), nameLayout.getEditText());
+        if (!(texto(subjectLayout) + texto(messageLayout) + texto(emailLayout) + texto(nameLayout)).isEmpty()) {
+            guard.markDirty();
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(@androidx.annotation.NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString("categoria", category);
+        outState.putString("envio", chave.id());
+        outState.putString("envio_conteudo", chave.conteudo());
+    }
+
+    @Override
     protected void onDestroy() {
         super.onDestroy();
         executor.shutdownNow();
@@ -129,6 +162,9 @@ public class SupportNewActivity extends BaseActivity {
     }
 
     private void enviar() {
+        if (enviando) {
+            return;
+        }
         showMessage(null);
         boolean assuntoOk = FormValidation.required(subjectLayout, "Diga em poucas palavras do que se trata.");
         boolean mensagemOk = FormValidation.required(messageLayout, "Conte o que aconteceu.");
@@ -146,13 +182,17 @@ public class SupportNewActivity extends BaseActivity {
         final String nome = texto(nameLayout);
         final String contato = email.toLowerCase();
 
+        final String categoria = category;
+        final String envioId = chave.para(String.join("\n", categoria, assunto, mensagem, contato, nome));
         setBusy(true);
         executor.execute(() -> {
             try {
-                SupportClient.Ticket ticket = new SupportClient(this).create(assunto, mensagem, category, contato, nome);
-                Analytics.track(this, "support.ticket_submitted", Analytics.props("category", category));
+                SupportClient.Ticket ticket = new SupportClient(this).create(
+                        envioId, assunto, mensagem, categoria, contato, nome);
+                chave.concluido(envioId);
+                Analytics.track(this, "support.ticket_submitted", Analytics.props("category", categoria));
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
@@ -162,18 +202,18 @@ public class SupportNewActivity extends BaseActivity {
                 });
             } catch (ApiException e) {
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
                     if (!ConnectivityPrompt.report(this, e, this::enviar)) {
-                        showMessage(e.userMessage());
+                        showMessage(e.actionMessage());
                     }
                 });
             } catch (Exception e) {
                 android.util.Log.e("SupportNewActivity", "falha ao abrir solicitação", e);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!Tela.viva(this)) {
                         return;
                     }
                     setBusy(false);
@@ -185,7 +225,9 @@ public class SupportNewActivity extends BaseActivity {
 
     private void setBusy(boolean busy) {
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
+        enviando = busy;
         sendButton.setEnabled(!busy);
+        sendButton.setText(busy ? "Enviando…" : "Enviar solicitação");
     }
 
     private void showMessage(String message) {
@@ -201,7 +243,7 @@ public class SupportNewActivity extends BaseActivity {
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         if (item.getItemId() == android.R.id.home) {
-            finish();
+            guard.confirmLeave();
             return true;
         }
         return super.onOptionsItemSelected(item);

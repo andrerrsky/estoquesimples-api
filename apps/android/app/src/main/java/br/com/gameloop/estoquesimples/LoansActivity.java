@@ -43,6 +43,8 @@ public class LoansActivity extends BaseActivity {
     private static final int POR_VEZ = 60;
     private static final String[] FILTROS = {Loan.OPEN, Loan.OVERDUE, Loan.CLOSED};
     private static final String STATE_FILTRO = "filtro";
+    private static final String STATE_BUSCA = "busca";
+    private static final String STATE_VISIVEIS = "visiveis";
 
     public static void open(Context context, String origem) {
         context.startActivity(new Intent(context, LoansActivity.class).putExtra("origem", origem));
@@ -68,6 +70,7 @@ public class LoansActivity extends BaseActivity {
         }
         if (savedInstanceState != null) {
             filtro = savedInstanceState.getString(STATE_FILTRO, Loan.OPEN);
+            visiveis = savedInstanceState.getInt(STATE_VISIVEIS, POR_VEZ);
             contada = true;
         }
         LinearLayout container = findViewById(R.id.expiryContainer);
@@ -82,6 +85,11 @@ public class LoansActivity extends BaseActivity {
         busca.setPadding(dp(12), dp(12), dp(12), dp(12));
         busca.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
         busca.setCompoundDrawablePadding(dp(8));
+        // O texto de dentro some ao digitar; o leitor de tela precisa do nome.
+        busca.setContentDescription("Buscar por pessoa ou item");
+        if (savedInstanceState != null) {
+            busca.setText(savedInstanceState.getString(STATE_BUSCA));
+        }
         busca.addTextChangedListener(new CampoMudou(() -> {
             visiveis = POR_VEZ;
             renderLista();
@@ -95,9 +103,7 @@ public class LoansActivity extends BaseActivity {
         rolagem.addView(ordens);
         for (int i = 0; i < 3; i++) {
             TextView chip = new TextView(this);
-            chip.setBackgroundResource(R.drawable.bg_chip_toggle);
-            chip.setPadding(dp(11), dp(8), dp(11), dp(8));
-            chip.setTypeface(null, Typeface.BOLD);
+            CustomerUi.chip(chip, dp(11));
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             cp.rightMargin = i < 2 ? dp(6) : 0;
@@ -127,6 +133,8 @@ public class LoansActivity extends BaseActivity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putString(STATE_FILTRO, filtro);
+        outState.putString(STATE_BUSCA, busca.getText().toString());
+        outState.putInt(STATE_VISIVEIS, visiveis);
     }
 
     @Override
@@ -204,16 +212,10 @@ public class LoansActivity extends BaseActivity {
             lista.addView(card(itens.get(i)));
         }
         if (itens.size() > visiveis) {
-            TextView mais = CustomerUi.text(this, "Mostrar mais (" + (itens.size() - visiveis) + ")",
-                    R.style.TextAppearance_Estoque_Section);
-            mais.setTextColor(BrandStore.color(this, R.color.color_accent));
-            mais.setGravity(Gravity.CENTER);
-            mais.setPadding(0, dp(12), 0, dp(12));
-            mais.setOnClickListener(v -> {
+            lista.addView(CustomerUi.mostrarMais(this, itens.size() - visiveis, () -> {
                 visiveis += POR_VEZ;
                 renderLista();
-            });
-            lista.addView(CustomerUi.topo(this, mais, CustomerUi.ENTRE_ITENS));
+            }));
         }
     }
 
@@ -335,8 +337,12 @@ public class LoansActivity extends BaseActivity {
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Devolver", null)
                 .create();
+        FormularioEmDialogo.proteger(dialog);
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (!dialog.isShowing()) {
+                return; // segundo toque enquanto fecha: devolveria duas vezes
+            }
             double valor = CurrencyHelper.parseCurrency(qtd.getEditText().getText().toString().trim(), -1);
             if (!FormValidation.check(qtd, valor <= 0, "A quantidade deve ser maior que zero.")
                     || !FormValidation.check(qtd, Unidades.inteira(e.unit) && Unidades.fracionada(valor),

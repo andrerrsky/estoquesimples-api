@@ -59,6 +59,8 @@ public final class PeriodChips {
         row.setPadding(borda, 0, Math.max(0, borda - CustomerUi.dp(activity, 8)), 0);
         scroll.addView(row);
 
+        religarCalendario(activity, tela, listener);
+
         long agora = System.currentTimeMillis();
         TimeZone fuso = TimeZone.getDefault();
         TextView selecionado = null;
@@ -95,10 +97,11 @@ public final class PeriodChips {
     private static TextView chip(AppCompatActivity activity, String rotulo, boolean ativo) {
         TextView chip = new TextView(activity);
         chip.setText(rotulo);
-        chip.setBackgroundResource(R.drawable.bg_chip_toggle);
+        chip.setBackgroundResource(R.drawable.bg_chip_toggle_touch);
         int h = CustomerUi.dp(activity, 14);
-        int v = CustomerUi.dp(activity, 8);
-        chip.setPadding(h, v, h, v);
+        chip.setPadding(h, 0, h, 0);
+        chip.setMinHeight(CustomerUi.dp(activity, 48));
+        chip.setGravity(android.view.Gravity.CENTER);
         chip.setTypeface(null, Typeface.BOLD);
         chip.setSelected(ativo);
         chip.setTextColor(BrandStore.color(activity, ativo ? R.color.color_text_on_brand : R.color.color_text));
@@ -125,6 +128,29 @@ public final class PeriodChips {
             builder.setSelection(new Pair<>(utc(atual.desde), utc(atual.ate)));
         }
         MaterialDatePicker<Pair<Long, Long>> picker = builder.build();
+        aoEscolher(picker, activity, tela, listener);
+        picker.show(activity.getSupportFragmentManager(), CALENDARIO);
+    }
+
+    private static final String CALENDARIO = "periodo";
+
+    /**
+     * Girar recria o calendário aberto, mas sem quem o escutava: o OK fechava
+     * sem mudar nada. A nova tela assume a escolha.
+     */
+    @SuppressWarnings("unchecked")
+    private static void religarCalendario(AppCompatActivity activity, String tela, Listener listener) {
+        androidx.fragment.app.Fragment aberto =
+                activity.getSupportFragmentManager().findFragmentByTag(CALENDARIO);
+        if (aberto instanceof MaterialDatePicker) {
+            MaterialDatePicker<Pair<Long, Long>> picker = (MaterialDatePicker<Pair<Long, Long>>) aberto;
+            picker.clearOnPositiveButtonClickListeners();
+            aoEscolher(picker, activity, tela, listener);
+        }
+    }
+
+    private static void aoEscolher(MaterialDatePicker<Pair<Long, Long>> picker, AppCompatActivity activity,
+                                   String tela, Listener listener) {
         picker.addOnPositiveButtonClickListener(sel -> {
             if (sel == null || sel.first == null || sel.second == null) return;
             Calendar a = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
@@ -137,7 +163,6 @@ public final class PeriodChips {
                     b.get(Calendar.YEAR), b.get(Calendar.MONTH) + 1, b.get(Calendar.DAY_OF_MONTH),
                     TimeZone.getDefault()));
         });
-        picker.show(activity.getSupportFragmentManager(), "periodo");
     }
 
     /** O calendário trabalha com meia-noite UTC do dia; converte o dia local. */

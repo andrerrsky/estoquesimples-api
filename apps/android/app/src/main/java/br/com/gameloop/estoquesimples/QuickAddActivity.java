@@ -24,7 +24,6 @@ import com.google.android.material.textfield.TextInputLayout;
 import java.util.ArrayList;
 
 import br.com.gameloop.estoquesimples.analytics.Analytics;
-import br.com.gameloop.estoquesimples.data.LocalDb;
 import br.com.gameloop.estoquesimples.data.MovementRepository;
 import br.com.gameloop.estoquesimples.data.ProductRepository;
 
@@ -105,6 +104,9 @@ public class QuickAddActivity extends BaseActivity {
             Analytics.track(this, "product_form.opened", Analytics.props(
                     "mode", CadastroRapido.MODO_RAPIDO, "quickGroup", true,
                     "origin", getIntent().getStringExtra(AddActivity.EXTRA_ORIGEM)));
+            // Veio do formulário completo: o que já foi digitado vem junto.
+            nameField.setText(getIntent().getStringExtra(AddActivity.EXTRA_NOME));
+            amountField.setText(getIntent().getStringExtra(AddActivity.EXTRA_QUANTIDADE));
         } else {
             ArrayList<String> salvos = savedInstanceState.getStringArrayList(STATE_CADASTRADOS);
             if (salvos != null) {
@@ -160,11 +162,27 @@ public class QuickAddActivity extends BaseActivity {
         return campo == null || campo.getText() == null ? "" : campo.getText().toString().trim();
     }
 
+    private static final long TOQUE_REPETIDO_MS = 800;
+    private long salvoEm = -TOQUE_REPETIDO_MS;
+
     /** Grava o que está na tela e a deixa pronta para o próximo. */
     private boolean cadastrar() {
         String nome = texto(nameField);
         String quantidade = texto(amountField);
-        SQLiteDatabase db = LocalDb.open(this);
+        if (nome.isEmpty() && quantidade.isEmpty()
+                && SystemClock.elapsedRealtime() - salvoEm < TOQUE_REPETIDO_MS) {
+            // Segundo toque no mesmo "Salvar": o produto já foi, e reclamar do
+            // campo vazio pareceria que não.
+            return true;
+        }
+        SQLiteDatabase db;
+        try {
+            db = MainActivity.banco(this);
+        } catch (RuntimeException e) {
+            Log.e(TAG, "falha ao abrir o banco", e);
+            Toast.makeText(this, "Não foi possível salvar. Tente de novo.", Toast.LENGTH_LONG).show();
+            return false;
+        }
 
         boolean nomeOk;
         if (nome.isEmpty()) {
@@ -219,6 +237,7 @@ public class QuickAddActivity extends BaseActivity {
             MainActivity.instance.showProductAfterSave(nome, true);
         }
 
+        salvoEm = SystemClock.elapsedRealtime();
         nameField.setText("");
         amountField.setText("");
         // Depois do evento atual: com teclado físico ou leitor de código, a
@@ -251,7 +270,7 @@ public class QuickAddActivity extends BaseActivity {
 
     /** Voltar: o que já foi cadastrado está salvo; só o digitado agora se perde. */
     private void sair() {
-        if (texto(nameField).isEmpty()) {
+        if (texto(nameField).isEmpty() && texto(amountField).isEmpty()) {
             voltarParaLista(cadastrados.size());
             return;
         }

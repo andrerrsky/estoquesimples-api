@@ -282,6 +282,8 @@ Camada de tema, nunca layout (docs/branding.md). A API manda `entitlement.brandi
 
 **Sessão e saída (v50):** `SessionManager.storeTokens` grava com `commit()` (o servidor já consumiu o token anterior; perder a gravação derruba a sessão). `AccountActivity.confirmLogout` não deixa sair com fila pendente sem antes oferecer "Sincronizar agora": sair limpa a fila, e essas alterações nunca mais sobem (chamado #1018). Ver docs/sessao-do-app.md.
 
+**Fila em qualquer tela (v62):** toda `BaseActivity` chama `SyncBootstrap.prepararFila`, que registra em `SyncGate` quem decide se a fila está ligada; a primeira gravação pergunta, sem rede. Antes a decisão só saía da `MainActivity` e depois de falar com o servidor: se o Android encerrasse o app e restaurasse só a tela de cima, o que fosse gravado ali não entrava na fila, e sobrava apenas a conferência de saldo para repor.
+
 **Fila sem sessão (v51):** quando a sessão termina sozinha (`signOutLocally`), a fila continua anotando enquanto houver empresa vinculada no `sync_meta` (`SyncBootstrap.queueActive`, usado pelo bootstrap e pelo worker). Sem sessão não há rodada (`SyncScheduler.podeConversar`). A barra e a lista mostram "Sua sessão terminou" (`SyncBootstrap.awaitingSignIn`). Nunca volte a fechar o portão só por `!isSignedIn`: o que se lança nesse intervalo nunca chegaria à nuvem.
 
 **Sair mantém a fila (v52):** `discardLocalSession` não apaga fila nem `sync_meta` (decisão do dono, 11/12/2026) e marca `markManualSignOut`. Quem esvazia o banco é só a troca de empresa (`selectWorkspace` → `WorkspaceSwitch`), que pergunta antes se houver pendente da anterior. Aviso na tela por `SyncBootstrap.signInNotice`. Ao testar no emulador, não leia o banco com `sqlite3` com o app aberto: o CLI pode apagar o `-wal` em uso e o app passa a gravar num arquivo desligado do disco. Use `am force-stop` antes.
@@ -314,3 +316,15 @@ Camada de tema, nunca layout (docs/branding.md). A API manda `entitlement.brandi
   levaria megabytes para a memória. Só quem monta o envio usa
   `EXTRAS_WITH_SIGNATURE`.
 - O estorno copia o nome, nunca a assinatura (`withoutSignature`).
+
+## Telas, formulários e falhas (v62)
+
+Use estas peças em vez de resolver em cada tela:
+
+- **`Carga`**: leitura do banco fora da thread da tela, com "Carregando…", erro e "Tentar de novo". Um pedido novo invalida o anterior; crie uma por assunto (duas leituras na mesma `Carga` se cancelam).
+- **`Operacao`** (campo `static`): trabalho que muda dados ou gera arquivo e precisa terminar mesmo que a tela gire. Ligue com `acompanhar` no fim do `onCreate`, depois de restaurar o estado: um resultado que esperava é entregue ali mesmo.
+- **`EmPartes`**: lista longa com campos em cada linha, montada conforme a pessoa rola. Salvar e filtrar leem a lista em memória, nunca as views.
+- **`FormularioEmDialogo.proteger`**: todo diálogo com campos. Toque fora não fecha e Voltar pergunta antes de descartar. `DialogoEnvio` já inclui.
+- **`ChaveDeEnvio`** e `RepeticaoDeRede`: POST que cria algo leva um id fixo; sem ele, só repete sozinho o que ainda não saiu do aparelho.
+- **`configChanges`** no manifesto: só telas com formulário em diálogo e sem layout próprio de paisagem.
+- **`SplashActivity`** abre com a última configuração guardada, sem esperar o servidor; só um aparelho já bloqueado aguarda até 3,5 s. Uma versão recém-bloqueada pode valer só na abertura seguinte.

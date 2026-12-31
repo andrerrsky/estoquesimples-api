@@ -8,8 +8,6 @@ import android.graphics.Matrix;
 import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
@@ -19,8 +17,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.UUID;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import br.com.gameloop.estoquesimples.PhotoPathHelper;
 
@@ -35,7 +31,7 @@ import br.com.gameloop.estoquesimples.PhotoPathHelper;
  *
  * <p>A decodificação usa {@code inSampleSize} e depois escala exato, para nunca
  * carregar uma foto de 12 MP inteira na memória. Tudo aqui é trabalho de
- * disco/CPU: chamar fora da thread principal ({@link #importUriAsync}).
+ * disco/CPU: chamar fora da thread principal.
  */
 public final class ImageOptimizer {
 
@@ -48,19 +44,7 @@ public final class ImageOptimizer {
     /** Abaixo disso não adianta reduzir mais; devolve o melhor que deu. */
     public static final int MIN_EDGE = 320;
 
-    private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "photo-optimizer");
-        t.setDaemon(true);
-        return t;
-    });
-
     private ImageOptimizer() {
-    }
-
-    /** Quem recebe o resultado, sempre na thread principal. */
-    public interface Callback {
-        /** @param path caminho do arquivo pronto, ou {@code null} se falhou. */
-        void onResult(String path);
     }
 
     /** Fonte de bytes reabrível: o decodificador lê duas vezes (limites e pixels). */
@@ -113,55 +97,51 @@ public final class ImageOptimizer {
      * Se a otimização falhar, cai na cópia simples (comportamento anterior) e
      * a foto será otimizada no momento do envio.
      */
-    public static void importUriAsync(Context context, Uri uri, Callback callback) {
+    public static String importUri(Context context, Uri uri) {
         Context app = context.getApplicationContext();
-        EXECUTOR.execute(() -> {
-            String result = null;
-            try {
-                File folder = PhotoPathHelper.getImagesFolder(app);
-                if (folder != null) {
-                    ContentResolver resolver = app.getContentResolver();
-                    File out = optimizeToFolder(() -> {
-                        InputStream in = resolver.openInputStream(uri);
-                        if (in == null) {
-                            throw new IOException("sem fluxo para " + uri);
-                        }
-                        return in;
-                    }, folder);
-                    result = out.getAbsolutePath();
-                }
-            } catch (Throwable e) {
-                Log.w(TAG, "falha ao otimizar a imagem escolhida; usando cópia simples", e);
+        String result = null;
+        try {
+            File folder = PhotoPathHelper.getImagesFolder(app);
+            if (folder != null) {
+                ContentResolver resolver = app.getContentResolver();
+                File out = optimizeToFolder(() -> {
+                    InputStream in = resolver.openInputStream(uri);
+                    if (in == null) {
+                        throw new IOException("sem fluxo para " + uri);
+                    }
+                    return in;
+                }, folder);
+                result = out.getAbsolutePath();
             }
-            if (result == null) {
-                result = PhotoPathHelper.copyUriToAppFolder(app, uri);
-            }
-            deliver(callback, result);
-        });
+        } catch (Throwable e) {
+            Log.w(TAG, "falha ao otimizar a imagem escolhida; usando cópia simples", e);
+        }
+        if (result == null) {
+            result = PhotoPathHelper.copyUriToAppFolder(app, uri);
+        }
+        return result;
     }
 
     /**
      * Otimiza o arquivo gravado pela câmera (JPEG grande, na pasta de fotos) e
      * apaga o original. Em caso de falha devolve o próprio original.
      */
-    public static void importCameraFileAsync(Context context, File original, Callback callback) {
+    public static String importCameraFile(Context context, File original) {
         Context app = context.getApplicationContext();
-        EXECUTOR.execute(() -> {
-            String result = original.getAbsolutePath();
-            try {
-                File folder = PhotoPathHelper.getImagesFolder(app);
-                if (folder != null) {
-                    File out = optimizeToFolder(() -> new FileInputStream(original), folder);
-                    result = out.getAbsolutePath();
-                    if (!original.delete()) {
-                        Log.w(TAG, "não foi possível apagar o original da câmera");
-                    }
+        String result = original.getAbsolutePath();
+        try {
+            File folder = PhotoPathHelper.getImagesFolder(app);
+            if (folder != null) {
+                File out = optimizeToFolder(() -> new FileInputStream(original), folder);
+                result = out.getAbsolutePath();
+                if (!original.delete()) {
+                    Log.w(TAG, "não foi possível apagar o original da câmera");
                 }
-            } catch (Throwable e) {
-                Log.w(TAG, "falha ao otimizar a foto da câmera; mantendo o original", e);
             }
-            deliver(callback, result);
-        });
+        } catch (Throwable e) {
+            Log.w(TAG, "falha ao otimizar a foto da câmera; mantendo o original", e);
+        }
+        return result;
     }
 
     /** Bytes WebP prontos para envio, a partir de um arquivo local (síncrono). */
@@ -179,10 +159,6 @@ public final class ImageOptimizer {
             }
             return in;
         });
-    }
-
-    private static void deliver(Callback callback, String path) {
-        new Handler(Looper.getMainLooper()).post(() -> callback.onResult(path));
     }
 
     // -------------------------------------------------------------------------

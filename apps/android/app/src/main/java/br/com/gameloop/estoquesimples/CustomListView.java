@@ -88,15 +88,26 @@ public class CustomListView extends ArrayAdapter<String> {
     }
 
     /**
-     * A linha guarda a posição de quando foi desenhada, mas as listas são
-     * atualizadas no lugar (busca, sincronização, exclusão) e podem encolher
-     * antes de a linha ser redesenhada. Um toque nessa janela chegava com uma
-     * posição que não existe mais e derrubava o app (IndexOutOfBounds em
-     * Admin › Erros, v43 e v47). Toque numa linha velha não faz nada: a lista
-     * já está sendo redesenhada.
+     * Onde o produto está agora, ou -1 se saiu da lista.
+     *
+     * As listas são atualizadas no lugar (busca, sincronização, exclusão), e a
+     * posição de quando a linha foi desenhada podia já ser de outro produto ou
+     * não existir mais (IndexOutOfBounds em Admin › Erros, v43 e v47). Por isso
+     * cada toque guarda o nome e procura a posição na hora.
      */
-    private boolean obsoleta(int position) {
-        return position < 0 || position >= names.size();
+    private int posicaoDe(String nome) {
+        return names.indexOf(nome);
+    }
+
+    /** Cartões abertos, para a tela guardar ao girar. */
+    public ArrayList<String> getExpandedNames() {
+        return new ArrayList<>(expandedNames);
+    }
+
+    public void setExpandedNames(java.util.List<String> nomes) {
+        if (nomes != null) {
+            expandedNames.addAll(nomes);
+        }
     }
 
     public void expand(String name) {
@@ -150,14 +161,14 @@ public class CustomListView extends ArrayAdapter<String> {
         View skuGroup = rowView.findViewById(R.id.skuGroup);
         View categoryGroup = rowView.findViewById(R.id.categoryGroup);
 
-        final int finalPosition = position;
+        final String nome = names.get(position);
 
         View edit = rowView.findViewById(R.id.edit);
         edit.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (obsoleta(finalPosition)) return;
-                MainActivity.instance.showEditActivity(names.get(finalPosition));
+                if (posicaoDe(nome) < 0) return;
+                MainActivity.instance.showEditActivity(nome);
             }
         });
 
@@ -165,17 +176,16 @@ public class CustomListView extends ArrayAdapter<String> {
         View.OnClickListener toggleListener = new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (obsoleta(finalPosition)) return;
-                String key = names.get(finalPosition);
-                boolean opening = !expandedNames.remove(key);
+                if (posicaoDe(nome) < 0) return;
+                boolean opening = !expandedNames.remove(nome);
                 if (opening) {
-                    expandedNames.add(key);
+                    expandedNames.add(nome);
                 }
                 notifyDataSetChanged();
                 if (opening && parent instanceof android.widget.ListView) {
                     // Expandir o último card deixava Editar/Excluir abaixo da dobra.
                     final android.widget.ListView list = (android.widget.ListView) parent;
-                    list.post(() -> list.smoothScrollToPosition(finalPosition));
+                    list.post(() -> list.smoothScrollToPosition(posicaoDe(nome)));
                 }
             }
         };
@@ -185,15 +195,16 @@ public class CustomListView extends ArrayAdapter<String> {
         delete.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (obsoleta(finalPosition)) return;
-                MainActivity.instance.deleteProduct(names.get(finalPosition));
+                if (posicaoDe(nome) < 0) return;
+                MainActivity.instance.deleteProduct(nome);
             }
         });
 
         // Foto em tela cheia, dentro do app (zoom por pinça e toque duplo).
         photo.setOnClickListener(v -> {
-            if (obsoleta(finalPosition) || finalPosition >= photos.size()) return;
-            PhotoViewer.show(context, photos.get(finalPosition), names.get(finalPosition));
+            int agora = posicaoDe(nome);
+            if (agora < 0 || agora >= photos.size()) return;
+            PhotoViewer.show(context, photos.get(agora), nome);
         });
 
         // Definir valores básicos
@@ -315,8 +326,8 @@ public class CustomListView extends ArrayAdapter<String> {
             lowStockBadge.setVisibility(View.VISIBLE);
             amount.setTextColor(ContextCompat.getColor(context, R.color.color_warning));
             lowStockBadge.setOnClickListener(v -> {
-                if (obsoleta(finalPosition)) return;
-                MainActivity.instance.showEditActivity(names.get(finalPosition), true);
+                if (posicaoDe(nome) < 0) return;
+                MainActivity.instance.showEditActivity(nome, true);
             });
             lowStockBadge.setClickable(true);
         } else {
@@ -330,6 +341,8 @@ public class CustomListView extends ArrayAdapter<String> {
         // Expandido é o único lugar onde um nome longo aparece inteiro.
         name.setMaxLines(isExpanded ? 8 : 2);
         toggleIcon.setImageResource(isExpanded ? R.drawable.ic_expand_less : R.drawable.ic_expand_more);
+        toggleIcon.setContentDescription("Detalhes de " + nome);
+        androidx.core.view.ViewCompat.setStateDescription(toggleIcon, isExpanded ? "aberto" : "fechado");
 
         // Campos de detalhes (apenas preenche, a visibilidade da seção é controlada acima)
         TextView detailMinStock = (TextView) rowView.findViewById(R.id.detailMinStock);
@@ -375,7 +388,7 @@ public class CustomListView extends ArrayAdapter<String> {
             btnEntrada.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    showStockDialog(finalPosition, true);
+                    showStockDialog(nome, true);
                 }
             });
         }
@@ -397,12 +410,12 @@ public class CustomListView extends ArrayAdapter<String> {
                                 com.google.android.material.snackbar.Snackbar.LENGTH_LONG);
                         if (aviso != null) {
                             aviso.setDuration(6000);
-                            aviso.setAction("Entrada", v2 -> showStockDialog(finalPosition, true));
+                            aviso.setAction("Entrada", v2 -> showStockDialog(nome, true));
                             aviso.show();
                         }
                         return;
                     }
-                    showStockDialog(finalPosition, false);
+                    showStockDialog(nome, false);
                 }
             });
         }
@@ -411,15 +424,18 @@ public class CustomListView extends ArrayAdapter<String> {
 
     }
 
-    private void showStockDialog(int position, boolean isEntrada) {
-        if (obsoleta(position) || position >= amounts.size() || position >= units.size()) return;
-        String productName = names.get(position);
+    private void showStockDialog(String productName, boolean isEntrada) {
+        final int position = posicaoDe(productName);
+        if (position < 0 || position >= amounts.size() || position >= units.size()) return;
+        // Lida agora: com o diálogo aberto a lista pode mudar, e a mesma posição
+        // passaria a ser de outro produto (ou de nenhum).
+        final String unidade = units.get(position);
         double saldoAtual = CurrencyHelper.parseCurrency(amounts.get(position), 0);
-        if (Unidades.inteira(units.get(position)) && Unidades.fracionada(saldoAtual)) {
+        if (Unidades.inteira(unidade) && Unidades.fracionada(saldoAtual)) {
             // Movimentar por cima de um saldo quebrado só espalha o erro.
             com.google.android.material.snackbar.Snackbar aviso = Feedback.make(context,
                     "Este produto está com " + CurrencyHelper.formatQuantity(saldoAtual)
-                            + " " + units.get(position) + ". Corrija a quantidade antes de movimentar.",
+                            + " " + unidade + ". Corrija a quantidade antes de movimentar.",
                     com.google.android.material.snackbar.Snackbar.LENGTH_LONG);
             if (aviso != null) {
                 aviso.setDuration(8000);
@@ -433,7 +449,7 @@ public class CustomListView extends ArrayAdapter<String> {
         builder.setTitle(isEntrada ? "Entrada de estoque" : "Saída de estoque");
         // Saldo atual no próprio diálogo: quem dá baixa precisa saber quanto
         // tem antes de digitar, em vez de descobrir pelo erro depois.
-        String unitStr = units.get(position);
+        String unitStr = unidade;
         boolean hasUnit = unitStr != null && !unitStr.isEmpty() && !unitStr.equals("null");
         String currentText = CurrencyHelper.formatQuantity(amounts.get(position))
                 + (hasUnit ? " " + unitStr : "");
@@ -444,7 +460,7 @@ public class CustomListView extends ArrayAdapter<String> {
         int padding = (int) (context.getResources().getDisplayMetrics().density * 16);
         container.setPadding(padding, padding, padding, padding);
 
-        final boolean unidadeInteira = Unidades.inteira(units.get(position));
+        final boolean unidadeInteira = Unidades.inteira(unidade);
         // Produto contado por unidade: a fração é barrada na validação, com
         // mensagem. Tirar a vírgula do teclado fazia "1,5" virar "15" em silêncio.
         TextInputLayout qtyLayout = FormValidation.addField(container, "Quantidade",
@@ -513,7 +529,7 @@ public class CustomListView extends ArrayAdapter<String> {
         dataView.setText("Data: agora · alterar");
         dataView.setTextColor(BrandStore.color(context, R.color.color_accent));
         dataView.setTypeface(null, android.graphics.Typeface.BOLD);
-        dataView.setPadding(0, (int) (context.getResources().getDisplayMetrics().density * 12), 0, 0);
+        alvoDeToque(dataView);
         dataView.setOnClickListener(v -> {
             esconderTeclado(context, v);
             java.util.Calendar cal = java.util.Calendar.getInstance();
@@ -560,8 +576,7 @@ public class CustomListView extends ArrayAdapter<String> {
         builder.setPositiveButton("Confirmar", null);
 
         AlertDialog dialog = builder.create();
-        // Um toque fora do quadro não pode jogar fora a assinatura.
-        if (assinatura != null) dialog.setCanceledOnTouchOutside(false);
+        FormularioEmDialogo.proteger(dialog);
         // Quantidade já em foco, com teclado: é o único campo obrigatório e
         // cada movimentação exigia um toque a mais. STATE_VISIBLE depois do
         // show() não bastava; o modo precisa estar na janela antes de ela
@@ -601,7 +616,13 @@ public class CustomListView extends ArrayAdapter<String> {
                 MainActivity.instance.releaseSearchFocus();
             }
         });
+        final boolean[] gravando = {false};
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (gravando[0]) {
+                // Segundo toque com o primeiro ainda gravando: seria uma
+                // segunda movimentação igual.
+                return;
+            }
             String qtyStr = qtyLayout.getEditText().getText().toString().trim();
             if (!FormValidation.required(qtyLayout, "Informe a quantidade.")) {
                 return;
@@ -611,30 +632,32 @@ public class CustomListView extends ArrayAdapter<String> {
                 return;
             }
             if (!FormValidation.check(qtyLayout, unidadeInteira && Unidades.fracionada(qty),
-                    Unidades.mensagemFracao(units.get(position)))) {
+                    Unidades.mensagemFracao(unidade))) {
                 return;
             }
 
-            // Garantir que o banco está disponível antes de gravar
-            if (MainActivity.stock == null || !MainActivity.stock.isOpen()) {
-                Toast.makeText(context, "Erro: banco de dados não disponível.", Toast.LENGTH_SHORT).show();
-                Log.e(TAG, "Database not available in showStockDialog");
+            final android.database.sqlite.SQLiteDatabase db;
+            try {
+                db = MainActivity.banco(context);
+            } catch (RuntimeException e) {
+                Log.e(TAG, "Database not available in showStockDialog", e);
+                FormValidation.check(qtyLayout, true, "Não foi possível gravar agora. Tente de novo.");
                 return;
             }
 
             // O produto é endereçado pelo identificador estável. Pelo nome,
             // dois produtos homônimos seriam movimentados juntos.
-            ProductRepository products = new ProductRepository(MainActivity.stock);
+            ProductRepository products = new ProductRepository(db);
             String productUuid = products.findUuidByName(productName);
             if (productUuid == null) {
-                Toast.makeText(context, "Produto não encontrado.", Toast.LENGTH_SHORT).show();
+                FormValidation.check(qtyLayout, true, "Este produto não está mais na lista.");
                 return;
             }
 
             // A quantidade atual não é mais lida da lista da tela: o
             // repositório lê do banco dentro da transação. Com o valor da tela,
             // duas saídas seguidas partiam do mesmo saldo e uma anulava a outra.
-            MovementRepository movements = new MovementRepository(MainActivity.stock);
+            MovementRepository movements = new MovementRepository(db);
             String note = inputNote == null ? "" : inputNote.getText().toString().trim();
 
             br.com.gameloop.estoquesimples.data.MovementExtras extras = null;
@@ -660,6 +683,7 @@ public class CustomListView extends ArrayAdapter<String> {
                 extras = assinatura.juntar(extras);
             }
 
+            gravando[0] = true;
             MovementRepository.Result result;
             synchronized (MainActivity.DB_LOCK) {
                 result = movements.apply(
@@ -681,6 +705,7 @@ public class CustomListView extends ArrayAdapter<String> {
             }
 
             if (!result.success) {
+                gravando[0] = false;
                 // Erro no próprio campo: um Toast ficava escondido atrás do
                 // diálogo e sumia antes de ser lido.
                 FormValidation.check(qtyLayout, true, result.message);
@@ -743,7 +768,7 @@ public class CustomListView extends ArrayAdapter<String> {
             snackbar.setAction("Desfazer", v -> {
                 MovementRepository.Result undo;
                 synchronized (MainActivity.DB_LOCK) {
-                    undo = new MovementRepository(MainActivity.stock)
+                    undo = new MovementRepository(MainActivity.banco(context))
                             .cancel(result.movementUuid, "Desfeita logo após o registro");
                 }
                 if (MainActivity.instance != null) {
@@ -790,6 +815,12 @@ public class CustomListView extends ArrayAdapter<String> {
         });
     }
 
+    /** Um texto clicável com altura para o dedo (48dp). */
+    static void alvoDeToque(android.widget.TextView link) {
+        link.setMinHeight(Math.round(48 * link.getResources().getDisplayMetrics().density));
+        link.setGravity(android.view.Gravity.CENTER_VERTICAL);
+    }
+
     static void esconderTeclado(Context context, android.view.View view) {
         if (view == null) {
             return;
@@ -813,11 +844,10 @@ public class CustomListView extends ArrayAdapter<String> {
                                                String rotulo, boolean permiteFuturo,
                                                String[] destino) {
         final android.widget.TextView view = new android.widget.TextView(context);
-        float densidade = context.getResources().getDisplayMetrics().density;
         view.setText(rotulo + ": informar");
         view.setTextColor(BrandStore.color(context, R.color.color_accent));
         view.setTypeface(null, android.graphics.Typeface.BOLD);
-        view.setPadding(0, (int) (densidade * 12), 0, 0);
+        alvoDeToque(view);
         view.setOnClickListener(v -> {
             esconderTeclado(context, v);
             java.util.Calendar cal = java.util.Calendar.getInstance();

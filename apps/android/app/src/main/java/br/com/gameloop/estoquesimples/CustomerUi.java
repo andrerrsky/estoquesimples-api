@@ -18,6 +18,7 @@ import br.com.gameloop.estoquesimples.analytics.Analytics;
 import br.com.gameloop.estoquesimples.branding.BrandStore;
 import br.com.gameloop.estoquesimples.data.Customer;
 import br.com.gameloop.estoquesimples.data.CustomerRepository;
+import br.com.gameloop.estoquesimples.data.Periodo;
 import br.com.gameloop.estoquesimples.sync.EntitlementManager;
 
 /**
@@ -123,11 +124,15 @@ public final class CustomerUi {
             dialog.getWindow().setSoftInputMode(
                     android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
         }
+        FormularioEmDialogo.proteger(dialog);
         dialog.show();
         if (nome.getEditText() != null) {
             nome.getEditText().requestFocus();
         }
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (!dialog.isShowing()) {
+                return; // segundo toque enquanto fecha: cadastraria dois
+            }
             if (!FormValidation.required(nome, "Informe o nome do " + palavras.um + ".")) {
                 return;
             }
@@ -184,6 +189,53 @@ public final class CustomerUi {
     static final int ENTRE_ITENS = 8;
     static final int ANTES_DA_SECAO = 24;
     static final int ACIMA_DO_BOTAO = 16;
+
+    /** Botão do fim de uma lista cortada, com alvo de 48 dp. */
+    static TextView mostrarMais(Activity activity, int faltam, Runnable acao) {
+        TextView mais = text(activity, "Mostrar mais (" + faltam + ")",
+                R.style.TextAppearance_Estoque_Section);
+        mais.setTextColor(BrandStore.color(activity, R.color.color_accent));
+        mais.setGravity(Gravity.CENTER);
+        mais.setMinHeight(dp(activity, 48));
+        mais.setOnClickListener(v -> acao.run());
+        return topo(activity, mais, ENTRE_ITENS);
+    }
+
+    /** Chip de filtro: 48 dp para o dedo, com o desenho menor. */
+    static void chip(TextView chip, int lados) {
+        chip.setBackgroundResource(R.drawable.bg_chip_toggle_touch);
+        chip.setPadding(lados, 0, lados, 0);
+        chip.setGravity(Gravity.CENTER);
+        chip.setMinHeight(dp((Activity) chip.getContext(), 48));
+        chip.setTypeface(null, Typeface.BOLD);
+    }
+
+    private static final String STATE_PERIODO = "periodo";
+
+    static void salvarPeriodo(android.os.Bundle estado, Periodo periodo) {
+        estado.putString(STATE_PERIODO, periodo.chave);
+        estado.putLong(STATE_PERIODO + "_desde", periodo.desde);
+        estado.putLong(STATE_PERIODO + "_ate", periodo.ate);
+    }
+
+    /** O período guardado, inclusive o intervalo de datas; sem nada guardado, {@code padrao}. */
+    static Periodo lerPeriodo(android.os.Bundle estado, Periodo padrao) {
+        String chave = estado == null ? null : estado.getString(STATE_PERIODO);
+        if (chave == null) {
+            return padrao;
+        }
+        java.util.TimeZone fuso = java.util.TimeZone.getDefault();
+        if (!Periodo.DATAS.equals(chave)) {
+            return Periodo.atalho(chave, System.currentTimeMillis(), fuso);
+        }
+        java.util.Calendar a = java.util.Calendar.getInstance(fuso);
+        a.setTimeInMillis(estado.getLong(STATE_PERIODO + "_desde"));
+        java.util.Calendar b = java.util.Calendar.getInstance(fuso);
+        b.setTimeInMillis(estado.getLong(STATE_PERIODO + "_ate"));
+        return Periodo.datas(a.get(java.util.Calendar.YEAR), a.get(java.util.Calendar.MONTH) + 1,
+                a.get(java.util.Calendar.DAY_OF_MONTH), b.get(java.util.Calendar.YEAR),
+                b.get(java.util.Calendar.MONTH) + 1, b.get(java.util.Calendar.DAY_OF_MONTH), fuso);
+    }
 
     /** Texto em largura total. */
     static TextView text(Activity activity, String value, int style) {

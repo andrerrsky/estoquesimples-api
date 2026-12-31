@@ -34,13 +34,13 @@ import br.com.gameloop.estoquesimples.data.Periodo;
 public class CustomerReportActivity extends BaseActivity {
 
     private static final int TOP = 10;
-    private static final String STATE_PERIODO = "periodo";
 
     public static void open(Context context, String origem) {
         context.startActivity(new Intent(context, CustomerReportActivity.class).putExtra("origem", origem));
     }
 
     private LinearLayout container;
+    private Carga carga;
     private Palavras palavras;
     /** Padrão "30 dias", como na web. */
     private Periodo periodo = Periodo.atalho(Periodo.DIAS_30, System.currentTimeMillis(), TimeZone.getDefault());
@@ -55,6 +55,8 @@ public class CustomerReportActivity extends BaseActivity {
             getSupportActionBar().setTitle("Relatório de " + palavras.varios);
         }
         container = findViewById(R.id.expiryContainer);
+        carga = new Carga(this, (View) container.getParent());
+        periodo = CustomerUi.lerPeriodo(savedInstanceState, periodo);
         String origem = getIntent().getStringExtra("origem");
         Analytics.track(this, "customer.report_viewed",
                 Analytics.props("origin", origem == null ? "reports" : origem));
@@ -63,44 +65,47 @@ public class CustomerReportActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        render();
+        carregar();
     }
 
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
-        outState.putString(STATE_PERIODO, periodo.chave);
-    }
-
-    @Override
-    protected void onRestoreInstanceState(Bundle state) {
-        super.onRestoreInstanceState(state);
-        String chave = state.getString(STATE_PERIODO);
-        if (chave != null && !Periodo.DATAS.equals(chave)) {
-            periodo = Periodo.atalho(chave, System.currentTimeMillis(), TimeZone.getDefault());
-        }
+        CustomerUi.salvarPeriodo(outState, periodo);
     }
 
     private String trecho() {
         return periodo.trecho(System.currentTimeMillis(), TimeZone.getDefault());
     }
 
-    private void render() {
-        container.removeAllViews();
+    private static final class Lidos {
+        int cadastrados;
+        CustomerReport report;
+        List<CustomerReport.Row> sumidos;
+    }
+
+    private void carregar() {
         if (!CustomersActivity.ensureDatabase(this)) {
+            android.widget.Toast.makeText(this, "Não foi possível abrir o estoque agora.",
+                    android.widget.Toast.LENGTH_LONG).show();
             finish();
             return;
         }
-        CustomerReport report;
-        List<CustomerReport.Row> sumidos;
-        int cadastrados;
-        synchronized (MainActivity.DB_LOCK) {
-            CustomerRepository repo = new CustomerRepository(MainActivity.stock);
-            cadastrados = repo.count();
-            report = repo.report(periodo);
-            sumidos = repo.inactive(periodo, 5);
-        }
+        final Periodo pedido = periodo;
+        carga.pedir(() -> {
+            synchronized (MainActivity.DB_LOCK) {
+                CustomerRepository repo = new CustomerRepository(MainActivity.stock);
+                Lidos l = new Lidos();
+                l.cadastrados = repo.count();
+                l.report = repo.report(pedido);
+                l.sumidos = repo.inactive(pedido, 5);
+                return l;
+            }
+        }, l -> render(l.cadastrados, l.report, l.sumidos));
+    }
 
+    private void render(int cadastrados, CustomerReport report, List<CustomerReport.Row> sumidos) {
+        container.removeAllViews();
         if (cadastrados == 0) {
             container.addView(text(palavras.ou("Saiba quem compra mais", "Saiba quem retira mais"), R.style.TextAppearance_Estoque_Title));
             TextView vazio = text("Cadastre " + palavras.varios + " e escolha quem levou ao dar saída.",
@@ -113,7 +118,7 @@ public class CustomerReportActivity extends BaseActivity {
 
         View chips = PeriodChips.build(this, periodo, "customer_report", p -> {
             periodo = p;
-            render();
+            carregar();
         });
         container.addView(chips);
 

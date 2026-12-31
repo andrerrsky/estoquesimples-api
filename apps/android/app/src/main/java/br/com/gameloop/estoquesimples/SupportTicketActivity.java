@@ -27,9 +27,9 @@ import com.google.android.material.textfield.TextInputLayout;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import br.com.gameloop.estoquesimples.sync.ApiException;
+import br.com.gameloop.estoquesimples.sync.ChaveDeEnvio;
 import br.com.gameloop.estoquesimples.sync.SupportClient;
 
 /**
@@ -41,7 +41,7 @@ public class SupportTicketActivity extends BaseActivity {
 
     public static final String EXTRA_TICKET_ID = "br.com.gameloop.estoquesimples.SUPPORT_TICKET_ID";
 
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService executor = Tela.executor();
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private SupportClient client;
@@ -49,10 +49,13 @@ public class SupportTicketActivity extends BaseActivity {
     private SupportClient.Ticket ticket;
     private final List<SupportClient.Message> messages = new ArrayList<>();
     private MessageAdapter adapter;
+    /** Repetir o envio com a mesma chave não grava a mensagem duas vezes. */
+    private ChaveDeEnvio chave = new ChaveDeEnvio();
+    private boolean enviando;
 
     private TextView subjectView;
     private TextView metaView;
-    private TextView messageView;
+    private AvisoDeTela aviso;
     private TextView resolvedView;
     private ProgressBar progress;
     private ListView listView;
@@ -83,7 +86,7 @@ public class SupportTicketActivity extends BaseActivity {
         client = new SupportClient(this);
         subjectView = findViewById(R.id.subject);
         metaView = findViewById(R.id.meta);
-        messageView = findViewById(R.id.messageView);
+        aviso = new AvisoDeTela(this, findViewById(R.id.messageView), findViewById(R.id.retryButton));
         resolvedView = findViewById(R.id.resolvedView);
         progress = findViewById(R.id.progress);
         listView = findViewById(R.id.messageList);
@@ -96,6 +99,19 @@ public class SupportTicketActivity extends BaseActivity {
 
         sendButton.setOnClickListener(v -> enviar());
         resolveButton.setOnClickListener(v -> confirmarResolver());
+        if (savedInstanceState != null) {
+            ticketId = savedInstanceState.getString("chamado", ticketId);
+            chave = new ChaveDeEnvio(savedInstanceState.getString("envio"),
+                    savedInstanceState.getString("envio_conteudo"));
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString("chamado", ticketId);
+        outState.putString("envio", chave.id());
+        outState.putString("envio_conteudo", chave.conteudo());
     }
 
     @Override
@@ -103,9 +119,17 @@ public class SupportTicketActivity extends BaseActivity {
         super.onNewIntent(intent);
         String outro = intent.getStringExtra(EXTRA_TICKET_ID);
         if (outro != null && !outro.equals(ticketId)) {
+            setIntent(intent);
             ticketId = outro;
+            ticket = null;
             messages.clear();
             adapter.notifyDataSetChanged();
+            // O rascunho era da outra conversa: enviado aqui, iria para o
+            // chamado errado.
+            limparResposta();
+            setEnviando(false);
+            subjectView.setText("");
+            metaView.setText("");
         }
     }
 
@@ -121,14 +145,26 @@ public class SupportTicketActivity extends BaseActivity {
         executor.shutdownNow();
     }
 
+    /** A conversa mudou enquanto a resposta vinha: ela não vale mais para esta tela. */
+    private boolean valeAinda(String id) {
+        return Tela.viva(this) && id.equals(ticketId);
+    }
+
+    private void limparResposta() {
+        if (replyLayout.getEditText() != null) {
+            replyLayout.getEditText().setText("");
+        }
+    }
+
     private void carregar() {
-        showMessage(null);
+        final String id = ticketId;
+        aviso.limpar();
         setBusy(messages.isEmpty());
         executor.execute(() -> {
             try {
-                SupportClient.Thread thread = client.get(ticketId);
+                SupportClient.Thread thread = client.get(id);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!valeAinda(id)) {
                         return;
                     }
                     setBusy(false);
@@ -136,22 +172,20 @@ public class SupportTicketActivity extends BaseActivity {
                 });
             } catch (ApiException e) {
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!valeAinda(id)) {
                         return;
                     }
                     setBusy(false);
-                    if (!ConnectivityPrompt.report(this, e, this::carregar)) {
-                        showMessage(e.userMessage());
-                    }
+                    aviso.erro(e, this::carregar);
                 });
             } catch (Exception e) {
                 android.util.Log.e("SupportTicketActivity", "falha ao carregar a conversa", e);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!valeAinda(id)) {
                         return;
                     }
                     setBusy(false);
-                    showMessage("Não foi possível falar com o servidor. Tente de novo.");
+                    aviso.mostrar("Não foi possível falar com o servidor. Tente de novo.", this::carregar);
                 });
             }
         });
@@ -186,45 +220,45 @@ public class SupportTicketActivity extends BaseActivity {
     }
 
     private void enviar() {
+        if (enviando) {
+            return;
+        }
+        final String id = ticketId;
         final String mensagem = texto(replyLayout);
         if (!FormValidation.required(replyLayout, "Escreva a mensagem antes de enviar.")) {
             return;
         }
-        setBusy(true);
-        sendButton.setEnabled(false);
+        final String envioId = chave.para(id + "\n" + mensagem);
+        aviso.limpar();
+        setEnviando(true);
         executor.execute(() -> {
             try {
-                client.reply(ticketId, mensagem);
+                client.reply(envioId, id, mensagem);
+                chave.concluido(envioId);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!valeAinda(id)) {
                         return;
                     }
-                    sendButton.setEnabled(true);
-                    if (replyLayout.getEditText() != null) {
-                        replyLayout.getEditText().setText("");
-                    }
+                    setEnviando(false);
+                    limparResposta();
                     carregar();
                 });
             } catch (ApiException e) {
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!valeAinda(id)) {
                         return;
                     }
-                    setBusy(false);
-                    sendButton.setEnabled(true);
-                    if (!ConnectivityPrompt.report(this, e, this::enviar)) {
-                        showMessage(e.userMessage());
-                    }
+                    setEnviando(false);
+                    aviso.erro(e, this::enviar);
                 });
             } catch (Exception e) {
                 android.util.Log.e("SupportTicketActivity", "falha ao enviar mensagem", e);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!valeAinda(id)) {
                         return;
                     }
-                    setBusy(false);
-                    sendButton.setEnabled(true);
-                    showMessage("Não foi possível enviar agora. Tente de novo.");
+                    setEnviando(false);
+                    aviso.mostrar("Não foi possível enviar agora. Tente de novo.", this::enviar);
                 });
             }
         });
@@ -240,34 +274,39 @@ public class SupportTicketActivity extends BaseActivity {
     }
 
     private void resolver() {
-        setBusy(true);
+        if (enviando) {
+            return;
+        }
+        final String id = ticketId;
+        aviso.limpar();
+        setEnviando(true);
+        sendButton.setText("Enviar");
         executor.execute(() -> {
             try {
-                client.resolve(ticketId);
+                client.resolve(id);
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!valeAinda(id)) {
                         return;
                     }
+                    setEnviando(false);
                     Toast.makeText(this, "Solicitação resolvida. Obrigado!", Toast.LENGTH_SHORT).show();
                     carregar();
                 });
             } catch (ApiException e) {
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!valeAinda(id)) {
                         return;
                     }
-                    setBusy(false);
-                    if (!ConnectivityPrompt.report(this, e, this::resolver)) {
-                        showMessage(e.userMessage());
-                    }
+                    setEnviando(false);
+                    aviso.erro(e, this::resolver);
                 });
             } catch (Exception e) {
                 main.post(() -> {
-                    if (isFinishing()) {
+                    if (!valeAinda(id)) {
                         return;
                     }
-                    setBusy(false);
-                    showMessage("Não foi possível falar com o servidor. Tente de novo.");
+                    setEnviando(false);
+                    aviso.mostrar("Não foi possível falar com o servidor. Tente de novo.", this::resolver);
                 });
             }
         });
@@ -277,13 +316,14 @@ public class SupportTicketActivity extends BaseActivity {
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
     }
 
-    private void showMessage(String message) {
-        if (message == null) {
-            messageView.setVisibility(View.GONE);
-            return;
-        }
-        messageView.setText(message);
-        messageView.setVisibility(View.VISIBLE);
+    /** Trava campo e botões até a resposta: mudar o texto no meio do envio o apagava depois. */
+    private void setEnviando(boolean sim) {
+        enviando = sim;
+        setBusy(sim);
+        sendButton.setEnabled(!sim);
+        sendButton.setText(sim ? "Enviando…" : "Enviar");
+        resolveButton.setEnabled(!sim);
+        replyLayout.setEnabled(!sim);
     }
 
     @Override

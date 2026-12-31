@@ -34,6 +34,10 @@ public class VehicleDetailActivity extends BaseActivity {
 
     private LinearLayout container;
     private Vehicle caminhao;
+    /** Saídas desenhadas por vez. */
+    private static final int POR_VEZ = 60;
+    private int visiveis = POR_VEZ;
+    private Carga leitura;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -44,6 +48,7 @@ public class VehicleDetailActivity extends BaseActivity {
             getSupportActionBar().setTitle("Caminhão");
         }
         container = findViewById(R.id.expiryContainer);
+        leitura = new Carga(this, (android.view.View) container.getParent());
     }
 
     @Override
@@ -53,23 +58,36 @@ public class VehicleDetailActivity extends BaseActivity {
     }
 
     private void render() {
-        container.removeAllViews();
         String uuid = getIntent().getStringExtra(EXTRA_ID);
         if (uuid == null || !CustomersActivity.ensureDatabase(this)) {
-            finish();
+            sair("Não foi possível abrir o estoque agora.");
             return;
         }
-        List<VehicleLoad.Item> itens;
-        synchronized (MainActivity.DB_LOCK) {
-            VehicleRepository repo = new VehicleRepository(MainActivity.stock);
-            caminhao = repo.get(uuid);
-            itens = caminhao == null ? null : repo.loadItems(uuid, caminhao.loadStartedAt);
-        }
-        if (caminhao == null) {
-            // Excluído em outro aparelho enquanto a tela estava aberta.
-            finish();
-            return;
-        }
+        leitura.pedir(() -> {
+            synchronized (MainActivity.DB_LOCK) {
+                VehicleRepository repo = new VehicleRepository(MainActivity.stock);
+                Vehicle lido = repo.get(uuid);
+                return new android.util.Pair<>(lido, lido == null
+                        ? null : repo.loadItems(uuid, lido.loadStartedAt));
+            }
+        }, lidos -> {
+            caminhao = lidos.first;
+            if (caminhao == null) {
+                // Excluído em outro aparelho: fechar sem dizer nada parecia defeito.
+                sair("Este caminhão não está mais na lista.");
+                return;
+            }
+            desenhar(lidos.second);
+        });
+    }
+
+    private void sair(String motivo) {
+        android.widget.Toast.makeText(this, motivo, android.widget.Toast.LENGTH_LONG).show();
+        finish();
+    }
+
+    private void desenhar(List<VehicleLoad.Item> itens) {
+        container.removeAllViews();
         container.addView(CustomerUi.text(this, caminhao.name, R.style.TextAppearance_Estoque_Title));
         container.addView(CustomerUi.text(this, caminhao.summary(), R.style.TextAppearance_Estoque_Caption));
         if (caminhao.note != null) {
@@ -107,7 +125,8 @@ public class VehicleDetailActivity extends BaseActivity {
         }
         container.addView(CustomerUi.secao(this, VehiclesActivity.resumo(caminhao.load)));
         SimpleDateFormat hora = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault());
-        for (VehicleLoad.Item i : itens) {
+        int n = Math.min(visiveis, itens.size());
+        for (VehicleLoad.Item i : itens.subList(0, n)) {
             boolean unidade = i.unit != null && !i.unit.isEmpty() && !"null".equals(i.unit);
             container.addView(CustomerUi.linha(this,
                     i.productName == null ? "(produto removido)" : i.productName,
@@ -115,6 +134,12 @@ public class VehicleDetailActivity extends BaseActivity {
                             + " · " + hora.format(new Date(i.when))
                             + (i.customerName == null ? "" : " · " + i.customerName),
                     i.weightKg == null ? "Sem peso" : VehicleLoad.kg(i.weightKg), null));
+        }
+        if (n < itens.size()) {
+            container.addView(CustomerUi.mostrarMais(this, itens.size() - n, () -> {
+                visiveis += POR_VEZ;
+                desenhar(itens);
+            }));
         }
     }
 

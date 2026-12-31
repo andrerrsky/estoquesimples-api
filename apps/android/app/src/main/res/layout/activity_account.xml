@@ -24,6 +24,7 @@
             android:background="@drawable/bg_message_error"
             android:padding="@dimen/group_padding_compact"
             android:textAppearance="@style/TextAppearance.Estoque.Error"
+            android:accessibilityLiveRegion="polite"
             android:visibility="gone" />
 
         <LinearLayout

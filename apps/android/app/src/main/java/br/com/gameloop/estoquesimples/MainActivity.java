@@ -6,6 +6,7 @@ import br.com.gameloop.estoquesimples.push.PushEvents;
 import br.com.gameloop.estoquesimples.analytics.AnalyticsScheduler;
 import br.com.gameloop.estoquesimples.analytics.Analytics;
 import br.com.gameloop.estoquesimples.data.LocalDb;
+import br.com.gameloop.estoquesimples.data.Lote;
 import br.com.gameloop.estoquesimples.data.MovementRepository;
 import br.com.gameloop.estoquesimples.data.ProductRepository;
 import br.com.gameloop.estoquesimples.data.SyncMeta;
@@ -50,7 +51,7 @@ public class MainActivity extends BaseActivity {
 
     public static MainActivity instance;
 
-    public static SQLiteDatabase stock;
+    public static volatile SQLiteDatabase stock;
 
     /** Serializa acesso ao SQLite (UI + migração de fotos em background). */
     public static final Object DB_LOCK = new Object();
@@ -131,16 +132,8 @@ public class MainActivity extends BaseActivity {
                     View button = findViewById(R.id.scanSearchButton);
                     if (button != null) button.performClick();
                 } else {
-                    com.google.android.material.snackbar.Snackbar sb = Feedback.make(this,
-                            "Sem acesso à câmera. Permita nas configurações do app para ler códigos.",
-                            com.google.android.material.snackbar.Snackbar.LENGTH_LONG);
-                    if (sb != null) {
-                        sb.setDuration(8000);
-                        sb.setAction("Configurações", v -> startActivity(
-                                new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        android.net.Uri.fromParts("package", getPackageName(), null))));
-                        sb.show();
-                    }
+                    Feedback.showPermissionDenied(this,
+                            "Sem acesso à câmera. Permita nas configurações do app para ler códigos.");
                 }
             });
 
@@ -321,8 +314,8 @@ public class MainActivity extends BaseActivity {
 
         View emptyActionAdd = findViewById(R.id.emptyActionAdd);
         if (emptyActionAdd != null) {
-            emptyActionAdd.setOnClickListener(v -> addProductLauncher.launch(
-                    CadastroRapido.abrir(this, 0, "vazio")));
+            emptyActionAdd.setOnClickListener(v -> CadastroRapido.abrir(
+                    cargaDoNovo, this, 0, "vazio", addProductLauncher::launch));
         }
 
         View emptyActionImport = findViewById(R.id.emptyActionImport);
@@ -393,16 +386,19 @@ public class MainActivity extends BaseActivity {
         // Inicializar SharedPreferences ANTES de usar
         prefs = getApplicationContext().getSharedPreferences("EstoqueSimplesPrefs", 0);
         
-        openOrCreateDB();
+        // Só monta a lista vazia: a leitura do banco acontece uma vez, fora da
+        // thread da tela, quando o onResume pede.
+        estadoGuardado = savedInstanceState;
+        cargaDosAvisos = new Carga(this);
+        cargaDoNovo = new Carga(this);
         prepareList();
-        getListValues();
-        updateList();
+        migrateProductPhotosAsync();
         
         // Reconhecer compra PRO antiga, se houver
         startLegacyProRecognition();
         
         // Iniciar verificação de estoque baixo e agendamento de notificações
-        LowStockScheduler.checkAndScheduleNotifications(this);
+        agendarAvisoDeEstoque();
 
         // Decide em segundo plano se este aparelho sincroniza. Enquanto a
         // resposta não chega, o app opera exatamente como sempre operou.
@@ -524,9 +520,10 @@ public class MainActivity extends BaseActivity {
             showWelcomeMessage();
             prefsEditor = prefs.edit();
             prefsEditor.putBoolean("welcomeMsgAlreadyDisplayed", true);
-            prefsEditor.commit();
+            prefsEditor.apply();
         }
 
+        EM_MASSA.acompanhar(this, this::terminouEmMassa);
     }
 
     /**
@@ -540,21 +537,29 @@ public class MainActivity extends BaseActivity {
      */
     public void openOrCreateDB() {
         try {
-            stock = LocalDb.open(this);
-
-            if (stock == null) {
-                Log.e("MainActivity", "Failed to open or create database");
-                Toast.makeText(this, "Erro crítico: Não foi possível inicializar o banco de dados", Toast.LENGTH_LONG).show();
-                return;
-            }
-
-            Log.d("MainActivity", "Database initialized successfully");
-            migrateProductPhotosAsync();
-
-        } catch (Exception e) {
+            banco(this);
+        } catch (RuntimeException e) {
             Log.e("MainActivity", "Error initializing database", e);
-            Toast.makeText(this, "Erro ao inicializar banco de dados: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Não foi possível abrir seus dados. Feche o app e abra de novo.",
+                    Toast.LENGTH_LONG).show();
         }
+    }
+
+    /**
+     * A conexão do processo, aberta se ainda não estiver. Lança se não abrir:
+     * quem lê trata a falha como falha, e não como "nenhum produto". Abrir pode
+     * migrar o banco inteiro; chame fora da thread da tela sempre que der.
+     */
+    static SQLiteDatabase banco(Context context) {
+        SQLiteDatabase db = LocalDb.open(context);
+        stock = db;
+        return db;
+    }
+
+    /** Consulta o banco e o WorkManager: fora da thread da tela. */
+    private void agendarAvisoDeEstoque() {
+        final Context app = getApplicationContext();
+        Carga.fora(() -> LowStockScheduler.checkAndScheduleNotifications(app));
     }
 
     /**
@@ -562,24 +567,21 @@ public class MainActivity extends BaseActivity {
      * Executado em background para não bloquear a UI.
      */
     private void migrateProductPhotosAsync() {
-        if (stock == null || !stock.isOpen()) {
-            return;
-        }
-        final SQLiteDatabase db = stock;
         new Thread(() -> {
             try {
                 int migrated;
+                final SQLiteDatabase db = banco(getApplicationContext());
                 // Resolve a pasta (IPC lento em alguns aparelhos) antes de
                 // segurar o DB_LOCK: a tela inicial espera por ele em
-                // getListValues() e dava ANR (Play, v42 a v55).
-                PhotoPathHelper.getImagesFolder(MainActivity.this);
+                // lista e dava ANR (Play, v42 a v55).
+                PhotoPathHelper.getImagesFolder(getApplicationContext());
                 synchronized (DB_LOCK) {
-                    migrated = PhotoPathHelper.migrateAllPhotosInDatabase(MainActivity.this, db);
+                    migrated = PhotoPathHelper.migrateAllPhotosInDatabase(getApplicationContext(), db);
                 }
                 if (migrated > 0) {
                     Log.i("MainActivity", "Migrated " + migrated + " product photos to app storage");
                     runOnUiThread(() -> {
-                        if (!isFinishing() && listAdapter != null) {
+                        if (Tela.viva(this) && listAdapter != null) {
                             updateList();
                         }
                     });
@@ -624,6 +626,9 @@ public class MainActivity extends BaseActivity {
         listView = (ListView) findViewById(R.id.listView);
         listView.setEmptyView(findViewById(R.id.empty_list_item));
         listView.setAdapter(listAdapter);
+        // A área inteira (lista e "nenhum produto") dá lugar ao indicador: até
+        // a primeira leitura terminar, a lista vazia não quer dizer nada.
+        cargaDaLista = new Carga(this, findViewById(R.id.listaArea));
 
     }
 
@@ -745,18 +750,17 @@ public class MainActivity extends BaseActivity {
         if (listAdapter != null || pendingListRefresh) {
             pendingListRefresh = false;
             updateList();
-            revealPendingProduct();
         }
 
-        updateConflictsBanner();
-        updatePlanBanner();
-        updateCloudBanner();
-        updatePromoCard();
+        atualizarAvisos();
         updateUpdateBanner();
         updateInviteBanner();
 
         br.com.gameloop.estoquesimples.sync.SyncStatus.addListener(syncListener);
+        // A lista e os avisos já estão sendo lidos acima; só falta o resumo.
+        retomando = true;
         onSyncChanged(br.com.gameloop.estoquesimples.sync.SyncStatus.current());
+        retomando = false;
         invalidateOptionsMenu();
 
         if (pendingMessage != null) {
@@ -767,9 +771,69 @@ public class MainActivity extends BaseActivity {
 
         // Um pedido por vez: o aviso de estoque baixo tem prioridade sobre a
         // avaliação na Play (uma vez, só para quem já usa; ver ReviewPrompt).
+        // Depois da lista na tela: um convite por cima do "Carregando…" seria
+        // respondido sem pensar.
+        convitePendente = true;
+        if (carregou) {
+            talvezConvidar();
+        }
+    }
+
+    private boolean convitePendente;
+
+    private void talvezConvidar() {
+        if (!convitePendente
+                || !getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+            return;
+        }
+        convitePendente = false;
         if (!AvisoEstoque.talvezConvidar(this, notificationPermission)) {
             ReviewPrompt.maybeAsk(this);
         }
+    }
+
+    /** O que os avisos do topo precisam do banco e da sessão. */
+    private static final class Avisos {
+        String bloqueio;
+        long conflitos;
+        int produtos;
+        int avisoDeLogin;
+        boolean logado;
+    }
+
+    private Carga cargaDosAvisos;
+    /** O "Novo" pode esperar a sessão abrir; um segundo toque troca o primeiro. */
+    private Carga cargaDoNovo;
+
+    /**
+     * Pinta os avisos de uma vez, com o banco lido e a sessão já aberta fora da
+     * thread da tela. Abrir a sessão (Keystore) aqui dava ANR em aparelho lento.
+     */
+    private void atualizarAvisos() {
+        final Context app = getApplicationContext();
+        cargaDosAvisos.pedir(() -> {
+            boolean logado = br.com.gameloop.estoquesimples.sync.SessionManager.get(app).isSignedIn();
+            SQLiteDatabase db = banco(app);
+            SyncMeta meta = new SyncMeta(db);
+            Avisos a = new Avisos();
+            a.logado = logado;
+            a.bloqueio = meta.get(SyncMeta.BLOQUEIO_PLANO);
+            a.conflitos = meta.getLong(SyncMeta.CONFLITOS_PENDENTES, 0L);
+            a.produtos = contarProdutosAtivos(db);
+            a.avisoDeLogin = SyncBootstrap.signInNotice(app);
+            return a;
+        }, a -> {
+            if (a.logado != br.com.gameloop.estoquesimples.sync.SessionManager.get(this).isSignedIn()) {
+                // A sessão terminou (ou começou) durante a leitura. Com metade de
+                // cada resposta, o aviso dizia "só neste aparelho" a quem tem conta.
+                atualizarAvisos();
+                return;
+            }
+            updateConflictsBanner(a);
+            updatePlanBanner(a);
+            updateCloudBanner(a);
+            updatePromoCard();
+        });
     }
 
     /**
@@ -786,18 +850,18 @@ public class MainActivity extends BaseActivity {
      * gratuito, ou equipe sem assinatura). O texto vem do servidor e fica em
      * SyncMeta até a próxima sincronização bem-sucedida.
      */
-    private void updatePlanBanner() {
+    private void updatePlanBanner(Avisos avisos) {
         View banner = findViewById(R.id.planBanner);
-        if (banner == null || stock == null || !stock.isOpen()) {
+        if (banner == null) {
             return;
         }
-        String bloqueio = new SyncMeta(stock).get(SyncMeta.BLOQUEIO_PLANO);
+        String bloqueio = avisos.bloqueio;
         View fechar = findViewById(R.id.planBannerClose);
         if (fechar != null) {
             fechar.setVisibility(View.GONE);
         }
         if (bloqueio == null || bloqueio.isEmpty()) {
-            avisarTetoProximo(banner, fechar);
+            avisarTetoProximo(banner, fechar, avisos.produtos);
             return;
         }
         TextView texto = findViewById(R.id.planBannerText);
@@ -824,7 +888,7 @@ public class MainActivity extends BaseActivity {
      * Só para o proprietário, que é quem pode assinar, e só com o teto real da
      * empresa em mãos (ver {@link TetoDoPlano}).
      */
-    private void avisarTetoProximo(View banner, View fechar) {
+    private void avisarTetoProximo(View banner, View fechar, int usados) {
         br.com.gameloop.estoquesimples.sync.SessionManager sessao =
                 br.com.gameloop.estoquesimples.sync.SessionManager.get(this);
         br.com.gameloop.estoquesimples.sync.EntitlementManager direitos =
@@ -836,7 +900,6 @@ public class MainActivity extends BaseActivity {
             banner.setVisibility(View.GONE);
             return;
         }
-        int usados = contarProdutosAtivos();
         int degrau = TetoDoPlano.degrau(usados, limite);
         android.content.SharedPreferences prefs = getSharedPreferences("teto_do_plano", MODE_PRIVATE);
         // Por empresa: fechar o aviso de uma não pode calar o da outra.
@@ -1059,12 +1122,12 @@ public class MainActivity extends BaseActivity {
      * depois a cada 30 dias, conforme a pessoa vai fechando
      * ({@link CloudBannerSchedule}).
      */
-    private void updateCloudBanner() {
+    private void updateCloudBanner(Avisos avisos) {
         View banner = findViewById(R.id.cloudBanner);
         conviteDeContaNaTela = false;
         boolean cadastrouAgora = acabouDeCadastrar;
         acabouDeCadastrar = false;
-        if (banner == null || stock == null || !stock.isOpen()) {
+        if (banner == null) {
             return;
         }
         if (br.com.gameloop.estoquesimples.sync.SessionManager.get(this).isSignedIn()) {
@@ -1072,8 +1135,8 @@ public class MainActivity extends BaseActivity {
             return;
         }
         TextView ctaTexto = findViewById(R.id.cloudBannerCta);
-        if (br.com.gameloop.estoquesimples.sync.SyncBootstrap.awaitingSignIn(this)) {
-            mostrarSessaoEncerrada(banner, ctaTexto);
+        if (avisos.avisoDeLogin != SyncBootstrap.NOTICE_NONE) {
+            mostrarSessaoEncerrada(banner, ctaTexto, avisos.avisoDeLogin == SyncBootstrap.NOTICE_PENDING);
             return;
         }
         if (ctaTexto != null) {
@@ -1087,7 +1150,7 @@ public class MainActivity extends BaseActivity {
             banner.setVisibility(View.GONE);
             return;
         }
-        int produtos = contarProdutosAtivos();
+        int produtos = avisos.produtos;
 
         /*
          * Convite no primeiro produto: a pessoa acabou de criar algo que não
@@ -1171,9 +1234,7 @@ public class MainActivity extends BaseActivity {
      * entrar de novo; o aviso de "crie uma conta" seria falso para quem já tem.
      * Fechar esconde só até a próxima volta à tela: é pendência real.
      */
-    private void mostrarSessaoEncerrada(View banner, TextView cta) {
-        boolean saiuPeloMenu = br.com.gameloop.estoquesimples.sync.SyncBootstrap.signInNotice(this)
-                == br.com.gameloop.estoquesimples.sync.SyncBootstrap.NOTICE_PENDING;
+    private void mostrarSessaoEncerrada(View banner, TextView cta, boolean saiuPeloMenu) {
         TextView texto = findViewById(R.id.cloudBannerText);
         if (texto != null) {
             texto.setText(saiuPeloMenu ? "Há lançamentos esperando a nuvem" : "Sua sessão terminou");
@@ -1286,19 +1347,14 @@ public class MainActivity extends BaseActivity {
         return contarProdutosAtivos(LocalDb.open(context));
     }
 
-    private int contarProdutosAtivos() {
-        return contarProdutosAtivos(stock);
-    }
-
     /** Conta os produtos que a lista mostra (os não apagados). */
     private static int contarProdutosAtivos(SQLiteDatabase db) {
         Cursor cursor = null;
         try {
-            synchronized (DB_LOCK) {
-                cursor = db.rawQuery(
-                        "SELECT COUNT(*) FROM Estoque WHERE " + LocalDb.ACTIVE_PRODUCTS, null);
-                return cursor != null && cursor.moveToFirst() ? cursor.getInt(0) : 0;
-            }
+            // Sem DB_LOCK: é só leitura, e esperar uma gravação longa travava a tela.
+            cursor = db.rawQuery(
+                    "SELECT COUNT(*) FROM Estoque WHERE " + LocalDb.ACTIVE_PRODUCTS, null);
+            return cursor != null && cursor.moveToFirst() ? cursor.getInt(0) : 0;
         } catch (Exception e) {
             Log.w("MainActivity", "contagem de produtos falhou: " + e.getClass().getSimpleName());
             return 0;
@@ -1309,12 +1365,12 @@ public class MainActivity extends BaseActivity {
         }
     }
 
-    private void updateConflictsBanner() {
+    private void updateConflictsBanner(Avisos avisos) {
         View banner = findViewById(R.id.conflictsBanner);
-        if (banner == null || stock == null || !stock.isOpen()) {
+        if (banner == null) {
             return;
         }
-        long pendentes = new SyncMeta(stock).getLong(SyncMeta.CONFLITOS_PENDENTES, 0L);
+        long pendentes = avisos.conflitos;
         if (pendentes <= 0) {
             banner.setVisibility(View.GONE);
             return;
@@ -1332,6 +1388,7 @@ public class MainActivity extends BaseActivity {
 
     @Override
     protected void onDestroy() {
+        EM_MASSA.largar(this);
         super.onDestroy();
         if (instance == this) {
             instance = null;
@@ -1500,6 +1557,10 @@ public class MainActivity extends BaseActivity {
         int low = counts[1];
         // A barra fica fixa enquanto houver produtos: sumir e voltar
         // conforme a busca parecia um defeito.
+        if (!carregou) {
+            // Lista ainda não lida: o filtro guardado não pode se perder aqui.
+            return;
+        }
         if (names.isEmpty()) {
             filterBar.setVisibility(View.GONE);
             lowStockOnly = false;
@@ -1560,13 +1621,129 @@ public class MainActivity extends BaseActivity {
             return;
         }
 
-        getListValues();
-        if (listAdapter != null) {
-            listAdapter.refreshSettings();
-        }
-        updateFilterChips();
-        filterList(searchView != null ? searchView.getQuery().toString() : "");
+        final Context app = getApplicationContext();
+        cargaDaLista.pedir(() -> lerLista(app), this::publicar);
+    }
 
+    private Carga cargaDaLista;
+    /** A lista já foi lida ao menos uma vez nesta tela. */
+    private boolean carregou;
+    /** Filtro, cartões abertos e rolagem de antes de girar, até a lista chegar. */
+    private Bundle estadoGuardado;
+
+    /** Uma leitura do banco pronta para ir à tela. */
+    private static final class Lista {
+        final ArrayList<String> names = new ArrayList<>();
+        final ArrayList<String> descriptions = new ArrayList<>();
+        final ArrayList<String> amounts = new ArrayList<>();
+        final ArrayList<String> values = new ArrayList<>();
+        final ArrayList<String> photos = new ArrayList<>();
+        final ArrayList<String> categories = new ArrayList<>();
+        final ArrayList<String> skus = new ArrayList<>();
+        final ArrayList<String> barcodes = new ArrayList<>();
+        final ArrayList<String> suppliers = new ArrayList<>();
+        final ArrayList<String> locations = new ArrayList<>();
+        final ArrayList<String> minStocks = new ArrayList<>();
+        final ArrayList<String> units = new ArrayList<>();
+        final ArrayList<String> searchKeys = new ArrayList<>();
+        final ArrayList<Boolean> lowStockFlags = new ArrayList<>();
+    }
+
+    /**
+     * Lê, ordena e indexa fora da thread da tela. Sem DB_LOCK: no modo WAL a
+     * leitura enxerga o último estado gravado e não precisa esperar ninguém.
+     */
+    private static Lista lerLista(Context app) {
+        Lista l = new Lista();
+        try (Cursor c = banco(app).rawQuery(
+                "SELECT name, description, amount, value, photo, category, sku, barcode, supplier, location, min_stock, unit "
+                        + "FROM Estoque WHERE " + LocalDb.ACTIVE_PRODUCTS, null)) {
+            while (c.moveToNext()) {
+                l.names.add(c.getString(0));
+                l.descriptions.add(c.getString(1));
+                l.amounts.add(c.getString(2));
+                l.values.add(c.getString(3));
+                l.photos.add(c.getString(4));
+                l.categories.add(c.getString(5));
+                l.skus.add(c.getString(6));
+                l.barcodes.add(c.getString(7));
+                l.suppliers.add(c.getString(8));
+                l.locations.add(c.getString(9));
+                l.minStocks.add(c.getString(10));
+                l.units.add(c.getString(11));
+            }
+        }
+        // Ordem alfabética com regras do português (acentos e cedilha no lugar
+        // certo): COLLATE NOCASE do SQLite só entende ASCII e jogava "Açúcar"
+        // depois de "Amaciante".
+        sortByName(l.names, l.descriptions, l.amounts, l.values, l.photos, l.categories,
+                l.skus, l.barcodes, l.suppliers, l.locations, l.minStocks, l.units);
+        indexar(l);
+        return l;
+    }
+
+    private void publicar(Lista l) {
+        names = l.names;
+        descriptions = l.descriptions;
+        amounts = l.amounts;
+        values = l.values;
+        photos = l.photos;
+        categories = l.categories;
+        skus = l.skus;
+        barcodes = l.barcodes;
+        suppliers = l.suppliers;
+        locations = l.locations;
+        minStocks = l.minStocks;
+        units = l.units;
+        searchKeys = l.searchKeys;
+        lowStockFlags = l.lowStockFlags;
+        carregou = true;
+
+        Bundle antes = estadoGuardado;
+        estadoGuardado = null;
+        if (antes != null) {
+            lowStockOnly = lowStockOnly || antes.getBoolean(ESTADO_FILTRO, false);
+            java.util.List<String> fixos = antes.getStringArrayList(ESTADO_FIXOS);
+            if (fixos != null) stickyNames.addAll(fixos);
+            listAdapter.setExpandedNames(antes.getStringArrayList(ESTADO_ABERTOS));
+        }
+        listAdapter.refreshSettings();
+        filterList(searchView != null ? searchView.getQuery().toString() : "");
+        android.os.Parcelable rolagem = antes == null ? null
+                : androidx.core.os.BundleCompat.getParcelable(antes, ESTADO_ROLAGEM, android.os.Parcelable.class);
+        if (rolagem != null) {
+            listView.onRestoreInstanceState(rolagem);
+        }
+        revealPendingProduct();
+        talvezConvidar();
+    }
+
+    private static final String ESTADO_FILTRO = "inicio_estoque_baixo";
+    private static final String ESTADO_FIXOS = "inicio_fixos";
+    private static final String ESTADO_ABERTOS = "inicio_abertos";
+    private static final String ESTADO_ROLAGEM = "inicio_rolagem";
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (listAdapter == null) {
+            return;
+        }
+        if (!carregou) {
+            // Girou de novo antes de a lista chegar: passa adiante o que havia.
+            if (estadoGuardado != null) {
+                outState.putBoolean(ESTADO_FILTRO, estadoGuardado.getBoolean(ESTADO_FILTRO, false));
+                outState.putStringArrayList(ESTADO_FIXOS, estadoGuardado.getStringArrayList(ESTADO_FIXOS));
+                outState.putStringArrayList(ESTADO_ABERTOS, estadoGuardado.getStringArrayList(ESTADO_ABERTOS));
+                outState.putParcelable(ESTADO_ROLAGEM, androidx.core.os.BundleCompat.getParcelable(
+                        estadoGuardado, ESTADO_ROLAGEM, android.os.Parcelable.class));
+            }
+            return;
+        }
+        outState.putBoolean(ESTADO_FILTRO, lowStockOnly);
+        outState.putStringArrayList(ESTADO_FIXOS, new ArrayList<>(stickyNames));
+        outState.putStringArrayList(ESTADO_ABERTOS, listAdapter.getExpandedNames());
+        outState.putParcelable(ESTADO_ROLAGEM, listView.onSaveInstanceState());
     }
 
     /**
@@ -1709,27 +1886,23 @@ public class MainActivity extends BaseActivity {
      * cada produto a cada tecla, três vezes (lista e os dois chips): com
      * alguns milhares de produtos a busca travava a tela (ANR na versão 29).
      */
-    private final ArrayList<String> searchKeys = new ArrayList<>();
-    private final ArrayList<Boolean> lowStockFlags = new ArrayList<>();
+    private ArrayList<String> searchKeys = new ArrayList<>();
+    private ArrayList<Boolean> lowStockFlags = new ArrayList<>();
 
-    private void rebuildSearchIndex() {
-        searchKeys.clear();
-        lowStockFlags.clear();
-        searchKeys.ensureCapacity(names.size());
-        lowStockFlags.ensureCapacity(names.size());
+    private static void indexar(Lista l) {
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < names.size(); i++) {
+        for (int i = 0; i < l.names.size(); i++) {
             sb.setLength(0);
             // Separador de linha: a busca nunca contém, então um termo não
             // casa "atravessando" dois campos.
-            sb.append(fold(names.get(i))).append('\n')
-                    .append(fold(categories.get(i))).append('\n')
-                    .append(fold(skus.get(i))).append('\n')
-                    .append(fold(barcodes.get(i))).append('\n')
-                    .append(fold(locations.get(i))).append('\n')
-                    .append(fold(descriptions.get(i)));
-            searchKeys.add(sb.toString());
-            lowStockFlags.add(isLowStock(amounts.get(i), minStocks.get(i)));
+            sb.append(fold(l.names.get(i))).append('\n')
+                    .append(fold(l.categories.get(i))).append('\n')
+                    .append(fold(l.skus.get(i))).append('\n')
+                    .append(fold(l.barcodes.get(i))).append('\n')
+                    .append(fold(l.locations.get(i))).append('\n')
+                    .append(fold(l.descriptions.get(i)));
+            l.searchKeys.add(sb.toString());
+            l.lowStockFlags.add(isLowStock(l.amounts.get(i), l.minStocks.get(i)));
         }
     }
 
@@ -1788,10 +1961,15 @@ public class MainActivity extends BaseActivity {
     private static void sortByName(ArrayList<String> names, ArrayList<String>... columns) {
         java.text.Collator collator = java.text.Collator.getInstance(new java.util.Locale("pt", "BR"));
         collator.setStrength(java.text.Collator.PRIMARY);
+        // A chave é calculada uma vez por nome; comparar os textos refazia a
+        // conta das regras do português a cada comparação.
         Integer[] order = new Integer[names.size()];
-        for (int i = 0; i < order.length; i++) order[i] = i;
-        java.util.Arrays.sort(order, (a, b) -> collator.compare(
-                names.get(a) == null ? "" : names.get(a), names.get(b) == null ? "" : names.get(b)));
+        java.text.CollationKey[] chaves = new java.text.CollationKey[order.length];
+        for (int i = 0; i < order.length; i++) {
+            order[i] = i;
+            chaves[i] = collator.getCollationKey(names.get(i) == null ? "" : names.get(i));
+        }
+        java.util.Arrays.sort(order, (a, b) -> chaves[a].compareTo(chaves[b]));
         ArrayList<ArrayList<String>> all = new ArrayList<>();
         all.add(names);
         java.util.Collections.addAll(all, columns);
@@ -1799,103 +1977,6 @@ public class MainActivity extends BaseActivity {
             ArrayList<String> copy = new ArrayList<>(col);
             for (int i = 0; i < order.length; i++) col.set(i, copy.get(order[i]));
         }
-    }
-
-    public void getListValues() {
-        // Carrega em listas temporárias e só troca se a query tiver sucesso,
-        // evitando listagem vazia quando há falha transitória (ex.: lock do SQLite).
-        ArrayList<String> newNames = new ArrayList<>();
-        ArrayList<String> newDescriptions = new ArrayList<>();
-        ArrayList<String> newAmounts = new ArrayList<>();
-        ArrayList<String> newValues = new ArrayList<>();
-        ArrayList<String> newPhotos = new ArrayList<>();
-        ArrayList<String> newCategories = new ArrayList<>();
-        ArrayList<String> newSkus = new ArrayList<>();
-        ArrayList<String> newBarcodes = new ArrayList<>();
-        ArrayList<String> newSuppliers = new ArrayList<>();
-        ArrayList<String> newLocations = new ArrayList<>();
-        ArrayList<String> newMinStocks = new ArrayList<>();
-        ArrayList<String> newUnits = new ArrayList<>();
-
-        if (stock == null || !stock.isOpen()) {
-            Log.e("MainActivity", "Database is not available in getListValues");
-            Toast.makeText(this, "Erro: Banco de dados não disponível", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        Cursor cursor = null;
-        try {
-            synchronized (DB_LOCK) {
-                cursor = stock.rawQuery(
-                        "SELECT name, description, amount, value, photo, category, sku, barcode, supplier, location, min_stock, unit "
-                                + "FROM Estoque WHERE " + LocalDb.ACTIVE_PRODUCTS + " ORDER BY name COLLATE NOCASE ASC",
-                        null);
-
-                if (cursor != null && cursor.moveToFirst()) {
-                    do {
-                        newNames.add(cursor.getString(0));
-                        newDescriptions.add(cursor.getString(1));
-                        newAmounts.add(cursor.getString(2));
-                        newValues.add(cursor.getString(3));
-                        newPhotos.add(cursor.getString(4));
-                        newCategories.add(cursor.getString(5));
-                        newSkus.add(cursor.getString(6));
-                        newBarcodes.add(cursor.getString(7));
-                        newSuppliers.add(cursor.getString(8));
-                        newLocations.add(cursor.getString(9));
-                        newMinStocks.add(cursor.getString(10));
-                        newUnits.add(cursor.getString(11));
-                    } while (cursor.moveToNext());
-                    // Ordem alfabética com regras do português (acentos e
-                    // cedilha no lugar certo): COLLATE NOCASE do SQLite só
-                    // entende ASCII e jogava "Açúcar" depois de "Amaciante".
-                    sortByName(newNames, newDescriptions, newAmounts, newValues, newPhotos, newCategories,
-                            newSkus, newBarcodes, newSuppliers, newLocations, newMinStocks, newUnits);
-                }
-            }
-
-            clearArrays();
-            names.addAll(newNames);
-            descriptions.addAll(newDescriptions);
-            amounts.addAll(newAmounts);
-            values.addAll(newValues);
-            photos.addAll(newPhotos);
-            categories.addAll(newCategories);
-            skus.addAll(newSkus);
-            barcodes.addAll(newBarcodes);
-            suppliers.addAll(newSuppliers);
-            locations.addAll(newLocations);
-            minStocks.addAll(newMinStocks);
-            units.addAll(newUnits);
-            rebuildSearchIndex();
-        } catch (Exception e) {
-            Log.e("MainActivity", "Error loading product list", e);
-            Toast.makeText(this, "Erro ao carregar lista de produtos", Toast.LENGTH_SHORT).show();
-        } finally {
-            if (cursor != null) {
-                cursor.close();
-            }
-        }
-
-    }
-
-    public void clearArrays() {
-
-        names.clear();
-        descriptions.clear();
-        amounts.clear();
-        values.clear();
-        photos.clear();
-        categories.clear();
-        skus.clear();
-        barcodes.clear();
-        suppliers.clear();
-        locations.clear();
-        minStocks.clear();
-        units.clear();
-        searchKeys.clear();
-        lowStockFlags.clear();
-
     }
 
     public void deleteProduct(String productName) {
@@ -1910,13 +1991,6 @@ public class MainActivity extends BaseActivity {
                 .setPositiveButton("Excluir", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface dialog, int whichButton) {
                         try {
-                            // Verificar se o banco de dados está disponível
-                            if (stock == null || !stock.isOpen()) {
-                                Log.e("MainActivity", "Database is not available in deleteProduct");
-                                Toast.makeText(MainActivity.this, "Erro: Banco de dados não disponível", Toast.LENGTH_SHORT).show();
-                                return;
-                            }
-                            
                             // Exclusão suave por identificador estável.
                             //
                             // Apagar a linha deixava o histórico órfão de forma
@@ -1927,7 +2001,7 @@ public class MainActivity extends BaseActivity {
                             boolean rowsDeleted;
                             final String deletedUuid;
                             synchronized (DB_LOCK) {
-                                ProductRepository products = new ProductRepository(stock);
+                                ProductRepository products = new ProductRepository(banco(MainActivity.this));
                                 deletedUuid = products.findUuidByName(finalProductName);
                                 rowsDeleted = deletedUuid != null && products.softDelete(deletedUuid);
                             }
@@ -1955,13 +2029,13 @@ public class MainActivity extends BaseActivity {
                                 }
                                 
                                 // Verificar e atualizar agendamento de notificações de estoque baixo
-                                LowStockScheduler.checkAndScheduleNotifications(MainActivity.this);
+                                agendarAvisoDeEstoque();
                             } else {
-                                Toast.makeText(MainActivity.this, "Erro: Produto não encontrado.", Toast.LENGTH_SHORT).show();
+                                Toast.makeText(MainActivity.this, "Este produto não está mais na lista.", Toast.LENGTH_SHORT).show();
                                 Log.w("MainActivity", "No rows deleted for product: " + finalProductName);
                             }
                         } catch (Exception e) {
-                            Toast.makeText(MainActivity.this, "Erro ao remover produto: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                            Toast.makeText(MainActivity.this, "Não foi possível excluir o produto. Tente de novo.", Toast.LENGTH_SHORT).show();
                             Log.e("MainActivity", "Error deleting product", e);
                         }
                     }})
@@ -1980,16 +2054,8 @@ public class MainActivity extends BaseActivity {
             return false;
         }
 
-        // Verificar se o banco de dados está disponível
-        if (stock == null || !stock.isOpen()) {
-            Log.e("MainActivity", "Database is not available in productAlreadyExists");
-            return false;
-        }
-
         try {
-            synchronized (DB_LOCK) {
-                return new ProductRepository(stock).existsByName(productName);
-            }
+            return new ProductRepository(banco(this)).existsByName(productName);
         } catch (Exception e) {
             Log.e("MainActivity", "Error checking if product exists", e);
             return false;
@@ -1997,7 +2063,8 @@ public class MainActivity extends BaseActivity {
     }
 
     public void showAddActivity() {
-        addProductLauncher.launch(CadastroRapido.abrir(this, contarProdutosAtivos(), "novo"));
+        CadastroRapido.abrir(cargaDoNovo, this, carregou ? names.size() : -1, "novo",
+                addProductLauncher::launch);
 
     }
 
@@ -2078,6 +2145,7 @@ public class MainActivity extends BaseActivity {
 
     /** Última rodada terminada que esta tela já tratou (evita repetir o resumo). */
     private long syncHandledAt;
+    private boolean retomando;
 
     private final br.com.gameloop.estoquesimples.sync.SyncStatus.Listener syncListener =
             this::onSyncChanged;
@@ -2101,12 +2169,9 @@ public class MainActivity extends BaseActivity {
         }
         syncHandledAt = snapshot.finishedAt;
         // O que chegou da nuvem (produtos, fotos) aparece sem precisar sair da tela.
-        if (snapshot.recebidas > 0 || snapshot.enviadas > 0) {
+        if (!retomando && (snapshot.recebidas > 0 || snapshot.enviadas > 0)) {
             updateList();
-            updateConflictsBanner();
-            updatePlanBanner();
-            updateCloudBanner();
-            updatePromoCard();
+            atualizarAvisos();
         }
         android.view.View pill = findViewById(R.id.syncPill);
         boolean pillVisivel = pill != null && pill.getVisibility() == android.view.View.VISIBLE;
@@ -2252,6 +2317,8 @@ public class MainActivity extends BaseActivity {
         selectAll.setTextColor(BrandStore.color(this, R.color.color_accent));
         selectAll.setTypeface(null, android.graphics.Typeface.BOLD);
         selectAll.setPadding(0, pad / 2, 0, pad / 2);
+        selectAll.setMinHeight((int) (getResources().getDisplayMetrics().density * 48));
+        selectAll.setGravity(android.view.Gravity.CENTER_VERTICAL);
         container.addView(selectAll);
         final ListView list = new ListView(this);
         list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
@@ -2379,52 +2446,140 @@ public class MainActivity extends BaseActivity {
     }
 
     private void performBulkDelete(java.util.List<String> selectedProducts) {
-        if (stock == null || !stock.isOpen()) {
-            Toast.makeText(this, "Erro: Banco de dados não disponível", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        final java.util.List<String> deleted = new ArrayList<>();
-        synchronized (DB_LOCK) {
-            ProductRepository products = new ProductRepository(stock);
-            for (String name : selectedProducts) {
-                try {
+        final Context app = getApplicationContext();
+        EM_MASSA.iniciar("Excluindo " + Texto.plural(selectedProducts.size(), "produto", "produtos") + "…", () -> {
+            SQLiteDatabase db = banco(app);
+            ProductRepository products = new ProductRepository(db);
+            EmMassa fim = new EmMassa("delete", selectedProducts.size());
+            synchronized (DB_LOCK) {
+                fim.feitos = Lote.aplicar(db, selectedProducts, name -> {
                     String uuid = products.findUuidByName(name);
-                    if (uuid != null && products.softDelete(uuid)) {
-                        deleted.add(uuid);
-                    }
-                } catch (Exception e) {
-                    Log.e("MainActivity", "Error deleting product in bulk: " + name, e);
-                }
+                    return uuid != null && products.softDelete(uuid) ? uuid : null;
+                });
             }
+            return fim;
+        }, null);
+    }
+
+    /** O fim de uma alteração em massa, para a tela que estiver aberta. */
+    private static final class EmMassa {
+        final String tipo;
+        final int pedidos;
+        /** Um por item que deu certo: o que o "Desfazer" precisa. */
+        java.util.List<String> feitos = new ArrayList<>();
+        /** "+10", no ajuste de quantidade. */
+        String ajuste;
+        String mostrar;
+        String nomes;
+        int zerados;
+
+        EmMassa(String tipo, int pedidos) {
+            this.tipo = tipo;
+            this.pedidos = pedidos;
         }
-        Analytics.track(this, "bulk_delete.applied", Analytics.props("count", deleted.size()));
+    }
+
+    private static final Operacao<EmMassa> EM_MASSA = new Operacao<>();
+
+    /** Lista, avisos e o "Desfazer" depois de uma alteração em massa. */
+    private void terminouEmMassa(EmMassa fim) {
         updateList();
-        LowStockScheduler.checkAndScheduleNotifications(this);
-        com.google.android.material.snackbar.Snackbar undo = Feedback.make(this,
-                Texto.plural(deleted.size(), "produto excluído.", "produtos excluídos."),
-                com.google.android.material.snackbar.Snackbar.LENGTH_LONG);
-        if (undo == null) {
+        if (fim == null) {
+            Feedback.show(this, "Não foi possível fazer a alteração. Nada foi mudado.");
             return;
         }
-        undo.setDuration(CustomListView.UNDO_DURATION_MS);
-        if (!deleted.isEmpty()) {
-            undo.setAction("Desfazer", v -> {
-                int restored = 0;
-                synchronized (DB_LOCK) {
-                    ProductRepository repo = new ProductRepository(stock);
-                    for (String uuid : deleted) {
-                        if (repo.restore(uuid)) {
-                            restored++;
-                        }
-                    }
+        int feitos = fim.feitos.size();
+        switch (fim.tipo) {
+            case "delete":
+                Analytics.track(this, "bulk_delete.applied", Analytics.props("count", feitos));
+                agendarAvisoDeEstoque();
+                avisarEmMassa(deQuantos(fim, "produto excluído.", "produtos excluídos."),
+                        () -> desfazerExclusao(fim.feitos), feitos);
+                break;
+            case "restore":
+                agendarAvisoDeEstoque();
+                Feedback.show(this, deQuantos(fim, "produto voltou", "produtos voltaram") + " para o estoque.");
+                break;
+            case "quantity":
+                Analytics.track(this, "bulk_edit.applied", Analytics.props("kind", "quantity", "count", feitos));
+                agendarAvisoDeEstoque();
+                // Mostra o primeiro produto alterado; antes a lista ficava onde estava.
+                pendingShowName = fim.mostrar;
+                String texto = fim.ajuste + " em " + (feitos == fim.pedidos
+                        ? fim.nomes + "." : deQuantos(fim, "produto.", "produtos."));
+                if (fim.zerados > 0) {
+                    texto += fim.zerados == 1
+                            ? " 1 tinha menos que isso e ficou com zero."
+                            : " " + fim.zerados + " tinham menos que isso e ficaram com zero.";
                 }
-                updateList();
-                LowStockScheduler.checkAndScheduleNotifications(MainActivity.this);
-                Feedback.show(MainActivity.this, Texto.plural(restored, "produto voltou", "produtos voltaram")
-                        + " para o estoque.");
-            });
+                // Um erro de digitação (+50 em vez de +5) mexia em vários saldos de
+                // uma vez e reverter era um por um no Histórico.
+                avisarEmMassa(texto, () -> desfazerAjuste(fim.feitos), feitos);
+                break;
+            case "undo":
+                agendarAvisoDeEstoque();
+                Feedback.show(this, "Ajuste desfeito em " + deQuantos(fim, "produto.", "produtos."));
+                break;
+            default:
+                Analytics.track(this, "bulk_edit.applied", Analytics.props("kind", fim.tipo, "count", feitos));
+                Feedback.show(this, feitos == fim.pedidos
+                        ? getString(R.string.bulk_edit_success, Texto.plural(feitos, "produto", "produtos")) + "."
+                        : deQuantos(fim, "produto editado.", "produtos editados."));
         }
-        undo.show();
+    }
+
+    /** "5 produtos excluídos." ou "4 de 5 produtos excluídos.", se algum falhou. */
+    private static String deQuantos(EmMassa fim, String um, String varios) {
+        int feitos = fim.feitos.size();
+        return feitos == fim.pedidos
+                ? Texto.plural(feitos, um, varios)
+                : feitos + " de " + fim.pedidos + " " + varios;
+    }
+
+    private void avisarEmMassa(String texto, Runnable desfazer, int feitos) {
+        com.google.android.material.snackbar.Snackbar aviso = Feedback.make(this, texto,
+                CustomListView.UNDO_DURATION_MS);
+        if (aviso == null) {
+            return;
+        }
+        TextView linhas = aviso.getView().findViewById(com.google.android.material.R.id.snackbar_text);
+        if (linhas != null) {
+            linhas.setMaxLines(5);
+        }
+        if (feitos > 0) {
+            aviso.setAction("Desfazer", v -> desfazer.run());
+        }
+        aviso.show();
+    }
+
+    private void desfazerExclusao(java.util.List<String> uuids) {
+        final Context app = getApplicationContext();
+        EM_MASSA.iniciar("Desfazendo…", () -> {
+            SQLiteDatabase db = banco(app);
+            ProductRepository repo = new ProductRepository(db);
+            EmMassa fim = new EmMassa("restore", uuids.size());
+            synchronized (DB_LOCK) {
+                fim.feitos = Lote.aplicar(db, uuids, uuid -> repo.restore(uuid) ? uuid : null);
+            }
+            return fim;
+        }, null);
+    }
+
+    private void desfazerAjuste(java.util.List<String> movimentos) {
+        final Context app = getApplicationContext();
+        EM_MASSA.iniciar("Desfazendo…", () -> {
+            SQLiteDatabase db = banco(app);
+            MovementRepository repo = new MovementRepository(db);
+            java.util.List<String> reais = new ArrayList<>(movimentos);
+            // Quem já estava em zero não mudou e não tem o que desfazer.
+            reais.removeAll(java.util.Collections.singleton(""));
+            EmMassa fim = new EmMassa("undo", reais.size());
+            synchronized (DB_LOCK) {
+                fim.feitos = Lote.aplicar(db, reais,
+                        uuid -> repo.cancel(uuid, "Ajuste em massa desfeito").success ? uuid : null);
+            }
+            return fim;
+        }, null);
     }
 
     /**
@@ -2463,7 +2618,8 @@ public class MainActivity extends BaseActivity {
     }
 
     private void showBulkInputDialog(String title, String message, String hint, int inputType,
-                                     String requiredMessage, java.util.function.Consumer<String> onApply) {
+                                     String requiredMessage, java.util.function.Function<String, String> invalido,
+                                     java.util.function.Consumer<String> onApply) {
         BulkField field = new BulkField(this, hint, inputType);
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(title)
@@ -2472,8 +2628,15 @@ public class MainActivity extends BaseActivity {
                 .setPositiveButton("Aplicar", null)
                 .setNegativeButton("Cancelar", null)
                 .show();
+        FormularioEmDialogo.proteger(dialog);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             if (!FormValidation.required(field.layout, requiredMessage)) {
+                return;
+            }
+            // O erro aparece no campo, com o diálogo aberto: fechar e avisar por
+            // baixo obrigava a marcar os produtos de novo.
+            String erro = invalido.apply(field.text());
+            if (!FormValidation.check(field.layout, erro != null, erro)) {
                 return;
             }
             dialog.dismiss();
@@ -2493,13 +2656,10 @@ public class MainActivity extends BaseActivity {
                         | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL,
                 "Informe a quantidade.",
                 value -> {
-                    double adjustment = CurrencyHelper.parseCurrency(value, Double.NaN);
-                    if (Double.isNaN(adjustment) || adjustment == 0) {
-                        Toast.makeText(this, "Quantidade inválida.", Toast.LENGTH_SHORT).show();
-                    } else {
-                        performBulkQuantityAdjustment(selectedProducts, adjustment);
-                    }
-                });
+                    double lido = CurrencyHelper.parseCurrency(value, Double.NaN);
+                    return Double.isNaN(lido) || lido == 0 ? "Digite um número diferente de zero, como +10 ou -5." : null;
+                },
+                value -> performBulkQuantityAdjustment(selectedProducts, CurrencyHelper.parseCurrency(value, 0)));
     }
     
     /**
@@ -2510,8 +2670,8 @@ public class MainActivity extends BaseActivity {
                 "A categoria abaixo substitui a atual em: " + listarNomes(selectedProducts) + ".",
                 "Categoria",
                 android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
-                "Informe a categoria.",
-                category -> performBulkCategoryUpdate(selectedProducts, category));
+                "Informe a categoria.", value -> null,
+                category -> performBulkFieldUpdate(selectedProducts, "category", category));
     }
     
     /**
@@ -2522,148 +2682,74 @@ public class MainActivity extends BaseActivity {
                 "O fornecedor abaixo substitui o atual em: " + listarNomes(selectedProducts) + ".",
                 "Fornecedor",
                 android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS,
-                "Informe o fornecedor.",
-                supplier -> performBulkSupplierUpdate(selectedProducts, supplier));
+                "Informe o fornecedor.", value -> null,
+                supplier -> performBulkFieldUpdate(selectedProducts, "supplier", supplier));
     }
     
     /**
      * Executa ajuste de quantidade em massa
      */
     private void performBulkQuantityAdjustment(java.util.List<String> products, double adjustment) {
-        // Verificar se o banco de dados está disponível
-        if (stock == null || !stock.isOpen()) {
-            Log.e("MainActivity", "Database is not available in performBulkQuantityAdjustment");
-            Toast.makeText(this, "Erro: Banco de dados não disponível", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        
-        int updated = 0;
-        ProductRepository repository = new ProductRepository(stock);
-        MovementRepository movements = new MovementRepository(stock);
-        final java.util.List<String> movementUuids = new ArrayList<>();
+        final Context app = getApplicationContext();
+        final String ajuste = (adjustment > 0 ? "+" : "") + CurrencyHelper.formatQuantity(adjustment);
         // Mesma nota em todas: o Histórico usa para oferecer "Estornar todos".
         final String loteNota = "Ajuste em massa " + new java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.getDefault()).format(new java.util.Date())
-                + " (" + (adjustment > 0 ? "+" : "") + CurrencyHelper.formatQuantity(adjustment) + ")";
-
-        for (String productName : products) {
-            try {
-                String uuid = repository.findUuidByName(productName);
-                if (uuid == null) {
-                    continue;
-                }
-
-                // O ajuste em massa passa pelo repositório de movimentações
-                // para que a mudança de saldo também vire um evento. Alterar a
-                // quantidade sem registrar o motivo é o que hoje impede
-                // reconstruir o estoque a partir do histórico.
-                double target = Math.max(0, repository.currentAmount(uuid) + adjustment);
-                MovementRepository.Result result = movements.setAbsolute(
-                        uuid, MovementRepository.AJUSTE, target, loteNota);
-                if (result.success) {
-                    updated++;
-                    if (result.movementUuid != null) {
-                        movementUuids.add(result.movementUuid);
+                + " (" + ajuste + ")";
+        EM_MASSA.iniciar("Ajustando " + Texto.plural(products.size(), "produto", "produtos") + "…", () -> {
+            SQLiteDatabase db = banco(app);
+            ProductRepository repository = new ProductRepository(db);
+            MovementRepository movements = new MovementRepository(db);
+            // Conjunto: se o lote recomeçar item a item, ninguém conta duas vezes.
+            java.util.Set<String> zerados = new java.util.HashSet<>();
+            EmMassa fim = new EmMassa("quantity", products.size());
+            fim.ajuste = ajuste;
+            fim.nomes = listarNomes(products);
+            fim.mostrar = products.isEmpty() ? null : products.get(0);
+            synchronized (DB_LOCK) {
+                fim.feitos = Lote.aplicar(db, products, name -> {
+                    String uuid = repository.findUuidByName(name);
+                    if (uuid == null) {
+                        return null;
                     }
-                }
-            } catch (Exception e) {
-                Log.e("MainActivity", "Error adjusting quantity for product: " + productName, e);
-            }
-        }
-        
-        if (!products.isEmpty()) {
-            // Mostra o primeiro produto alterado; antes a lista ficava onde estava.
-            pendingShowName = products.get(0);
-        }
-        Analytics.track(this, "bulk_edit.applied", Analytics.props("kind", "quantity", "count", updated));
-        updateList();
-        revealPendingProduct();
-        String resumo = (adjustment > 0 ? "+" : "") + CurrencyHelper.formatQuantity(adjustment)
-                + " em " + listarNomes(products) + ".";
-        com.google.android.material.snackbar.Snackbar undo = Feedback.make(this, resumo,
-                com.google.android.material.snackbar.Snackbar.LENGTH_LONG);
-        if (undo == null) {
-            return;
-        }
-        undo.setDuration(CustomListView.UNDO_DURATION_MS);
-        if (!movementUuids.isEmpty()) {
-            // Um erro de digitação (+50 em vez de +5) mexia em vários saldos de
-            // uma vez e reverter era um por um no Histórico.
-            undo.setAction("Desfazer", v -> {
-                int revertidos = 0;
-                synchronized (DB_LOCK) {
-                    MovementRepository repo = new MovementRepository(stock);
-                    for (String movementUuid : movementUuids) {
-                        if (repo.cancel(movementUuid, "Ajuste em massa desfeito").success) {
-                            revertidos++;
-                        }
+                    // O ajuste em massa passa pelo repositório de movimentações
+                    // para que a mudança de saldo também vire um evento. Alterar a
+                    // quantidade sem registrar o motivo é o que hoje impede
+                    // reconstruir o estoque a partir do histórico.
+                    double alvo = repository.currentAmount(uuid) + adjustment;
+                    MovementRepository.Result result = movements.setAbsolute(
+                            uuid, MovementRepository.AJUSTE, Math.max(0, alvo), loteNota);
+                    if (!result.success) {
+                        return null;
                     }
-                }
-                updateList();
-                Feedback.show(MainActivity.this, "Ajuste desfeito em " + revertidos
-                        + (revertidos == 1 ? " produto." : " produtos."));
-            });
-        }
-        undo.show();
-    }
-    
-    /**
-     * Executa atualização de categoria em massa
-     */
-    private void performBulkCategoryUpdate(java.util.List<String> products, String category) {
-        // Verificar se o banco de dados está disponível
-        if (stock == null || !stock.isOpen()) {
-            Log.e("MainActivity", "Database is not available in performBulkCategoryUpdate");
-            Toast.makeText(this, "Erro: Banco de dados não disponível", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        
-        int updated = 0;
-        ProductRepository repository = new ProductRepository(stock);
-        for (String productName : products) {
-            try {
-                String uuid = repository.findUuidByName(productName);
-                if (uuid == null) continue;
-                ContentValues values = new ContentValues();
-                values.put("category", category);
-                if (repository.update(uuid, values)) updated++;
-            } catch (Exception e) {
-                Log.e("MainActivity", "Error updating category for product: " + productName, e);
+                    if (alvo < 0) {
+                        zerados.add(uuid);
+                    }
+                    return result.movementUuid == null ? "" : result.movementUuid;
+                });
             }
-        }
-        Analytics.track(this, "bulk_edit.applied", Analytics.props("kind", "category", "count", updated));
-        
-        updateList();
-        Feedback.show(this, getString(R.string.bulk_edit_success, Texto.plural(updated, "produto", "produtos")));
+            fim.zerados = zerados.size();
+            return fim;
+        }, null);
     }
-    
-    /**
-     * Executa atualização de fornecedor em massa
-     */
-    private void performBulkSupplierUpdate(java.util.List<String> products, String supplier) {
-        // Verificar se o banco de dados está disponível
-        if (stock == null || !stock.isOpen()) {
-            Log.e("MainActivity", "Database is not available in performBulkSupplierUpdate");
-            Toast.makeText(this, "Erro: Banco de dados não disponível", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        
-        int updated = 0;
-        ProductRepository repository = new ProductRepository(stock);
-        for (String productName : products) {
-            try {
-                String uuid = repository.findUuidByName(productName);
-                if (uuid == null) continue;
-                ContentValues values = new ContentValues();
-                values.put("supplier", supplier);
-                if (repository.update(uuid, values)) updated++;
-            } catch (Exception e) {
-                Log.e("MainActivity", "Error updating supplier for product: " + productName, e);
+
+    /** Categoria ou fornecedor em massa. */
+    private void performBulkFieldUpdate(java.util.List<String> products, String coluna, String valor) {
+        final Context app = getApplicationContext();
+        EM_MASSA.iniciar("Alterando " + Texto.plural(products.size(), "produto", "produtos") + "…", () -> {
+            SQLiteDatabase db = banco(app);
+            ProductRepository repository = new ProductRepository(db);
+            EmMassa fim = new EmMassa(coluna, products.size());
+            synchronized (DB_LOCK) {
+                fim.feitos = Lote.aplicar(db, products, name -> {
+                    String uuid = repository.findUuidByName(name);
+                    if (uuid == null) return null;
+                    ContentValues values = new ContentValues();
+                    values.put(coluna, valor);
+                    return repository.update(uuid, values) ? uuid : null;
+                });
             }
-        }
-        
-        Analytics.track(this, "bulk_edit.applied", Analytics.props("kind", "supplier", "count", updated));
-        updateList();
-        Feedback.show(this, getString(R.string.bulk_edit_success, Texto.plural(updated, "produto", "produtos")));
+            return fim;
+        }, null);
     }
 
     private void flattenSearchViewPadding(SearchView searchView) {

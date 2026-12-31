@@ -107,26 +107,28 @@ public final class LocalDb extends SQLiteOpenHelper {
      * {@code isOpen()} devolve falso e as operações passam a ser recusadas.
      * Feche apenas os cursores.
      */
-    public static SQLiteDatabase open(Context context) {
+    public static synchronized SQLiteDatabase open(Context context) {
+        // Sincronizado até o fim da abertura: durante a troca do arquivo
+        // (trocarArquivo) ninguém pode reabrir o banco que está saindo.
         return helper(context).getWritableDatabase();
     }
 
     /**
-     * Fecha a conexão compartilhada para que o arquivo do banco possa ser
-     * trocado no disco.
+     * Põe {@code novo} no lugar do banco: fecha a conexão compartilhada, troca
+     * o arquivo de uma vez e deixa a próxima {@link #open} abrir o novo.
      *
      * A única exceção à regra de nunca fechar a conexão, e existe para a
-     * restauração de cópia: sobrescrever o arquivo com a conexão aberta deixa
-     * o app lendo páginas de um banco que não existe mais. Quem chama precisa
-     * garantir que o app seja reiniciado logo em seguida — qualquer referência
-     * guardada por uma tela (a começar por {@code MainActivity.stock}) aponta
-     * para a conexão que acabou de ser fechada.
+     * restauração de cópia. Se a troca falhar, o arquivo antigo continua no
+     * lugar, inteiro. Qualquer referência guardada por uma tela (a começar por
+     * {@code MainActivity.stock}) aponta para a conexão fechada e precisa ser
+     * renovada em seguida.
      */
-    public static synchronized void closeForFileSwap() {
+    static synchronized void trocarArquivo(Context context, java.io.File novo) throws java.io.IOException {
         if (instance != null) {
             instance.close();
             instance = null;
         }
+        TrocaDeArquivo.trocar(novo, context.getDatabasePath(DATABASE_NAME));
     }
 
     @Override

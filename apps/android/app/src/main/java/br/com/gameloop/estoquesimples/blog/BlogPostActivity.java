@@ -1,5 +1,6 @@
 package br.com.gameloop.estoquesimples.blog;
 
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -9,13 +10,13 @@ import android.view.MenuItem;
 import android.view.View;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import br.com.gameloop.estoquesimples.BaseActivity;
-import br.com.gameloop.estoquesimples.ConnectivityPrompt;
 import br.com.gameloop.estoquesimples.R;
+import br.com.gameloop.estoquesimples.Tela;
 import br.com.gameloop.estoquesimples.AccountActivity;
 import br.com.gameloop.estoquesimples.analytics.Analytics;
 import br.com.gameloop.estoquesimples.sync.SessionManager;
@@ -26,7 +27,7 @@ public class BlogPostActivity extends BaseActivity {
 
     public static final String EXTRA_SLUG = "br.com.gameloop.estoquesimples.BLOG_SLUG";
 
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService executor = Tela.executor();
     private BlogClient.Post post;
 
     public static void open(Context context, String slug) {
@@ -43,7 +44,12 @@ public class BlogPostActivity extends BaseActivity {
         }
         findViewById(R.id.postShare).setOnClickListener(v -> share());
         findViewById(R.id.postOpenWeb).setOnClickListener(v -> {
-            if (post != null) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(post.url)));
+            if (post == null) return;
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(post.url)));
+            } catch (ActivityNotFoundException e) {
+                Toast.makeText(this, "Nenhum navegador encontrado neste aparelho.", Toast.LENGTH_LONG).show();
+            }
         });
         findViewById(R.id.postRetry).setOnClickListener(v -> load());
         findViewById(R.id.postLockedButton).setOnClickListener(v -> startActivity(AccountActivity.criarConta(this, "blog")));
@@ -82,7 +88,7 @@ public class BlogPostActivity extends BaseActivity {
                 }
                 BlogClient.Post loaded = new BlogClient().get(slug, token);
                 runOnUiThread(() -> {
-                    if (isFinishing()) return;
+                    if (!Tela.viva(this)) return;
                     post = loaded;
                     progress.setVisibility(View.GONE);
                     content.setVisibility(View.VISIBLE);
@@ -99,18 +105,20 @@ public class BlogPostActivity extends BaseActivity {
                 });
             } catch (ApiException e) {
                 runOnUiThread(() -> {
-                    if (isFinishing()) return;
+                    if (!Tela.viva(this)) return;
                     progress.setVisibility(View.GONE);
                     error.setVisibility(View.VISIBLE);
                     ((TextView) findViewById(R.id.postErrorText)).setText(e.getStatusCode() == 404
                             ? "Este post não está mais disponível."
                             : "Não foi possível carregar o post. Confira a internet e tente de novo.");
-                    ConnectivityPrompt.report(this, e, this::load);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
+                    if (!Tela.viva(this)) return;
                     progress.setVisibility(View.GONE);
                     error.setVisibility(View.VISIBLE);
+                    ((TextView) findViewById(R.id.postErrorText))
+                            .setText("Não foi possível carregar o post. Tente de novo.");
                 });
             }
         });

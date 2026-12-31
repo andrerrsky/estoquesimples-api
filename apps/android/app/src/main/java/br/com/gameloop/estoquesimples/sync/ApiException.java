@@ -140,6 +140,35 @@ public class ApiException extends Exception {
         return EMAIL_NAO_CONFIRMADO.equals(code);
     }
 
+    /**
+     * Mensagem para algo que a pessoa acabou de pedir (convidar, entrar, enviar).
+     *
+     * {@link #userMessage()} fala pela sincronização, que tenta de novo sozinha.
+     * Numa ação manual isso não acontece: quem lia "vamos tentar de novo
+     * automaticamente" ficava esperando um convite que nunca saía.
+     */
+    public String actionMessage() {
+        if (SEM_REDE.equals(code)) {
+            return "Não foi possível falar com o servidor. Confira a internet e tente de novo.";
+        }
+        if (BILLING_INDISPONIVEL.equals(code)) {
+            return "Não foi possível confirmar a assinatura agora. Tente de novo em instantes.";
+        }
+        if (needsReauth() && !isAccountBlocked() && !"AUTH_TOKEN_INVALID".equals(code)) {
+            return "Sua sessão terminou. Entre de novo para continuar.";
+        }
+        if (statusCode >= 500) {
+            return "O servidor está indisponível no momento. Tente de novo em instantes.";
+        }
+        if (statusCode == 429) {
+            return "Muitas tentativas seguidas. Espere um pouco e tente de novo.";
+        }
+        String message = userMessage();
+        return "Não foi possível sincronizar agora.".equals(message)
+                ? "Não foi possível concluir agora. Tente de novo."
+                : message;
+    }
+
     /** Mensagem pronta para exibição, sem jargão de protocolo. */
     public String userMessage() {
         if (isAccountBlocked()) {

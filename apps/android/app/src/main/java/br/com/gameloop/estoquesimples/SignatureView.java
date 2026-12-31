@@ -42,6 +42,10 @@ final class SignatureView extends View {
         linha.setColor(ContextCompat.getColor(context, R.color.color_disabled));
     }
 
+    int tracos() {
+        return signature.strokes().size();
+    }
+
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
         int largura = MeasureSpec.getSize(widthSpec);

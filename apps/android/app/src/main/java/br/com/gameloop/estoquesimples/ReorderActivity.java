@@ -7,7 +7,6 @@ import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
-import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -41,8 +40,6 @@ import br.com.gameloop.estoquesimples.sync.SessionManager;
  */
 public class ReorderActivity extends BaseActivity {
 
-    private static final String TAG = "ReorderActivity";
-
     /**
      * Teto de itens na tela. A lista é montada com views simples, e um estoque
      * com milhares de produtos zerados (planilha importada sem quantidade)
@@ -57,9 +54,26 @@ public class ReorderActivity extends BaseActivity {
         context.startActivity(intent);
     }
 
+    /** A lista pronta para a tela, lida fora da thread dela. */
+    private static final class Lista {
+        Map<String, List<ReorderPlanner.Item>> grupos;
+        int mostrados;
+        int deFora;
+        String empresa;
+    }
+
+    private static final String ESTADO_NOMES = "itens";
+    private static final String ESTADO_QUANTIDADES = "quantidades";
+    private static final String ESTADO_MARCADOS = "marcados";
+
     private LinearLayout container;
-    private int totalFound;
+    private Carga carga;
+    private EmPartes emPartes;
     private Map<String, List<ReorderPlanner.Item>> groups;
+    private String empresa;
+    /** Quantidades e marcações de antes de girar, até a lista ser lida. */
+    private Bundle antes;
+    private boolean jaVista;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -70,16 +84,84 @@ public class ReorderActivity extends BaseActivity {
             getSupportActionBar().setTitle("Lista de reposição");
         }
         container = findViewById(R.id.reorderContainer);
-        String origem = getIntent() != null ? getIntent().getStringExtra("origem") : null;
+        emPartes = new EmPartes(this, (android.widget.ScrollView) container.getParent());
+        if (savedInstanceState != null) {
+            emPartes.rolarPara(savedInstanceState.getInt("rolagem"));
+        }
+        antes = savedInstanceState;
+        jaVista = savedInstanceState != null;
+        carga = new Carga(this, container);
+        final Context app = getApplicationContext();
+        carga.pedir(() -> ler(app), this::mostrar);
+    }
 
-        List<ReorderPlanner.Item> items = ReorderPlanner.mostUrgent(loadItems(), MAX_ITEMS);
-        hiddenItems = Math.max(0, totalFound - items.size());
-        groups = ReorderPlanner.bySupplier(items);
-        Analytics.track(this, "reorder.viewed", Analytics.props(
-                "origin", origem == null ? "menu" : origem,
-                "items", items.size(),
-                "suppliers", groups.size()));
+    private void mostrar(Lista lista) {
+        groups = lista.grupos;
+        hiddenItems = lista.deFora;
+        empresa = lista.empresa;
+        recuperar();
+        if (!jaVista) {
+            jaVista = true;
+            String origem = getIntent() != null ? getIntent().getStringExtra("origem") : null;
+            Analytics.track(this, "reorder.viewed", Analytics.props(
+                    "origin", origem == null ? "menu" : origem,
+                    "items", lista.mostrados,
+                    "suppliers", groups.size()));
+        }
         render();
+    }
+
+    private static String chave(ReorderPlanner.Item item) {
+        return item.uuid;
+    }
+
+    @Override
+    protected void onSaveInstanceState(@androidx.annotation.NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt("rolagem", emPartes.altura());
+        if (groups == null) {
+            if (antes != null) {
+                outState.putStringArrayList(ESTADO_NOMES, antes.getStringArrayList(ESTADO_NOMES));
+                outState.putDoubleArray(ESTADO_QUANTIDADES, antes.getDoubleArray(ESTADO_QUANTIDADES));
+                outState.putBooleanArray(ESTADO_MARCADOS, antes.getBooleanArray(ESTADO_MARCADOS));
+            }
+            return;
+        }
+        List<ReorderPlanner.Item> todos = new ArrayList<>();
+        for (List<ReorderPlanner.Item> lista : groups.values()) todos.addAll(lista);
+        ArrayList<String> nomes = new ArrayList<>();
+        double[] quantidades = new double[todos.size()];
+        boolean[] marcados = new boolean[todos.size()];
+        for (int i = 0; i < quantidades.length; i++) {
+            nomes.add(chave(todos.get(i)));
+            quantidades[i] = todos.get(i).quantity;
+            marcados[i] = todos.get(i).selected;
+        }
+        outState.putStringArrayList(ESTADO_NOMES, nomes);
+        outState.putDoubleArray(ESTADO_QUANTIDADES, quantidades);
+        outState.putBooleanArray(ESTADO_MARCADOS, marcados);
+    }
+
+    private void recuperar() {
+        Bundle estado = antes;
+        antes = null;
+        List<String> nomes = estado == null ? null : estado.getStringArrayList(ESTADO_NOMES);
+        double[] quantidades = estado == null ? null : estado.getDoubleArray(ESTADO_QUANTIDADES);
+        boolean[] marcados = estado == null ? null : estado.getBooleanArray(ESTADO_MARCADOS);
+        if (nomes == null || quantidades == null || marcados == null) {
+            return;
+        }
+        Map<String, Integer> onde = new java.util.HashMap<>();
+        for (int i = 0; i < nomes.size(); i++) onde.put(nomes.get(i), i);
+        for (List<ReorderPlanner.Item> lista : groups.values()) {
+            for (ReorderPlanner.Item item : lista) {
+                Integer i = onde.get(chave(item));
+                if (i != null && i < quantidades.length && i < marcados.length) {
+                    item.quantity = quantidades[i];
+                    item.selected = marcados[i];
+                }
+            }
+        }
     }
 
     @Override
@@ -88,31 +170,31 @@ public class ReorderActivity extends BaseActivity {
         return true;
     }
 
-    private List<ReorderPlanner.Item> loadItems() {
+    private static Lista ler(Context app) {
         List<ReorderPlanner.Item> items = new ArrayList<>();
-        if (!ensureDatabaseAvailable()) {
-            return items;
-        }
-        Cursor c = null;
-        try {
-            c = MainActivity.stock.rawQuery(
-                    "SELECT name, unit, amount, min_stock, supplier FROM " + LocalDb.TABLE_PRODUCTS
-                            + " WHERE " + LocalDb.ACTIVE_PRODUCTS,
-                    null);
+        try (Cursor c = MainActivity.banco(app).rawQuery(
+                "SELECT name, unit, amount, min_stock, supplier, uuid FROM " + LocalDb.TABLE_PRODUCTS
+                        + " WHERE " + LocalDb.ACTIVE_PRODUCTS,
+                null)) {
             while (c.moveToNext()) {
                 double amount = CurrencyHelper.parseCurrency(c.getString(2), 0);
                 double min = CurrencyHelper.parseCurrency(c.getString(3), 0);
                 if (ReorderPlanner.needsReorder(amount, min)) {
-                    items.add(new ReorderPlanner.Item(c.getString(0), c.getString(1), amount, min, c.getString(4)));
+                    ReorderPlanner.Item item =
+                            new ReorderPlanner.Item(c.getString(0), c.getString(1), amount, min, c.getString(4));
+                    item.uuid = c.getString(5);
+                    items.add(item);
                 }
             }
-            totalFound = items.size();
-        } catch (Exception e) {
-            Log.e(TAG, "falha ao montar a lista de reposição", e);
-        } finally {
-            LocalDb.closeQuietly(c);
         }
-        return items;
+        List<ReorderPlanner.Item> urgentes = ReorderPlanner.mostUrgent(items, MAX_ITEMS);
+        Lista lista = new Lista();
+        lista.mostrados = urgentes.size();
+        lista.deFora = Math.max(0, items.size() - urgentes.size());
+        lista.grupos = ReorderPlanner.bySupplier(urgentes);
+        // Aqui, e não no botão de enviar: abrir a sessão pode demorar.
+        lista.empresa = SessionManager.get(app).workspaceName();
+        return lista;
     }
 
     private void render() {
@@ -136,10 +218,21 @@ public class ReorderActivity extends BaseActivity {
                 R.style.TextAppearance_Estoque_Supporting);
         container.addView(resumo);
 
+        // Cada passo acrescenta uma linha (ou abre e fecha o cartão): centenas
+        // de campos de uma vez travavam a abertura por segundos.
+        List<Runnable> passos = new ArrayList<>();
         for (Map.Entry<String, List<ReorderPlanner.Item>> grupo : groups.entrySet()) {
-            container.addView(supplierCard(grupo.getKey(), grupo.getValue()));
+            LinearLayout card = supplierCard(grupo.getKey());
+            passos.add(() -> container.addView(card));
+            for (ReorderPlanner.Item item : grupo.getValue()) {
+                passos.add(() -> card.addView(itemRow(item)));
+            }
+            passos.add(() -> card.addView(botaoEnviar(grupo.getKey(), grupo.getValue())));
         }
+        emPartes.montar(passos.size(), i -> passos.get(i).run(), this::botaoTodos);
+    }
 
+    private void botaoTodos() {
         Button todos = new Button(this, null, 0, R.style.Widget_Estoque_Button_Secondary);
         todos.setText("Compartilhar a lista completa");
         todos.setAllCaps(false);
@@ -151,7 +244,7 @@ public class ReorderActivity extends BaseActivity {
         container.addView(todos);
     }
 
-    private View supplierCard(String supplier, List<ReorderPlanner.Item> items) {
+    private LinearLayout supplierCard(String supplier) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackgroundResource(R.drawable.bg_surface);
@@ -161,13 +254,11 @@ public class ReorderActivity extends BaseActivity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         params.topMargin = dp(12);
         card.setLayoutParams(params);
-
         card.addView(text(supplier, R.style.TextAppearance_Estoque_Title));
+        return card;
+    }
 
-        for (ReorderPlanner.Item item : items) {
-            card.addView(itemRow(item));
-        }
-
+    private View botaoEnviar(String supplier, List<ReorderPlanner.Item> items) {
         Button enviar = new Button(this, null, 0, R.style.Widget_Estoque_Button_Primary);
         enviar.setText(ReorderPlanner.SEM_FORNECEDOR.equals(supplier)
                 ? "Enviar lista pelo WhatsApp" : "Enviar pedido pelo WhatsApp");
@@ -177,16 +268,14 @@ public class ReorderActivity extends BaseActivity {
         lp.topMargin = dp(12);
         enviar.setLayoutParams(lp);
         enviar.setOnClickListener(v -> {
-            String nome = SessionManager.get(this).workspaceName();
-            String mensagem = ReorderPlanner.message(supplier, items, nome);
+            String mensagem = ReorderPlanner.message(supplier, items, empresa);
             if (mensagem == null) {
                 Toast.makeText(this, "Marque ao menos um produto.", Toast.LENGTH_SHORT).show();
                 return;
             }
             share(mensagem, "fornecedor");
         });
-        card.addView(enviar);
-        return card;
+        return enviar;
     }
 
     private View itemRow(ReorderPlanner.Item item) {
@@ -210,7 +299,10 @@ public class ReorderActivity extends BaseActivity {
         EditText qtd = new EditText(this);
         qtd.setText(ReorderPlanner.formatQuantity(item.quantity));
         qtd.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        FormValidation.aceitarDecimal(qtd, false);
         qtd.setSelectAllOnFocus(true);
+        // A tela devolve as quantidades pelos itens (ver recuperar).
+        qtd.setSaveEnabled(false);
         qtd.setMinEms(3);
         qtd.setGravity(Gravity.END);
         qtd.setContentDescription("Quantidade a pedir de " + item.name);
@@ -255,22 +347,5 @@ public class ReorderActivity extends BaseActivity {
     private int dp(int value) {
         return Math.round(TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics()));
-    }
-
-    private boolean ensureDatabaseAvailable() {
-        try {
-            if (MainActivity.stock != null && MainActivity.stock.isOpen()) {
-                return true;
-            }
-            if (MainActivity.instance != null) {
-                MainActivity.instance.openOrCreateDB();
-                return MainActivity.stock != null && MainActivity.stock.isOpen();
-            }
-            MainActivity.stock = LocalDb.open(this);
-            return MainActivity.stock != null && MainActivity.stock.isOpen();
-        } catch (Exception e) {
-            Log.e(TAG, "banco indisponível", e);
-            return false;
-        }
     }
 }

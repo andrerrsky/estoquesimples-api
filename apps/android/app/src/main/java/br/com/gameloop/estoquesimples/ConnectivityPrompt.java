@@ -9,7 +9,7 @@ import br.com.gameloop.estoquesimples.sync.ApiException;
 /**
  * Aviso quando a chamada não consegue falar com o servidor.
  *
- * O spinner de quem chamou já foi desligado. "Tentar novamente" repete a ação,
+ * O spinner de quem chamou já foi desligado. "Tentar de novo" repete a ação,
  * que por sua vez volta a fazer as duas tentativas do cliente HTTP.
  */
 public final class ConnectivityPrompt {
@@ -31,14 +31,14 @@ public final class ConnectivityPrompt {
     }
 
     public static void show(Activity activity, Runnable onRetry) {
-        if (activity == null || activity.isFinishing()) {
+        if (!Tela.viva(activity)) {
             return;
         }
         new AlertDialog.Builder(activity)
                 .setTitle("Sem conexão")
-                .setMessage("O dispositivo parece estar com problemas de conectividade.")
-                .setPositiveButton("Tentar novamente", (dialog, which) -> {
-                    if (onRetry != null) {
+                .setMessage("Não conseguimos falar com o servidor. Confira a internet e tente de novo.")
+                .setPositiveButton("Tentar de novo", (dialog, which) -> {
+                    if (onRetry != null && Tela.viva(activity)) {
                         onRetry.run();
                     }
                 })
@@ -51,19 +51,19 @@ public final class ConnectivityPrompt {
      * Fechar deixa a sessão como está.
      */
     public static void showLogout(Activity activity, Runnable onRetry, Runnable onLeaveAnyway) {
-        if (activity == null || activity.isFinishing()) {
+        if (!Tela.viva(activity)) {
             return;
         }
         new AlertDialog.Builder(activity)
                 .setTitle("Sem conexão")
-                .setMessage("O dispositivo parece estar com problemas de conectividade.")
-                .setPositiveButton("Tentar novamente", (dialog, which) -> {
-                    if (onRetry != null) {
+                .setMessage("Não conseguimos falar com o servidor. Confira a internet e tente de novo.")
+                .setPositiveButton("Tentar de novo", (dialog, which) -> {
+                    if (onRetry != null && Tela.viva(activity)) {
                         onRetry.run();
                     }
                 })
                 .setNegativeButton("Sair mesmo assim", (dialog, which) -> {
-                    if (onLeaveAnyway != null) {
+                    if (onLeaveAnyway != null && Tela.viva(activity)) {
                         onLeaveAnyway.run();
                     }
                 })

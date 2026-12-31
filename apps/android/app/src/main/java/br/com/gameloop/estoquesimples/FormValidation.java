@@ -49,18 +49,23 @@ public final class FormValidation {
             boolean numerico = (inputType & android.text.InputType.TYPE_MASK_CLASS)
                     == android.text.InputType.TYPE_CLASS_NUMBER;
             if (numerico && (inputType & android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL) != 0) {
-                // Brasileiro digita "1,5". Com o inputType numérico puro o
-                // teclado ignorava a vírgula e "1,5" virava "15" — um erro de
-                // estoque silencioso. Mesmo tratamento dos campos do cadastro.
-                boolean signed = (inputType & android.text.InputType.TYPE_NUMBER_FLAG_SIGNED) != 0;
-                field.setKeyListener(android.text.method.DigitsKeyListener.getInstance(
-                        signed ? "0123456789.,-" : "0123456789.,"));
+                aceitarDecimal(field, (inputType & android.text.InputType.TYPE_NUMBER_FLAG_SIGNED) != 0);
             }
         }
 
         layout.addView(field);
         container.addView(layout);
         return layout;
+    }
+
+    /**
+     * Brasileiro digita "1,5". Com o inputType numérico puro o teclado ignorava
+     * a vírgula e "1,5" virava "15" — um erro de estoque silencioso. Todo campo
+     * de quantidade montado no código passa por aqui.
+     */
+    public static void aceitarDecimal(android.widget.EditText campo, boolean negativo) {
+        campo.setKeyListener(android.text.method.DigitsKeyListener.getInstance(
+                negativo ? "0123456789.,-" : "0123456789.,"));
     }
 
     /** Erro se o campo estiver vazio (ou só espaços). */
@@ -117,18 +122,16 @@ public final class FormValidation {
     }
 
     /**
-     * Rola suavemente até o primeiro campo da lista que estiver com erro
-     * ativo. Sem efeito se nenhum estiver com erro.
+     * Leva o cursor e a rolagem ao primeiro campo da lista que estiver com
+     * erro ativo. Sem efeito se nenhum estiver com erro.
      *
      * A posição é calculada em coordenadas de janela (não soma
      * {@code getTop()} manualmente subindo a árvore) porque os campos ficam
      * aninhados em cartões dentro do ScrollView, e a profundidade varia de
      * tela para tela.
      *
-     * Não foca o campo: focar reabriria o teclado, que encolhe a área
-     * visível do ScrollView e desalinha a rolagem calculada aqui (o alvo
-     * fica na posição de antes do teclado aparecer). A borda e a mensagem
-     * vermelhas já deixam claro qual campo precisa de atenção.
+     * O teclado que abre com o foco encolhe a área visível; por isso a rolagem
+     * é refeita depois que ele termina de subir.
      */
     public static void focusFirstError(ScrollView scrollView, TextInputLayout... layoutsInOrder) {
         if (scrollView == null) return;
@@ -142,28 +145,45 @@ public final class FormValidation {
         }
         if (firstError == null) return;
 
-        hideKeyboard(scrollView);
-
         final TextInputLayout target = firstError;
-        scrollView.post(() -> {
-            int[] fieldLocation = new int[2];
-            int[] scrollLocation = new int[2];
-            target.getLocationInWindow(fieldLocation);
-            scrollView.getLocationInWindow(scrollLocation);
+        final android.widget.EditText field = target.getEditText();
+        // Lista de opções (unidade) não abre teclado: só a rolagem e o foco.
+        boolean digita = field != null && field.getInputType() != android.text.InputType.TYPE_NULL;
+        if (!digita) {
+            hideKeyboard(scrollView);
+        }
+        if (field != null) {
+            field.requestFocus();
+            if (digita) {
+                InputMethodManager imm = (InputMethodManager)
+                        field.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) {
+                    imm.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT);
+                }
+            }
+        }
+        scrollView.post(() -> rolarAte(scrollView, target));
+        scrollView.postDelayed(() -> rolarAte(scrollView, target), 350);
+    }
 
-            int offsetDp = 16;
-            float density = scrollView.getResources().getDisplayMetrics().density;
-            // O ScrollView das telas de formulário começa atrás da ActionBar
-            // e recebe a altura dela como paddingTop (fitsSystemWindows).
-            // Sem descontar esse padding, o campo era rolado para debaixo da
-            // barra: só a mensagem vermelha ficava visível.
-            int targetY = scrollView.getScrollY()
-                    + (fieldLocation[1] - scrollLocation[1])
-                    - scrollView.getPaddingTop()
-                    - Math.round(offsetDp * density);
+    private static void rolarAte(ScrollView scrollView, View target) {
+        int[] fieldLocation = new int[2];
+        int[] scrollLocation = new int[2];
+        target.getLocationInWindow(fieldLocation);
+        scrollView.getLocationInWindow(scrollLocation);
 
-            scrollView.smoothScrollTo(0, Math.max(0, targetY));
-        });
+        int offsetDp = 16;
+        float density = scrollView.getResources().getDisplayMetrics().density;
+        // O ScrollView das telas de formulário começa atrás da ActionBar
+        // e recebe a altura dela como paddingTop (fitsSystemWindows).
+        // Sem descontar esse padding, o campo era rolado para debaixo da
+        // barra: só a mensagem vermelha ficava visível.
+        int targetY = scrollView.getScrollY()
+                + (fieldLocation[1] - scrollLocation[1])
+                - scrollView.getPaddingTop()
+                - Math.round(offsetDp * density);
+
+        scrollView.smoothScrollTo(0, Math.max(0, targetY));
     }
 
     private static void hideKeyboard(View anyView) {

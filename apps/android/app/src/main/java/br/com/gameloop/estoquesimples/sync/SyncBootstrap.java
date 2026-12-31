@@ -20,10 +20,10 @@ import br.com.gameloop.estoquesimples.data.SyncMeta;
  * antes da primeira alteração do usuário, senão uma edição feita nos primeiros
  * segundos do app não seria enfileirada e nunca chegaria à nuvem.
  *
- * Enquanto a decisão não é tomada, o interruptor fica desligado. Errar para o
- * lado de não enfileirar é recuperável — a sincronização seguinte reenvia o
- * estado atual do registro. Errar para o outro lado encheria a fila de
- * operações de um usuário que nem tem conta.
+ * Até a rede responder, vale o que está guardado no aparelho (sessão, empresa
+ * e a última configuração): a primeira gravação pergunta e já fica na fila.
+ * Não enfileirar não se recupera sozinho; sobra só a conferência de saldo, que
+ * roda de tempos em tempos. Quem não tem conta continua sem fila.
  */
 public final class SyncBootstrap {
 
@@ -32,8 +32,14 @@ public final class SyncBootstrap {
     private SyncBootstrap() {
     }
 
-    public static void start(Context context) {
+    /**
+     * Liga a fila de saída a este processo, sem rede e sem espera. Toda tela
+     * chama: o app pode renascer em qualquer uma delas.
+     */
+    public static void prepararFila(Context context) {
         Context appContext = context.getApplicationContext();
+        SyncGate.setDecisor(() -> queueActive(
+                appContext, new RemoteConfig(appContext), SessionManager.get(appContext)));
 
         // Toda gravação que vira operação na fila pede uma sincronização
         // logo em seguida, e o ícone da barra passa a mostrar quantas esperam.
@@ -45,6 +51,11 @@ public final class SyncBootstrap {
                 SyncScheduler.syncSoon(appContext);
             }
         });
+    }
+
+    public static void start(Context context) {
+        Context appContext = context.getApplicationContext();
+        prepararFila(appContext);
 
         // Uma thread avulsa e não o WorkManager: isto precisa terminar em
         // segundos, e agendar trabalho para decidir se há trabalho seria dar
@@ -82,8 +93,9 @@ public final class SyncBootstrap {
                     Log.d(TAG, "sincronização inativa nesta abertura");
                 }
             } catch (Exception e) {
+                // A fila fica como estava: desligá-la aqui deixaria de anotar
+                // o que a pessoa gravasse até a próxima abertura.
                 Log.e(TAG, "falha ao inicializar a sincronização", e);
-                SyncGate.setActive(false);
             }
         });
     }

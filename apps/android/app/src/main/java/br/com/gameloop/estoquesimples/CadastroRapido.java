@@ -3,6 +3,8 @@ package br.com.gameloop.estoquesimples;
 import android.content.Context;
 import android.content.Intent;
 
+import java.util.function.Consumer;
+
 import br.com.gameloop.estoquesimples.sync.RemoteConfig;
 import br.com.gameloop.estoquesimples.sync.SessionManager;
 
@@ -76,6 +78,25 @@ public final class CadastroRapido {
 
     static void escolher(Context context, String modo) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(MODO, modo).apply();
+    }
+
+    /**
+     * O mesmo, sem travar a tela: o sorteio usa o identificador da sessão, que
+     * na abertura fria do app ainda pode estar esperando o Keystore.
+     *
+     * @param produtos quantos a lista tem; negativo manda contar no banco
+     */
+    static void abrir(Carga carga, Context context, int produtos, String origem, Consumer<Intent> abrir) {
+        if (produtos >= 0 && SessionManager.peek() != null) {
+            abrir.accept(abrir(context, produtos, origem));
+            return;
+        }
+        Context app = context.getApplicationContext();
+        carga.pedir(() -> {
+            SessionManager.get(app);
+            return abrir(app, produtos >= 0 ? produtos : MainActivity.produtosAtivos(app), origem);
+        }, abrir, () -> abrir.accept(new Intent(context, AddActivity.class)
+                .putExtra(AddActivity.EXTRA_ORIGEM, origem)));
     }
 
     /** A tela que o "Novo" deve abrir agora. */

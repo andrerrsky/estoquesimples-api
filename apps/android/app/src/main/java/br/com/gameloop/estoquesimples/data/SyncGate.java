@@ -30,6 +30,10 @@ public final class SyncGate {
 
     private static volatile boolean active;
 
+    /** Alguém que conhece sessão e configuração já respondeu neste processo? */
+    private static volatile boolean decidido;
+    private static volatile java.util.concurrent.Callable<Boolean> decisor;
+
     /**
      * Marcada apenas na thread que está gravando o que chegou do servidor.
      *
@@ -74,6 +78,31 @@ public final class SyncGate {
 
     public static void setActive(boolean value) {
         active = value;
+        decidido = true;
+    }
+
+    /**
+     * Quem responde na primeira gravação, se ninguém respondeu antes.
+     *
+     * O processo pode renascer direto numa tela do meio (o Android encerra o
+     * app em segundo plano e restaura só a de cima), e na abertura normal a
+     * decisão esperava a rede. Nos dois casos o que se gravava com o
+     * interruptor ainda sem resposta nunca entrava na fila.
+     */
+    public static void setDecisor(java.util.concurrent.Callable<Boolean> quem) {
+        decisor = quem;
+    }
+
+    private static void decidirSeFalta() {
+        java.util.concurrent.Callable<Boolean> quem = decisor;
+        if (decidido || quem == null) {
+            return;
+        }
+        try {
+            setActive(quem.call());
+        } catch (Exception semResposta) {
+            // Continua sem decisão: a próxima gravação pergunta de novo.
+        }
     }
 
     /**
@@ -101,6 +130,10 @@ public final class SyncGate {
      * configurado para sincronizar vira, sem exceção.
      */
     public static boolean shouldEnqueue() {
-        return active && !isApplyingRemote();
+        if (isApplyingRemote()) {
+            return false;
+        }
+        decidirSeFalta();
+        return active;
     }
 }

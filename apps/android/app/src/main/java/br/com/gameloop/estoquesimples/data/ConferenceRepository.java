@@ -106,7 +106,12 @@ public final class ConferenceRepository {
         return new Session(uuid, now, 0L, scopeType, scopeValue, STATUS_OPEN);
     }
 
-    /** A conferência em aberto, se houver. Só pode haver uma por vez. */
+    /**
+     * A conferência em aberto, se houver. Só pode haver uma por vez.
+     *
+     * Erro de leitura sai como exceção, aqui e nas outras listagens: tratado
+     * como "nenhuma", a pessoa começaria outra contagem por cima da dela.
+     */
     public Session openSession() {
         Cursor cursor = null;
         try {
@@ -114,9 +119,6 @@ public final class ConferenceRepository {
                     null, "status=?", new String[]{STATUS_OPEN},
                     null, null, "started_at DESC", "1");
             return cursor.moveToFirst() ? readSession(cursor) : null;
-        } catch (Exception e) {
-            Log.e(TAG, "falha ao ler conferência aberta", e);
-            return null;
         } finally {
             close(cursor);
         }
@@ -179,9 +181,6 @@ public final class ConferenceRepository {
                             + " WHERE status=? AND finished_at >= ?",
                     new String[]{STATUS_FINISHED, String.valueOf(start.getTimeInMillis())});
             return cursor.moveToFirst() ? cursor.getInt(0) : 0;
-        } catch (Exception e) {
-            Log.e(TAG, "falha ao contar conferências do mês", e);
-            return 0;
         } finally {
             close(cursor);
         }
@@ -215,6 +214,11 @@ public final class ConferenceRepository {
             this.expected = expected;
             this.cost = cost;
             this.counted = counted;
+        }
+
+        /** O mesmo item depois de uma contagem ({@code null} = não conferido). */
+        public Item contado(Double valor) {
+            return new Item(productUuid, name, unit, expected, cost, valor);
         }
 
         public boolean isCounted() {
@@ -288,8 +292,6 @@ public final class ConferenceRepository {
                         cost,
                         counted));
             }
-        } catch (Exception e) {
-            Log.e(TAG, "falha ao listar itens do escopo", e);
         } finally {
             close(cursor);
         }
@@ -523,8 +525,11 @@ public final class ConferenceRepository {
         public final int applied;
         public final int failed;
         public final String message;
+        /** Os que não puderam ser corrigidos, para dizer quais e tentar só eles. */
+        public final List<Item> failedItems;
 
-        ApplyResult(boolean success, int applied, int failed, String message) {
+        ApplyResult(boolean success, int applied, int failed, String message, List<Item> failedItems) {
+            this.failedItems = failedItems;
             this.success = success;
             this.applied = applied;
             this.failed = failed;
@@ -544,31 +549,11 @@ public final class ConferenceRepository {
      */
     public ApplyResult finish(Session session, java.util.Map<String, String> reasons) {
         if (session == null || !session.isOpen()) {
-            return new ApplyResult(false, 0, 0, "Nenhuma conferência aberta.");
+            return new ApplyResult(false, 0, 0, "Nenhuma conferência aberta.", new ArrayList<>());
         }
 
-        MovementRepository movements = new MovementRepository(db);
-        String stamp = dayStamp(session.startedAt);
-        int applied = 0;
-        int failed = 0;
-
-        for (Item item : itemsInScope(session)) {
-            if (!item.isDivergent()) {
-                continue;
-            }
-            String reason = reasons == null ? null : reasons.get(item.productUuid);
-            MovementRepository.Result result = movements.setAbsolute(
-                    item.productUuid,
-                    MovementRepository.AJUSTE,
-                    item.counted,
-                    note(stamp, item.delta(), reason));
-            if (result.success) {
-                applied++;
-            } else {
-                failed++;
-                Log.w(TAG, "ajuste recusado em " + item.name + ": " + result.message);
-            }
-        }
+        List<Item> divergentes = Summary.of(itemsInScope(session)).divergentItems;
+        ApplyResult resultado = apply(session, divergentes, reasons);
 
         ContentValues values = new ContentValues();
         values.put("status", STATUS_FINISHED);
@@ -580,8 +565,38 @@ public final class ConferenceRepository {
             Log.e(TAG, "falha ao fechar conferência", e);
         }
 
-        return new ApplyResult(failed == 0, applied, failed,
-                failed == 0 ? null : failed + " ajuste(s) não puderam ser aplicados.");
+        return resultado;
+    }
+
+    /**
+     * Lança os ajustes destes itens. Também é o "Tentar de novo" dos que
+     * falharam: só deles, porque os outros já podem ter sido vendidos depois
+     * da correção, e corrigir de novo traria a quantidade antiga de volta.
+     */
+    public ApplyResult apply(Session session, List<Item> itens, java.util.Map<String, String> reasons) {
+        MovementRepository movements = new MovementRepository(db);
+        String stamp = dayStamp(session.startedAt);
+        java.util.Map<String, Item> porUuid = new java.util.LinkedHashMap<>();
+        for (Item item : itens) {
+            porUuid.put(item.productUuid, item);
+        }
+        List<String> feitos = Lote.aplicar(db, new ArrayList<>(porUuid.keySet()), uuid -> {
+            Item item = porUuid.get(uuid);
+            String reason = reasons == null ? null : reasons.get(uuid);
+            MovementRepository.Result result = movements.setAbsolute(uuid,
+                    MovementRepository.AJUSTE, item.counted, note(stamp, item.delta(), reason));
+            if (!result.success) {
+                Log.w(TAG, "ajuste recusado em " + item.name + ": " + result.message);
+            }
+            return result.success ? uuid : null;
+        });
+        for (String uuid : feitos) {
+            porUuid.remove(uuid);
+        }
+        List<Item> falharam = new ArrayList<>(porUuid.values());
+        return new ApplyResult(falharam.isEmpty(), feitos.size(), falharam.size(),
+                falharam.isEmpty() ? null : falharam.size() + " ajuste(s) não puderam ser aplicados.",
+                falharam);
     }
 
     /** Ex.: {@code "conferência 15/11 · falta · quebra"}. */
@@ -622,8 +637,6 @@ public final class ConferenceRepository {
             while (cursor.moveToNext()) {
                 values.add(cursor.getString(0));
             }
-        } catch (Exception e) {
-            Log.e(TAG, "falha ao listar escopos", e);
         } finally {
             close(cursor);
         }
