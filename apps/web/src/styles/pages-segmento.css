@@ -418,3 +418,12 @@
     width: 100%;
   }
 }
+
+/* No toque, 44 px de alvo. */
+@media (hover: none) and (pointer: coarse) {
+  .sg-leitura li a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

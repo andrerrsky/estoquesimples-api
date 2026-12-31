@@ -23,7 +23,7 @@ export function PublicShell({ children, className = '', surface = 'var(--surface
   return (
     <div className={`site ${className}`} style={{ background: surface, minHeight: '100dvh', display: 'flex', flexDirection: 'column' }}>
       <header className="landing__nav">
-        <Link to="/" className="row strong" style={{ gap: 10, color: 'var(--text)' }}>
+        <Link to="/" className="row strong" style={{ gap: 10, minHeight: 44, color: 'var(--text)' }}>
           <Logo size={28} /> Estoque Simples
         </Link>
         {/* Links à direita, junto do botão, como na página inicial. */}
