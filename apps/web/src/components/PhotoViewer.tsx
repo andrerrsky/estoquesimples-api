@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import { createPortal } from 'react-dom';
 
 import { Icon } from './Icon';
+import { useLayer } from './overlay';
 
 import '../styles/photo-viewer.css';
 
@@ -9,8 +10,7 @@ import '../styles/photo-viewer.css';
  * Foto do produto em tela cheia. Fundo escuro, a foto inteira na tela e,
  * para ver detalhes: pinça (dois dedos), toque duplo / clique duplo, roda do
  * mouse ou os botões + e −; ampliada, arrasta. Fecha pelo X, Esc, um toque
- * fora da foto ou o botão Voltar do aparelho (a abertura empilha um item no
- * histórico do navegador, para o Voltar fechar a foto em vez de sair da tela).
+ * fora da foto ou o botão Voltar do aparelho (ver components/overlay.ts).
  *
  * O zoom é da foto, não da página: a página por trás não amplia (o que, no
  * iPhone, deixaria a tela seguinte ampliada).
@@ -63,41 +63,20 @@ export function PhotoViewer({ src, alt, onClose }: { src: string | null; alt: st
     [clamp],
   );
 
-  // Abrir: estado limpo, foco no fechar, Esc, sem rolagem atrás, Voltar fecha.
+  // Esc, Voltar, foco e rolagem do fundo: iguais aos das outras camadas.
+  const layer = useLayer(open, onClose, { guard: false, initialFocus: closeButton });
+
   useEffect(() => {
     if (!open) return;
     setView(FIT);
     setLoaded(false);
-    const previousFocus = document.activeElement as HTMLElement | null;
-    closeButton.current?.focus();
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-      else if (event.key === '+' || event.key === '=') zoomAt(STEP);
+      if (event.key === '+' || event.key === '=') zoomAt(STEP);
       else if (event.key === '-') zoomAt(1 / STEP);
     };
     document.addEventListener('keydown', onKey);
-    let closedByBack = false;
-    const onPop = () => {
-      closedByBack = true;
-      onClose();
-    };
-    try {
-      window.history.pushState({ ...(window.history.state ?? {}), photoViewer: true }, '');
-      window.addEventListener('popstate', onPop);
-    } catch {
-      // sem histórico (navegador restrito): só não fecha pelo Voltar
-    }
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      window.removeEventListener('popstate', onPop);
-      document.body.style.overflow = previousOverflow;
-      // Fechou pelo X/Esc: tira o item extra do histórico (sem disparar uma navegação de verdade).
-      if (!closedByBack && window.history.state?.photoViewer) window.history.back();
-      previousFocus?.focus?.();
-    };
-  }, [open, onClose, zoomAt]);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, zoomAt]);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
@@ -163,7 +142,7 @@ export function PhotoViewer({ src, alt, onClose }: { src: string | null; alt: st
   const touch = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 
   return createPortal(
-    <div className="photo-viewer" role="dialog" aria-modal="true" aria-label={alt}>
+    <div ref={layer.root as RefObject<HTMLDivElement>} tabIndex={-1} className="photo-viewer" role="dialog" aria-modal="true" aria-label={alt}>
       <div className="photo-viewer__bar">
         <span className="photo-viewer__title">{alt}</span>
         <div className="photo-viewer__tools">

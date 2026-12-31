@@ -11,7 +11,7 @@ import { fmtMargin, unitMargin } from '../../lib/profit';
 import { fmtKg } from '../../lib/vehicles';
 import { useCurrentWorkspace } from '../../workspace/WorkspaceProvider';
 import { Icon } from '../Icon';
-import { Badge, Drawer, KeyValue, QueryState, Time } from '../ui';
+import { Badge, Drawer, KeyValue, Notice, QueryState, Time } from '../ui';
 import { MovementAmount, MovementExtras, TypeBadge } from './MovementBits';
 
 /** Detalhe do produto: saldo, cadastro e as últimas movimentações. */
@@ -115,6 +115,11 @@ export function ProductDrawer({
             </div>
           )}
 
+          {tracksBatches && batches.isError && !batches.data && (
+            <Notice tone="warning" action={<button type="button" className="btn btn--secondary btn--sm" onClick={() => void batches.refetch()}>Tentar de novo</button>}>
+              Não foi possível carregar os lotes deste produto.
+            </Notice>
+          )}
           {tracksBatches && batches.data && batches.data.items.length > 0 && (
             <div>
               <div className="form-section" style={{ margin: '0 0 8px' }}>Lotes em estoque</div>
@@ -169,8 +174,8 @@ export function ProductDrawer({
                     </div>
                   ))}
                 </div>
-              ) : movements.isLoading ? (
-                <QueryState loading error={null} />
+              ) : !movements.data ? (
+                <QueryState loading={movements.isLoading} error={movements.error} onRetry={() => void movements.refetch()} />
               ) : (
                 <p className="muted">Nenhuma movimentação ainda.</p>
               )}

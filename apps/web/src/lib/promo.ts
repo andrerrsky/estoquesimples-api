@@ -111,7 +111,7 @@ export function couponErrorMessage(reason: CouponReason | null | undefined): str
     case 'expirado':
       return 'Este cupom já expirou. A oferta terminou.';
     case 'ainda_nao_comecou':
-      return 'Este cupom ainda não está valendo. A oferta começa em 20/11.';
+      return 'Este cupom ainda não está valendo. Confira a data de início da oferta.';
     default:
       return 'Cupom não encontrado. Confira o código e tente de novo.';
   }

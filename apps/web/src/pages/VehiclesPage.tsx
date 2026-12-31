@@ -2,13 +2,14 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 
-import { api, errorMessage } from '../api/client';
+import { api } from '../api/client';
 import type { Vehicle, VehicleDetail } from '../api/types';
 import { FeatureOff } from '../components/FeatureOffer';
 import { Icon } from '../components/Icon';
-import { Badge, Card, ConfirmDialog, Drawer, Empty, Field, Meter, Modal, Notice, PageHeader, QueryState, useToast } from '../components/ui';
+import { Badge, CancelButton, Card, ConfirmDialog, Drawer, Empty, Field, Meter, Modal, Notice, PageHeader, QueryState, useToast } from '../components/ui';
 import { track } from '../lib/analytics';
 import { newId } from '../lib/device';
+import { focusFirstError, splitServerError } from '../lib/form-errors';
 import { fmtDateTime, fmtStock, numberInput, parseKg, plural } from '../lib/format';
 import { inventoryKeys, useInvalidateInventory } from '../lib/inventory';
 import { fmtKg, overBy, useVehicles } from '../lib/vehicles';
@@ -104,7 +105,7 @@ export function VehiclesPage() {
                     {vehicle.maxWeightKg !== null && <span className="muted">de {fmtKg(vehicle.maxWeightKg)}</span>}
                     {over > 0 && <Badge tone="error">Passou {fmtKg(over)}</Badge>}
                   </div>
-                  {vehicle.maxWeightKg !== null && <Meter value={vehicle.load.weightKg} max={vehicle.maxWeightKg} />}
+                  {vehicle.maxWeightKg !== null && <Meter value={vehicle.load.weightKg} max={vehicle.maxWeightKg} label={`Carga de ${vehicle.name}`} />}
                   <p className="caption" style={{ marginTop: 8 }}>
                     {vehicle.load.items === 0 ? 'Nada na carga de hoje.' : `${plural(vehicle.load.items, 'saída', 'saídas')} na carga de hoje`}
                     {vehicle.load.itemsWithoutWeight > 0 && ` · ${plural(vehicle.load.itemsWithoutWeight, 'sem peso informado', 'sem peso informado')}`}
@@ -170,9 +171,11 @@ function VehicleForm({ state, base, onClose, onSaved }: { state: { vehicle: Vehi
   const [note, setNote] = useState('');
   const [id, setId] = useState(newId);
   const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<{ name?: string; maxWeightKg?: string; plate?: string; note?: string }>({});
 
   useEffect(() => {
     if (!state) return;
+    setErrors({});
     setName(state.vehicle?.name ?? '');
     setPlate(state.vehicle?.plate ?? '');
     setMax(state.vehicle?.maxWeightKg != null ? numberInput(state.vehicle.maxWeightKg) : '');
@@ -192,27 +195,36 @@ function VehicleForm({ state, base, onClose, onSaved }: { state: { vehicle: Vehi
       toast.success(vehicle ? 'Caminhão atualizado.' : `${saved.name} cadastrado.`);
       onClose();
     },
-    onError: (caught) => setError(errorMessage(caught)),
+    onError: (caught) => {
+      const refused = splitServerError(caught, ['name', 'maxWeightKg', 'plate', 'note'] as const);
+      setErrors(refused.fields);
+      setError(refused.message);
+      if (!refused.message) focusFirstError();
+    },
   });
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!name.trim()) return setError('Informe o nome do caminhão.');
     const weight = parseKg(max);
-    if (weight !== null && (Number.isNaN(weight) || weight <= 0)) return setError('O peso máximo deve ser maior que zero.');
+    const found = {
+      ...(name.trim() ? {} : { name: 'Informe o nome do caminhão.' }),
+      ...(weight !== null && (Number.isNaN(weight) || weight <= 0) ? { maxWeightKg: 'Informe um peso maior que zero. Exemplo: 8000' } : {}),
+    };
+    setErrors(found);
     setError(null);
+    if (Object.keys(found).length > 0) return focusFirstError();
     save.mutate(weight);
   };
 
   return (
-    <Modal open={state !== null} onClose={onClose} title={vehicle ? 'Editar caminhão' : 'Novo caminhão'}>
+    <Modal open={state !== null} onClose={onClose} busy={save.isPending} title={vehicle ? 'Editar caminhão' : 'Novo caminhão'}>
       <form className="stack" onSubmit={submit}>
         {error && <Notice tone="error">{error}</Notice>}
-        <Field label="Nome">
+        <Field label="Nome" error={errors.name}>
           <input className="input" value={name} onChange={(event) => setName(event.target.value)} maxLength={200} autoFocus placeholder="Ex.: Mercedes azul" />
         </Field>
         <div className="form-grid">
-          <Field label="Peso máximo (kg)" optional hint="Quanto ele aguenta de carga.">
+          <Field label="Peso máximo (kg)" error={errors.maxWeightKg} optional hint="Quanto ele aguenta de carga.">
             <input className="input num" value={max} onChange={(event) => setMax(event.target.value)} inputMode="decimal" placeholder="Ex.: 8000" />
           </Field>
           <Field label="Placa" optional>
@@ -223,7 +235,7 @@ function VehicleForm({ state, base, onClose, onSaved }: { state: { vehicle: Vehi
           <input className="input" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder="Ex.: motorista, rota" />
         </Field>
         <div className="row row--end">
-          <button type="button" className="btn btn--ghost" onClick={onClose}>Cancelar</button>
+          <CancelButton disabled={save.isPending} />
           <button type="submit" className="btn btn--primary" disabled={save.isPending}>{save.isPending ? 'Salvando…' : 'Salvar'}</button>
         </div>
       </form>
@@ -248,7 +260,7 @@ function LoadDrawer({ vehicle, onClose }: { vehicle: Vehicle | null; onClose: ()
       subtitle={detail.data ? `${fmtKg(detail.data.load.weightKg)}${detail.data.maxWeightKg !== null ? ` de ${fmtKg(detail.data.maxWeightKg)}` : ''}` : undefined}
       footer={vehicle ? <Link to={`/app/historico?caminhao=${vehicle.id}`} className="btn btn--secondary" onClick={onClose}>Ver todas as saídas</Link> : undefined}
     >
-      {detail.isLoading || detail.error ? (
+      {detail.isLoading || (detail.error && !detail.data) ? (
         <QueryState loading={detail.isLoading} error={detail.error} onRetry={() => void detail.refetch()} />
       ) : (
         <div className="list" style={{ margin: '0 calc(var(--card-padding) * -1)' }}>

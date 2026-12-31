@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import { ApiError, api } from '../api/client';
 import type { Analysis, AnalysisItem } from '../api/types';
@@ -195,8 +195,24 @@ export function AnalysisPage() {
     staleTime: 60_000,
   });
 
-  const [view, setView] = useState<View>('repor');
-  const [page, setPage] = useState(1);
+  // Na URL, para o Voltar devolver a mesma lista.
+  const [params, setParams] = useSearchParams();
+  const urlView = params.get('lista');
+  const view: View = urlView === 'vendidos' || urlView === 'parados' ? urlView : 'repor';
+  const page = Math.max(1, Number(params.get('pagina')) || 1);
+  const go = (nextView: View, nextPage: number) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (nextView === 'repor') next.delete('lista');
+        else next.set('lista', nextView);
+        if (nextPage > 1) next.set('pagina', String(nextPage));
+        else next.delete('pagina');
+        return next;
+      },
+      { replace: true },
+    );
+  const setPage = (next: number) => go(view, next);
 
   const tracked = useRef(false);
   useEffect(() => {
@@ -237,8 +253,7 @@ export function AnalysisPage() {
   const untouched = Math.max(0, summary.analyzed - summary.withMovement);
 
   const changeView = (next: View) => {
-    setView(next);
-    setPage(1);
+    go(next, 1);
   };
 
   const badges = (item: AnalysisItem) => (

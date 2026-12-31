@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 import { importPage } from '../lib/chunks';
 import type { Decode } from '../lib/barcode-decode';
 import { Icon } from './Icon';
+import { useLayer } from './overlay';
 
 import '../styles/barcode-scanner.css';
 
@@ -61,6 +62,9 @@ export function BarcodeScanner({ open, onClose, onDetected }: { open: boolean; o
     return decoderRef.current;
   }, []);
 
+  // Em ref: a tela de trás redesenhando não pode reiniciar a câmera.
+  const latest = useRef({ onDetected, onClose });
+  latest.current = { onDetected, onClose };
   const finish = useCallback(
     (code: string) => {
       if (doneRef.current) return;
@@ -70,10 +74,10 @@ export function BarcodeScanner({ open, onClose, onDetected }: { open: boolean; o
       } catch {
         // vibrar é só um agrado
       }
-      onDetected(code.trim());
-      onClose();
+      latest.current.onDetected(code.trim());
+      latest.current.onClose();
     },
-    [onDetected, onClose],
+    [],
   );
 
   // Câmera ao vivo + leitura contínua do recorte central.
@@ -140,18 +144,8 @@ export function BarcodeScanner({ open, onClose, onDetected }: { open: boolean; o
     };
   }, [open, attempt, getDecoder, finish]);
 
-  // Esc fecha; o fundo não rola enquanto o leitor está aberto.
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
-    document.addEventListener('keydown', onKey);
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = previous;
-    };
-  }, [open, onClose]);
+  // Esc, Voltar, foco e rolagem do fundo: iguais aos das outras camadas.
+  const layer = useLayer(open, onClose, { guard: false });
 
   const toggleTorch = async () => {
     const track = trackRef.current;
@@ -185,7 +179,7 @@ export function BarcodeScanner({ open, onClose, onDetected }: { open: boolean; o
   const message = status in MESSAGES ? MESSAGES[status as keyof typeof MESSAGES] : null;
 
   return createPortal(
-    <div className="scanner" role="dialog" aria-modal="true" aria-label="Ler código de barras">
+    <div ref={layer.root as RefObject<HTMLDivElement>} tabIndex={-1} className="scanner" role="dialog" aria-modal="true" aria-label="Ler código de barras">
       <div className="scanner__panel">
         <div className="scanner__top">
           <div>

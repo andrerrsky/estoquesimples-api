@@ -51,16 +51,29 @@ export class ApiError extends Error {
   }
 }
 
+function waitText(seconds: unknown): string {
+  if (typeof seconds !== 'number' || !(seconds > 0)) return 'Aguarde um instante e tente de novo.';
+  if (seconds < 90) return `Tente de novo em ${Math.ceil(seconds)} segundos.`;
+  return `Tente de novo em ${Math.ceil(seconds / 60)} minutos.`;
+}
+
 /** Mensagem pronta para a tela, qualquer que seja o erro. */
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
+    if (error.code === 'TIMEOUT') return 'O servidor demorou para responder. Confira a internet e tente de novo.';
     if (error.isNetwork) return 'Sem conexão com o servidor. Confira a internet e tente de novo.';
-    if (error.status === 429) return 'Muitas tentativas em pouco tempo. Aguarde um instante e tente de novo.';
+    if (error.status === 429) return `Muitas tentativas em pouco tempo. ${waitText(error.extra['retryAfterSeconds'])}`;
+    if (error.status === 413) return 'O arquivo ou o texto é grande demais para enviar.';
     if (error.status >= 500 && error.code === 'UNKNOWN') return 'O servidor está indisponível no momento. Tente de novo em instantes.';
     // Erro do servidor: o código curto liga o que a pessoa viu ao registro em Admin › Erros.
     if (error.status >= 500 && error.correlationId) return `${error.message} (código ${error.correlationId.slice(0, 8)})`;
+    // Resposta sem corpo nosso (proxy, rede de hotel): "Erro 404" não ajuda ninguém.
+    if (error.code === 'UNKNOWN') return 'Não foi possível concluir. Tente de novo.';
+    // Validação sem lugar próprio na tela: diz qual é o problema em vez de "dados inválidos".
+    if (error.code === 'VALIDATION_FAILED' && error.details.length > 0) return [...new Set(error.details.map((detail) => detail.message))].join(' ');
     return error.message;
   }
+  if (typeof error === 'string') return error;
   return error instanceof Error ? error.message : 'Algo deu errado. Tente de novo.';
 }
 
@@ -117,6 +130,25 @@ function mayHaveSession(): boolean {
   try {
     return localStorage.getItem(SESSION_HINT) !== '0';
   } catch {
+    return false;
+  }
+}
+
+const PENDING_LOGOUT = 'es_web_sair';
+
+function rememberPendingLogout(pending: boolean): void {
+  try {
+    if (pending) localStorage.setItem(PENDING_LOGOUT, '1');
+    else localStorage.removeItem(PENDING_LOGOUT);
+  } catch {
+    // sem armazenamento: a sessão no servidor vence sozinha
+  }
+}
+
+function hasPendingLogout(): boolean {
+  try {
+    return localStorage.getItem(PENDING_LOGOUT) === '1';
+  } catch {
     return true;
   }
 }
@@ -125,24 +157,47 @@ function setSession(auth: WebAuth | null, notify = true): void {
   accessToken = auth?.accessToken ?? null;
   accessExpiresAt = auth ? Date.now() + auth.expiresIn * 1000 : 0;
   rememberSession(auth !== null);
+  // Entrou de novo: a saída antiga não pode derrubar esta sessão.
+  if (auth) rememberPendingLogout(false);
   if (notify) for (const listener of listeners) listener(auth);
 }
+
+/**
+ * Sem limite, uma conexão que aceita e não responde deixa a tela carregando
+ * para sempre. Gravações esperam mais que leituras: desistir cedo de algo que
+ * ia dar certo confunde mais do que esperar.
+ */
+const READ_TIMEOUT = 30_000;
+const WRITE_TIMEOUT = 90_000;
+const FILE_TIMEOUT = 120_000;
+
+function connectionError(caught: unknown): ApiError {
+  if (caught instanceof DOMException && caught.name === 'TimeoutError') return new ApiError(0, { error: { code: 'TIMEOUT', message: 'O servidor demorou para responder.' } }, '');
+  return new ApiError(0, null, 'Sem conexão com o servidor.');
+}
+
+/** `AbortSignal.timeout` não existe em navegadores antigos (Safari 15): lá, segue sem limite. */
+const limit = (ms: number): { signal?: AbortSignal } => ('timeout' in AbortSignal ? { signal: AbortSignal.timeout(ms) } : {});
 
 async function rawFetch(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
   try {
     return await fetch(path, {
+      ...limit(method === 'GET' ? READ_TIMEOUT : WRITE_TIMEOUT),
       method,
       credentials: 'same-origin',
       headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-  } catch {
-    throw new ApiError(0, null, 'Sem conexão com o servidor.');
+  } catch (caught) {
+    throw connectionError(caught);
   }
 }
 
 async function parse<T>(response: Response): Promise<T> {
-  const text = await response.text();
+  // A conexão pode cair no meio da resposta: também é falha de rede, não um erro técnico.
+  const text = await response.text().catch((caught: unknown) => {
+    throw connectionError(caught);
+  });
   let json: unknown = null;
   if (text) {
     try {
@@ -325,9 +380,9 @@ export const api = {
 export async function fetchBlob(path: string): Promise<Blob> {
   const send = async (token: string) => {
     try {
-      return await fetch(path, { headers: { authorization: `Bearer ${token}` }, credentials: 'same-origin' });
-    } catch {
-      throw new ApiError(0, null, 'Sem conexão com o servidor.');
+      return await fetch(path, { ...limit(FILE_TIMEOUT), headers: { authorization: `Bearer ${token}` }, credentials: 'same-origin' });
+    } catch (caught) {
+      throw connectionError(caught);
     }
   };
   let response = await send(await ensureToken());
@@ -389,12 +444,14 @@ export async function download(path: string, filename: string, query?: QueryPara
   const token = await ensureToken();
   let response: Response;
   try {
-    response = await fetch(`${path}${buildQuery(query)}`, { headers: { authorization: `Bearer ${token}` }, credentials: 'same-origin' });
-  } catch {
-    throw new ApiError(0, null, 'Sem conexão com o servidor.');
+    response = await fetch(`${path}${buildQuery(query)}`, { ...limit(FILE_TIMEOUT), headers: { authorization: `Bearer ${token}` }, credentials: 'same-origin' });
+  } catch (caught) {
+    throw connectionError(caught);
   }
   if (!response.ok) await parse(response);
-  const blob = await response.blob();
+  const blob = await response.blob().catch((caught: unknown) => {
+    throw connectionError(caught);
+  });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -462,12 +519,22 @@ export const sessionApi = {
     if (result.auth) setSession(result.auth);
     return result;
   },
+  /**
+   * Sair vale na hora neste navegador, com ou sem rede. Sem rede, o encerramento
+   * no servidor fica pendente e é refeito na próxima abertura (`finishLogout`).
+   */
   async logout(): Promise<void> {
-    try {
-      await rawFetch('POST', '/v1/auth/web/logout', {}, CSRF);
-    } finally {
-      setSession(null);
-    }
+    setSession(null, false);
+    rememberPendingLogout(true);
+    await sessionApi.finishLogout();
+  },
+  /** Devolve `false` enquanto a saída não chegou ao servidor. */
+  async finishLogout(): Promise<boolean> {
+    if (!hasPendingLogout()) return true;
+    const response = await rawFetch('POST', '/v1/auth/web/logout', {}, CSRF).catch(() => null);
+    const done = response !== null && response.status < 500;
+    if (done) rememberPendingLogout(false);
+    return done;
   },
   /** Permissões mudaram no servidor (convite aceito, papel alterado): pega um token novo. */
   async renew(): Promise<void> {

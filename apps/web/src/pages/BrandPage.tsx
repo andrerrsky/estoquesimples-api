@@ -6,7 +6,8 @@ import { api, ApiError, errorMessage, uploadBinary } from '../api/client';
 import type { BrandConfig, BrandTheme, BrandingView } from '../api/types';
 import { Icon } from '../components/Icon';
 import { copyText } from '../lib/clipboard';
-import { Badge, Card, ConfirmDialog, Field, Notice, PageHeader, QueryState, useToast } from '../components/ui';
+import { focusFirstError } from '../lib/form-errors';
+import { Badge, Card, ConfirmDialog, Field, Notice, PageHeader, QueryState, UnsavedGuard, useToast } from '../components/ui';
 import { track } from '../lib/analytics';
 import { previewBrand } from '../lib/brand';
 import { IMAGE_ACCEPT, ImageError, prepareImage } from '../lib/image';
@@ -83,6 +84,8 @@ export function BrandPage() {
   const [problems, setProblems] = useState<Problem[]>([]);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [confirmReset, setConfirmReset] = useState(false);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const [confirmLogo, setConfirmLogo] = useState(false);
   const [logoBusy, setLogoBusy] = useState<number | null>(null);
   const [logoError, setLogoError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -105,10 +108,13 @@ export function BrandPage() {
         .post<PreviewResponse>(`${base}/preview`, { primaryColor: draft.primaryColor, accentColor: draft.accentColor, textColor: draft.textColor, font: draft.font })
         .then((result) => {
           if (cancelled) return;
+          setPreviewFailed(false);
           setProblems(result.problems);
           if (result.theme && (draft.primaryColor || draft.accentColor || draft.textColor || draft.font !== 'default' || logoUrl)) undo = previewBrand(result.theme, logoUrl, draft.slug || 'previa');
         })
-        .catch(() => setProblems([]));
+        .catch(() => {
+          if (!cancelled) setPreviewFailed(true);
+        });
     }, 250);
     return () => {
       cancelled = true;
@@ -129,6 +135,7 @@ export function BrandPage() {
         const mapped: Record<string, string> = {};
         for (const item of error.details) if (item.field) mapped[item.field] = item.message;
         setFieldErrors(mapped);
+        if (Object.keys(mapped).length > 0) focusFirstError();
       }
       toast.push(errorMessage(error), { tone: 'error' });
     },
@@ -190,7 +197,8 @@ export function BrandPage() {
         subtitle="Cores, fonte e logotipo da sua empresa sobre o mesmo Estoque Simples. Vale no app Android e na web."
         actions={data?.effective.active ? <Badge tone="success">Aplicada</Badge> : <Badge>Visual padrão</Badge>}
       />
-      {(query.isLoading || query.error) && <QueryState loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()} />}
+      <UnsavedGuard when={dirty && editable} />
+      {(query.isLoading || (query.error && !query.data)) && <QueryState loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()} />}
       {data && draft && (
           <>
             {!eligible && (
@@ -246,7 +254,7 @@ export function BrandPage() {
                     <button type="button" className="btn btn--sm" disabled={!editable || logoBusy !== null || !data.config.slug} onClick={() => fileInput.current?.click()}>
                       {logoBusy !== null ? `Enviando… ${Math.round(logoBusy * 100)}%` : logoUrl ? 'Trocar logotipo' : 'Enviar logotipo'}
                     </button>
-                    {logoUrl && <button type="button" className="btn btn--sm" disabled={!editable || removeLogo.isPending} onClick={() => removeLogo.mutate()}>Remover</button>}
+                    {logoUrl && <button type="button" className="btn btn--sm" disabled={!editable || removeLogo.isPending} onClick={() => setConfirmLogo(true)}>Remover</button>}
                   </div>
                   {!data.config.slug && <p className="field__hint">Salve o identificador antes de enviar o logotipo.</p>}
                   <p className="field__hint">PNG, JPEG ou WebP. Reduzimos para até 640 px e preservamos a transparência.</p>
@@ -316,11 +324,25 @@ export function BrandPage() {
                   </button>
                   <button type="button" className="btn btn--secondary" disabled={!can('marca.gerenciar') || reset.isPending || !data.config.slug} onClick={() => setConfirmReset(true)}>Voltar ao visual padrão</button>
                 </div>
+                {editable && draft.slug.length < 3 && <p className="field__error">Para salvar, informe um identificador com pelo menos 3 letras ou números.</p>}
+                {editable && problems.length > 0 && <p className="field__error">Para salvar, ajuste as cores marcadas acima.</p>}
+                {editable && previewFailed && <p className="field__hint">Não deu para mostrar a prévia agora. As cores são conferidas ao salvar.</p>}
                 {editable && <p className="field__hint">O que você vê agora nesta tela já é a prévia. Só vale para todos depois de salvar.</p>}
               </div>
             </Card>
           </>
       )}
+      <ConfirmDialog
+        open={confirmLogo}
+        onClose={() => setConfirmLogo(false)}
+        title="Remover o logotipo?"
+        description="Ele sai das telas e da página de entrada. Para voltar a usar, será preciso enviar a imagem de novo."
+        confirmLabel="Remover"
+        danger
+        onConfirm={async () => {
+          await removeLogo.mutateAsync();
+        }}
+      />
       <ConfirmDialog open={confirmReset} onClose={() => setConfirmReset(false)} title="Voltar ao visual padrão" description="Cores, fonte e logotipo da empresa serão apagados. O identificador da página de entrada é mantido." confirmLabel="Voltar ao padrão" onConfirm={() => reset.mutateAsync().then(() => undefined)} />
     </div>
   );

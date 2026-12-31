@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { periodOptions, shiftDay, todayDay, type Period, type PeriodKey } from '../lib/period';
 import { Icon } from './Icon';
+import { moveFocusWithArrows } from './ui';
 
 /**
  * Atalhos de período numa fila (no celular, rola para o lado em vez de
@@ -48,7 +49,7 @@ export function PeriodPicker({
 
   return (
     <div className="period no-print">
-      <div ref={row} className="chips chips--scroll" role="radiogroup" aria-label={label}>
+      <div ref={row} className="chips chips--scroll" role="radiogroup" aria-label={label} onKeyDown={(event) => moveFocusWithArrows(event, '[role="radio"]')}>
         {periodOptions(withToday).map((item) => {
           const active = item.key === value.key;
           const isDates = item.key === 'custom';
@@ -58,7 +59,7 @@ export function PeriodPicker({
               type="button"
               role="radio"
               aria-checked={active}
-              aria-expanded={isDates ? open : undefined}
+              tabIndex={active ? 0 : -1}
               className={`chip ${active ? 'active' : ''} ${isDates ? 'chip--dates' : ''}`}
               onClick={() => pick(item.key)}
             >

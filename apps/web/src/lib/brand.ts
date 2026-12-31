@@ -75,7 +75,7 @@ function paint(brand: ActiveBrand | null): void {
   set('--brand-soft', theme.primarySoft);
   set('--brand-tint', theme.primaryTint);
   set('--on-brand', theme.onPrimary);
-  set('--on-brand-muted', rgba(theme.onPrimary, 0.75));
+  set('--on-brand-muted', rgba(theme.onPrimary, 0.85));
   set('--brand-ink', theme.primaryInk ?? theme.primary);
   set('--brand-ink-dark', theme.primaryInkDark ?? theme.primaryDark);
   set('--accent', theme.accent);

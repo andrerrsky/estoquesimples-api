@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { emailReminderDue } from '../lib/attribution';
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import { api } from '../api/client';
@@ -16,7 +16,10 @@ import { Icon, type IconName } from './Icon';
 import { SyncButton } from './SyncButton';
 import { Empty, Menu, Meter, Modal, Notice, Skeleton, Spinner } from './ui';
 import { useNewVersion } from '../lib/version-check';
+import { importPage } from '../lib/chunks';
 import { clearAppReturn, rememberAppReturn } from '../lib/appReturn';
+
+const SessionExpired = lazy(() => importPage(() => import('./SessionExpired')));
 
 interface NavItem {
   to: string;
@@ -73,7 +76,7 @@ function useUnreadNotifications(): number {
 
 /** Estrutura das telas internas: barra lateral no desktop, barra inferior no celular. */
 export function AppShell() {
-  const { status, user, logout } = useAuth();
+  const { status, user, logout, retry } = useAuth();
   const { workspaces, workspace, workspaceId, entitlement, loading, error, select, isPaid, refresh, can, tracksBatches, tracksLoans, tracksVehicles, words } = useWorkspace();
   const location = useLocation();
   const navigate = useNavigate();
@@ -99,6 +102,15 @@ export function AppShell() {
   }, []);
 
   if (status === 'loading') return <FullScreenLoading />;
+  if (status === 'offline') {
+    return (
+      <div style={{ display: 'grid', placeItems: 'center', minHeight: '100dvh', padding: 24 }}>
+        <Empty icon="alert" title="Sem conexão com o servidor" actions={<button type="button" className="btn btn--primary" onClick={retry}>Tentar de novo</button>}>
+          Confira a internet. Você continua conectado à sua conta, e esta tela volta sozinha quando a conexão voltar.
+        </Empty>
+      </div>
+    );
+  }
   if (status === 'guest') return <Navigate to="/entrar" replace state={{ from: `${location.pathname}${location.search}` }} />;
 
   // Sem empresa, só fazem sentido as telas que não dependem de uma.
@@ -196,7 +208,7 @@ export function AppShell() {
               </div>
               {limit !== null ? (
                 <>
-                  <Meter value={used} max={limit} />
+                  <Meter value={used} max={limit} label="Produtos usados do plano" />
                   <div className="plan-meter__hint">
                     {used} de {limit} produtos na nuvem
                   </div>
@@ -257,6 +269,12 @@ export function AppShell() {
 
         <Outlet />
       </div>
+
+      {status === 'expired' && (
+        <Suspense fallback={null}>
+          <SessionExpired />
+        </Suspense>
+      )}
 
       <nav className="bottomnav no-print" aria-label="Navegação principal">
         {STOCK_NAV.slice(0, 3).map((item) => (

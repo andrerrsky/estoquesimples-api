@@ -58,6 +58,9 @@ function subjectOf(message: string): string {
   return first.length > 80 ? `${first.slice(0, 79)}…` : first;
 }
 
+/** O que estava escrito quando o balão fechou: reabrir continua de onde parou. Só em memória. */
+let kept: { owner: string; lines: LocalLine[]; step: GuestStep; guest: { name: string; email: string }; draft: string } | null = null;
+
 /**
  * Chat de suporte. Para a pessoa é uma conversa; por baixo, é uma
  * solicitação de suporte como qualquer outra (`/v1/support/tickets`), que a
@@ -79,11 +82,15 @@ export default function SupportChatPanel({ onClose }: { onClose: () => void }) {
   const authed = status === 'authed';
 
   const [ticketId, setTicketIdState] = useState<string | null>(readChatTicket);
-  const [lines, setLines] = useState<LocalLine[]>([]);
+  const owner = user?.id ?? 'visitante';
+  const [lines, setLines] = useState<LocalLine[]>(kept?.owner === owner ? kept.lines : []);
   const [typing, setTyping] = useState(false);
-  const [step, setStep] = useState<GuestStep>('name');
-  const [guest, setGuest] = useState({ name: '', email: '' });
-  const [draft, setDraft] = useState('');
+  const [step, setStep] = useState<GuestStep>(kept?.owner === owner ? kept.step : 'name');
+  const [guest, setGuest] = useState(kept?.owner === owner ? kept.guest : { name: '', email: '' });
+  const [draft, setDraft] = useState(kept?.owner === owner ? kept.draft : '');
+  useEffect(() => {
+    kept = { owner, lines, step, guest, draft };
+  }, [owner, lines, step, guest, draft]);
   const [sending, setSending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -91,9 +98,9 @@ export default function SupportChatPanel({ onClose }: { onClose: () => void }) {
   const [revealed, setRevealed] = useState<Set<string>>(() => new Set());
   const firstLoad = useRef(true);
 
-  const counter = useRef(0);
+  const counter = useRef(lines.length);
   const timers = useRef<number[]>([]);
-  const greeted = useRef(false);
+  const greeted = useRef(lines.length > 0);
   const scroller = useRef<HTMLDivElement | null>(null);
   const input = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 
 import { fetchBlob } from '../api/client';
 import { Icon } from '../components/Icon';
@@ -91,14 +91,35 @@ export function useProductImage(workspaceId: string, hash: string | null | undef
   return state;
 }
 
+function useNearScreen(): [RefObject<HTMLSpanElement | null>, boolean] {
+  const slot = useRef<HTMLSpanElement | null>(null);
+  const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (near || !slot.current) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+      },
+      { rootMargin: '300px' },
+    );
+    observer.observe(slot.current);
+    return () => observer.disconnect();
+  }, [near]);
+  return [slot, near];
+}
+
 /**
  * Miniatura/foto do produto, com espaço reservado enquanto carrega e quando
  * não há foto. Com `zoomable`, um toque abre a foto em tela cheia.
  */
 export function ProductImage({ workspaceId, hash, name, size = 44, className = '', zoomable = false }: { workspaceId: string; hash: string | null | undefined; name: string; size?: number; className?: string; zoomable?: boolean }) {
-  const state = useProductImage(workspaceId, hash);
+  // Só baixa quando a linha chega perto da tela; o que está escondido por CSS
+  // (tabela no celular, cartões no computador) nunca é baixado.
+  const [slot, near] = useNearScreen();
+  const loaded = useProductImage(workspaceId, near ? hash : null);
+  const state: State | null = hash && !near ? { status: 'loading' } : loaded;
   const [viewing, setViewing] = useState(false);
-  const picture = <ProductPicture state={state} name={name} size={size} className={className} />;
+  const picture = <ProductPicture slot={slot} state={state} name={name} size={size} className={className} />;
   if (!zoomable || state?.status !== 'ready') return picture;
   return (
     <>
@@ -115,9 +136,9 @@ export function ProductImage({ workspaceId, hash, name, size = 44, className = '
   );
 }
 
-function ProductPicture({ state, name, size, className }: { state: State | null; name: string; size: number; className: string }) {
+function ProductPicture({ slot, state, name, size, className }: { slot: RefObject<HTMLSpanElement | null>; state: State | null; name: string; size: number; className: string }) {
   return (
-    <span className={`pimg ${className}`} style={{ width: size, height: size }}>
+    <span ref={slot} className={`pimg ${className}`} style={{ width: size, height: size }}>
       {state?.status === 'ready' ? (
         <img src={state.url} alt={`Foto de ${name}`} loading="lazy" decoding="async" draggable={false} />
       ) : state?.status === 'loading' ? (

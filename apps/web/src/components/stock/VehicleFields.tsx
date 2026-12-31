@@ -34,6 +34,7 @@ export function VehicleFields({
   amount,
   value,
   onChange,
+  weightError,
   countsToday,
   onLeave,
 }: {
@@ -42,6 +43,7 @@ export function VehicleFields({
   amount: number | null;
   value: VehicleInput;
   onChange: (value: VehicleInput) => void;
+  weightError?: string | undefined;
   /** Saída lançada em outro dia não entra na carga de hoje. */
   countsToday: boolean;
   onLeave: () => void;
@@ -77,7 +79,7 @@ export function VehicleFields({
       {vehicle && (
         <>
           {perUnit === null && (
-            <Field label="Peso desta saída (kg)" optional hint="Para calcular sozinho, informe o peso por unidade no cadastro do produto.">
+            <Field label="Peso desta saída (kg)" error={weightError} optional hint="Para calcular sozinho, informe o peso por unidade no cadastro do produto.">
               <input className="input num" value={value.weight} onChange={(event) => onChange({ ...value, weight: event.target.value })} inputMode="decimal" placeholder="0" />
             </Field>
           )}
@@ -101,7 +103,7 @@ export function VehicleFields({
                   {vehicle.maxWeightKg !== null && <span className="muted"> de {fmtKg(vehicle.maxWeightKg)}</span>}
                 </strong>
               </div>
-              {vehicle.maxWeightKg !== null && <Meter value={after} max={vehicle.maxWeightKg} />}
+              {vehicle.maxWeightKg !== null && <Meter value={after} max={vehicle.maxWeightKg} label="Carga do caminhão" />}
             </div>
           )}
           {over > 0 && (

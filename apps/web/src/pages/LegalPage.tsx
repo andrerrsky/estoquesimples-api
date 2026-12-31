@@ -49,6 +49,14 @@ export function LegalPage() {
     };
   }, [document_]);
 
+  // O navegador tentou rolar até a âncora antes de o texto existir: rola de novo.
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (!id) return;
+    const frame = window.requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
+    return () => window.cancelAnimationFrame(frame);
+  }, [pathname]);
+
   return (
     <PublicShell>
       <div className="legal-layout">

@@ -1,14 +1,14 @@
 import { lazy, Suspense, useEffect, useState, type ComponentType } from 'react';
-import { createBrowserRouter, Navigate, Outlet, ScrollRestoration, useLocation, useNavigate } from 'react-router-dom';
+import { createBrowserRouter, Link, Navigate, Outlet, ScrollRestoration, useLocation, useNavigate } from 'react-router-dom';
 
 import { AppShell, CloudGate, FullScreenLoading, PageLoading } from './components/AppShell';
 import { RouteError } from './components/RouteError';
 import { SupportChat } from './components/SupportChat';
 import { importPage, pageFromNewVersion } from './lib/chunks';
+import { scrollKey } from './lib/scroll-key';
 import { resetZoom } from './lib/viewport';
 import { ensureServiceWorker, listenToServiceWorker, refreshPushSubscription } from './lib/web-push';
 import { useAuth } from './auth/AuthProvider';
-import { LandingPage } from './pages/LandingPage';
 import { CookieConsent } from './components/CookieConsent';
 import './styles/pages-blog.css';
 import { captureFirstTouch, installPlayClickTracking, reportLifecycleClick, sendEntryViewed } from './lib/attribution';
@@ -57,6 +57,9 @@ const CompaniesPage = page(() => import('./pages/CompaniesPage'), 'CompaniesPage
 const LegalPage = page(() => import('./pages/LegalPage'), 'LegalPage');
 // As telas de conta também ficam fora do pacote inicial: a página inicial
 // (a mais visitada) não precisa delas para pintar.
+// A API entrega a página inicial pronta (landing.html); aqui ela só aparece ao
+// navegar por dentro da aplicação.
+const LandingPage = page(() => import('./pages/LandingPage'), 'LandingPage');
 const LoginPage = page(() => import('./pages/AuthPages'), 'LoginPage');
 const BrandedLoginPage = page(() => import('./pages/AuthPages'), 'BrandedLoginPage');
 const AppHandoffPage = page(() => import('./pages/AuthPages'), 'AppHandoffPage');
@@ -87,13 +90,13 @@ const lazyPage = (Component: ComponentType, gated = false) => (
   </Suspense>
 );
 
-function NotFound() {
+function NotFound({ inApp = false }: { inApp?: boolean }) {
   return (
-    <div style={{ display: 'grid', placeItems: 'center', minHeight: '100dvh', padding: 24, textAlign: 'center' }}>
+    <div style={{ display: 'grid', placeItems: 'center', minHeight: inApp ? '60vh' : '100dvh', padding: 24, textAlign: 'center' }}>
       <div className="stack">
         <h1 style={{ fontSize: 22 }}>Página não encontrada</h1>
         <p className="muted">O endereço pode ter mudado ou nunca ter existido.</p>
-        <a className="btn btn--primary" href="/">Ir para o início</a>
+        {inApp ? <Link className="btn btn--primary" to="/app/estoque">Ir para o estoque</Link> : <a className="btn btn--primary" href="/">Ir para o início</a>}
       </div>
     </div>
   );
@@ -157,9 +160,8 @@ function Root() {
       {mounted && (
         <>
           {/* Tela nova começa no topo; voltar restaura onde a pessoa estava; link com
-              #âncora vai até ela. A chave é o caminho: mudar só a busca ou o filtro
-              na URL (lista de produtos, ajuda) não joga a página para o topo. */}
-          <ScrollRestoration getKey={(location) => location.pathname} />
+              #âncora vai até ela. Ver lib/scroll-key.ts. */}
+          <ScrollRestoration getKey={scrollKey} />
           <SupportChat />
           <CookieConsent />
         </>
@@ -174,7 +176,7 @@ export const router = createBrowserRouter([
     // Qualquer falha fora da área interna: tela cheia, com o caminho de volta.
     errorElement: <RouteError fullScreen />,
     children: [
-      { path: '/', element: <LandingPage /> },
+      { path: '/', element: lazyPage(LandingPage) },
       { path: '/entrar', element: <Suspense fallback={<FullScreenLoading />}><LoginPage /></Suspense> },
       // Vindo do app ("Abrir na web"), já conectado: ver AppHandoffPage.
       { path: '/entrar/app', element: <Suspense fallback={<FullScreenLoading />}><AppHandoffPage /></Suspense> },
@@ -228,7 +230,7 @@ export const router = createBrowserRouter([
               { path: 'suporte/:ticketId', element: lazyPage(SupportTicketPage) },
               { path: 'conta', element: lazyPage(AccountPage) },
               { path: 'empresas', element: lazyPage(CompaniesPage) },
-              { path: '*', element: <NotFound /> },
+              { path: '*', element: <NotFound inApp /> },
             ],
           },
         ],

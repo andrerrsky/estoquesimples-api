@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
 
 import { ApiError, api, download, errorMessage } from '../api/client';
@@ -14,7 +14,7 @@ import { useCurrentWorkspace } from '../workspace/WorkspaceProvider';
 import '../styles/pages-stock.css';
 
 /** A API aceita no máximo 1000 linhas por chamada. */
-const CHUNK = 1000;
+const CHUNK = 200;
 const PREVIEW_ROWS = 8;
 const ERRORS_ON_SCREEN = 100;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -113,6 +113,13 @@ export function ImportExportPage() {
 
   const canImport = can('produtos.criar');
   const running = progress !== null;
+  // Fechar a aba no meio deixaria só parte da planilha gravada: o navegador pergunta antes.
+  useEffect(() => {
+    if (!running) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [running]);
 
   const reset = () => {
     setPicked(null);

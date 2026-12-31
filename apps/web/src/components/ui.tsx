@@ -9,15 +9,21 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useBlocker } from 'react-router-dom';
 
 import { errorMessage } from '../api/client';
 import { fmtDateTime, fmtInteger, fmtRelative } from '../lib/format';
 import type { Tone } from '../lib/labels';
 import { Icon, type IconName } from './Icon';
+import { LayerContext, useLayer, useLayerClose, type LayerOptions } from './overlay';
+import { revealIfHidden } from './page-lock';
+
+export { revealIfHidden } from './page-lock';
 
 // ---------------------------------------------------------------------------
 // Avisos (toasts) — com ação opcional, para o "Desfazer" que o app oferece
@@ -64,9 +70,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       {mounted && createPortal(
-        <div className="toasts" role="status" aria-live="polite">
+        <div className="toasts" aria-live="polite">
           {toasts.map((toast) => (
-            <div key={toast.id} className={`toast ${toast.tone && toast.tone !== 'default' ? `toast--${toast.tone}` : ''}`}>
+            <div key={toast.id} role={toast.tone === 'error' ? 'alert' : 'status'} className={`toast ${toast.tone && toast.tone !== 'default' ? `toast--${toast.tone}` : ''}`}>
               <span className="toast__message">{toast.message}</span>
               {toast.action && (
                 <button
@@ -106,6 +112,14 @@ export function useToast() {
 // Estrutura de página
 // ---------------------------------------------------------------------------
 
+/** Nome da tela na aba, no histórico do navegador e no leitor de tela. */
+export function usePageTitle(title: string | null): void {
+  useEffect(() => {
+    if (!title) return;
+    document.title = `${title} · Estoque Simples`;
+  }, [title]);
+}
+
 export function PageHeader({
   title,
   subtitle,
@@ -117,6 +131,7 @@ export function PageHeader({
   actions?: ReactNode;
   crumbs?: Array<{ label: string; to?: string }>;
 }) {
+  usePageTitle(typeof title === 'string' ? title : null);
   return (
     <header>
       {crumbs && (
@@ -193,19 +208,6 @@ export function Badge({ tone = 'neutral', children }: { tone?: Tone | 'solid'; c
   return <span className={`badge ${tone === 'neutral' ? '' : `badge--${tone}`}`}>{children}</span>;
 }
 
-/** Rola até o elemento se ele não estiver inteiro na tela (suave, se o sistema permitir). */
-export function revealIfHidden(element: Element | null): void {
-  if (!element || typeof window === 'undefined') return;
-  const box = element.getBoundingClientRect();
-  // Dentro de uma gaveta ou diálogo, o que vale é a área rolável dela.
-  const scroller = element.closest('.drawer__body, .dialog__body, .modal__body');
-  const area = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
-  const topbar = scroller ? 0 : 72;
-  if (box.top >= area.top + topbar && box.bottom <= area.bottom) return;
-  const smooth = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  element.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
-}
-
 export function Notice({
   tone = 'info',
   title,
@@ -274,7 +276,8 @@ export function Spinner({ label }: { label?: string }) {
 export function QueryState({ loading, error, onRetry }: { loading: boolean; error: unknown; onRetry?: () => void }) {
   if (loading) {
     return (
-      <div style={{ padding: 18 }}>
+      <div style={{ padding: 18 }} role="status">
+        <span className="sr-only">Carregando…</span>
         <Skeleton lines={5} />
       </div>
     );
@@ -307,11 +310,11 @@ export function Time({ value, relative = true }: { value: string | null | undefi
   return <time dateTime={value} title={fmtDateTime(value)}>{relative ? fmtRelative(value) : fmtDateTime(value)}</time>;
 }
 
-export function Meter({ value, max }: { value: number; max: number }) {
+export function Meter({ value, max, label = 'Uso do limite' }: { value: number; max: number; label?: string }) {
   const ratio = max <= 0 ? 1 : Math.min(1, value / max);
   const tone = ratio >= 1 ? 'meter__fill--error' : ratio >= 0.8 ? 'meter__fill--warning' : '';
   return (
-    <div className="meter" role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={max}>
+    <div className="meter" role="progressbar" aria-label={label} aria-valuenow={value} aria-valuemin={0} aria-valuemax={max}>
       <div className={`meter__fill ${tone}`} style={{ width: `${Math.round(ratio * 100)}%` }} />
     </div>
   );
@@ -325,7 +328,8 @@ export function Field({
   label,
   optional,
   hint,
-  error,
+  error: givenError,
+  check,
   full,
   children,
 }: {
@@ -333,16 +337,52 @@ export function Field({
   optional?: boolean;
   hint?: ReactNode;
   error?: string | undefined;
+  /** Conferência ao sair do campo preenchido; devolve a mensagem ou nada. */
+  check?: (value: string) => string | undefined;
   full?: boolean;
   children: ReactNode;
 }) {
+  const root = useRef<HTMLLabelElement>(null);
+  const noteId = useId();
+  // O erro some assim que a pessoa mexe no campo e volta no próximo envio, se continuar.
+  const [touched, setTouched] = useState(false);
+  const [local, setLocal] = useState<string | undefined>();
+  const error = (touched ? undefined : givenError) ?? local;
+  useEffect(() => setTouched(false), [givenError]);
+  useEffect(() => {
+    const form = root.current?.closest('form');
+    const reset = () => setTouched(false);
+    form?.addEventListener('submit', reset);
+    return () => form?.removeEventListener('submit', reset);
+  }, []);
+  const described = error || hint ? noteId : null;
+  // Liga a mensagem ao campo, seja ele um input simples ou um seletor dentro de
+  // outro componente: o leitor de tela lê o erro junto com o campo.
+  useLayoutEffect(() => {
+    const control = root.current?.querySelector('input:not([type="file"]), textarea, select');
+    if (!control) return;
+    if (error) control.setAttribute('aria-invalid', 'true');
+    else control.removeAttribute('aria-invalid');
+    if (described) control.setAttribute('aria-describedby', described);
+    else control.removeAttribute('aria-describedby');
+  });
   return (
-    <label className={`field ${full ? 'field--full' : ''}`}>
+    <label
+      ref={root}
+      className={`field ${full ? 'field--full' : ''}`}
+      onInput={() => {
+        setTouched(true);
+        setLocal(undefined);
+      }}
+      onBlur={(event) => {
+        if (check && event.target instanceof HTMLInputElement) setLocal(event.target.value.trim() ? check(event.target.value) : undefined);
+      }}
+    >
       <span className="field__label">
         {label} {optional && <span className="field__optional">(opcional)</span>}
       </span>
       {children}
-      {error ? <span className="field__error">{error}</span> : hint ? <span className="field__hint">{hint}</span> : null}
+      {error ? <span className="field__error" id={noteId}>{error}</span> : hint ? <span className="field__hint" id={noteId}>{hint}</span> : null}
     </label>
   );
 }
@@ -378,6 +418,19 @@ export function SearchInput({
   );
 }
 
+/** Setas, Home e End entre os itens de um grupo (chips, abas, menu), como o leitor de tela anuncia. */
+export function moveFocusWithArrows(event: KeyboardEvent<HTMLElement>, selector: string, select = false): void {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+  if (step === undefined && event.key !== 'Home' && event.key !== 'End') return;
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>(selector)];
+  const index = items.indexOf(document.activeElement as HTMLElement);
+  if (items.length === 0) return;
+  event.preventDefault();
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (step ?? 0) + items.length) % items.length;
+  items[next]?.focus();
+  if (select) items[next]?.click();
+}
+
 export function Chips<T extends string>({
   value,
   onChange,
@@ -390,9 +443,9 @@ export function Chips<T extends string>({
   label: string;
 }) {
   return (
-    <div className="chips" role="radiogroup" aria-label={label}>
+    <div className="chips" role="radiogroup" aria-label={label} onKeyDown={(event) => moveFocusWithArrows(event, '[role="radio"]', true)}>
       {items.map((item) => (
-        <button key={item.key} type="button" role="radio" aria-checked={item.key === value} className={`chip ${item.key === value ? 'active' : ''}`} onClick={() => onChange(item.key)}>
+        <button key={item.key} type="button" role="radio" aria-checked={item.key === value} tabIndex={item.key === value ? 0 : -1} className={`chip ${item.key === value ? 'active' : ''}`} onClick={() => onChange(item.key)}>
           {item.label}
           {item.count !== undefined && <span className="chip__count">{fmtInteger(item.count)}</span>}
         </button>
@@ -403,9 +456,9 @@ export function Chips<T extends string>({
 
 export function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (value: T) => void; items: Array<{ key: T; label: string }> }) {
   return (
-    <div className="tabs" role="tablist">
+    <div className="tabs" role="tablist" onKeyDown={(event) => moveFocusWithArrows(event, '[role="tab"]', true)}>
       {items.map((item) => (
-        <button key={item.key} type="button" role="tab" aria-selected={item.key === value} className={`tab ${item.key === value ? 'active' : ''}`} onClick={() => onChange(item.key)}>
+        <button key={item.key} type="button" role="tab" aria-selected={item.key === value} tabIndex={item.key === value ? 0 : -1} className={`tab ${item.key === value ? 'active' : ''}`} onClick={() => onChange(item.key)}>
           {item.label}
         </button>
       ))}
@@ -414,20 +467,40 @@ export function Tabs<T extends string>({ value, onChange, items }: { value: T; o
 }
 
 export function Pagination({ page, pageSize, total, onPage }: { page: number; pageSize: number; total: number; onPage: (page: number) => void }) {
+  const root = useRef<HTMLDivElement>(null);
+  const turned = useRef(false);
   const pages = Math.max(1, Math.ceil(total / pageSize));
+  // Página além do fim (último item excluído, link antigo): vai para a última que existe.
+  useEffect(() => {
+    if (total > 0 && page > pages) onPage(pages);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [total, page, pages]);
+  // Depois da troca, e não no clique: com a página na URL, o roteador ainda
+  // devolveria a rolagem para onde estava.
+  useEffect(() => {
+    if (!turned.current) return;
+    turned.current = false;
+    const top = root.current?.parentElement?.getBoundingClientRect().top;
+    if (top !== undefined && top < 72) window.scrollTo({ top: Math.max(0, window.scrollY + top - 84), behavior: 'instant' });
+  }, [page]);
   if (total <= pageSize) return null;
   const from = (page - 1) * pageSize + 1;
   const to = Math.min(total, page * pageSize);
+  // A página nova começa do primeiro item, não do rodapé onde está o botão.
+  const go = (next: number) => {
+    turned.current = true;
+    onPage(next);
+  };
   return (
-    <div className="pagination">
+    <div className="pagination" ref={root}>
       <span>
         {fmtInteger(from)}–{fmtInteger(to)} de {fmtInteger(total)}
       </span>
       <div className="row" style={{ gap: 6 }}>
-        <button type="button" className="btn btn--ghost btn--sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+        <button type="button" className="btn btn--ghost btn--sm" disabled={page <= 1} onClick={() => go(page - 1)}>
           <Icon name="chevronLeft" size={16} /> Anterior
         </button>
-        <button type="button" className="btn btn--ghost btn--sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+        <button type="button" className="btn btn--ghost btn--sm" disabled={page >= pages} onClick={() => go(page + 1)}>
           Próxima <Icon name="chevronRight" size={16} />
         </button>
       </div>
@@ -439,103 +512,47 @@ export function Pagination({ page, pageSize, total, onPage }: { page: number; pa
 // Sobreposições
 // ---------------------------------------------------------------------------
 
+const DISCARD_TITLE = 'Descartar o que você preencheu?';
+
+/** Pergunta antes de perder o que foi digitado; abre sobre a própria camada. */
+function DiscardDialog({ open, onKeep, onDiscard }: { open: boolean; onKeep: () => void; onDiscard: () => void }) {
+  const keep = useRef<HTMLButtonElement>(null);
+  return (
+    <Modal open={open} onClose={onKeep} title={DISCARD_TITLE} description="As informações ainda não foram salvas." guard={false} initialFocus={keep}>
+      <div className="row row--end" style={{ flexWrap: 'wrap' }}>
+        <button type="button" className="btn btn--danger" onClick={onDiscard}>Descartar</button>
+        <button type="button" ref={keep} className="btn btn--primary" onClick={onKeep}>Continuar preenchendo</button>
+      </div>
+    </Modal>
+  );
+}
+
+/** "Cancelar" de um formulário em diálogo ou gaveta: pergunta se algo foi digitado. */
+export function CancelButton({ onClick, disabled, children = 'Cancelar' }: { onClick?: () => void; disabled?: boolean; children?: ReactNode }) {
+  const close = useLayerClose();
+  return (
+    <button type="button" className="btn btn--ghost" disabled={disabled} onClick={close ?? onClick}>
+      {children}
+    </button>
+  );
+}
+
 /**
- * Página travada enquanto houver gaveta, diálogo ou confirmação aberta.
- *
- * No iPhone, `overflow: hidden` no body não basta: o Safari continua rolando a
- * lista por trás, e ao abrir o teclado empurra a página inteira (o cabeçalho
- * da gaveta some e os últimos campos ficam atrás do teclado). Por isso:
- *  - o body fica `position: fixed` no ponto onde estava (e volta para lá ao fechar);
- *  - a sobreposição acompanha a área VISÍVEL (VisualViewport): com o teclado
- *    aberto, ela encolhe até a borda dele (`--vv-top`/`--vv-height`, ver .overlay);
- *  - o campo em foco é rolado para dentro da área visível quando o teclado
- *    abre ou o foco muda.
- * Contagem de travas: uma confirmação aberta sobre uma gaveta não destrava a página ao fechar.
+ * Página com formulário: avisa antes de sair (menu, Voltar, fechar a aba) com
+ * algo digitado e não salvo.
  */
-let pageLocks = 0;
-let lockedScrollY = 0;
-let previousBodyStyle = '';
-
-const FIELD = 'input, textarea, select, [contenteditable="true"]';
-const SCROLLERS = '.drawer__body, .modal__body';
-
-function revealFocusedField(): void {
-  const element = document.activeElement;
-  if (!(element instanceof HTMLElement) || !element.matches(FIELD) || !element.closest(SCROLLERS)) return;
-  revealIfHidden(element);
-}
-
-function trackViewport(): void {
-  const viewport = window.visualViewport;
-  const root = document.documentElement.style;
-  // Com zoom de pinça a área visível não é "a tela": a sobreposição volta a ocupar tudo.
-  if (!viewport || viewport.scale > 1.01) {
-    root.removeProperty('--vv-top');
-    root.removeProperty('--vv-height');
-    return;
-  }
-  root.setProperty('--vv-top', `${Math.round(viewport.offsetTop)}px`);
-  root.setProperty('--vv-height', `${Math.round(viewport.height)}px`);
-}
-
-let revealTimer = 0;
-function onViewportChange(): void {
-  trackViewport();
-  // O teclado termina de abrir em ~250 ms: revela depois que a área visível assentou.
-  window.clearTimeout(revealTimer);
-  revealTimer = window.setTimeout(revealFocusedField, 60);
-}
-
-function onFocusIn(event: FocusEvent): void {
-  if (event.target instanceof HTMLElement && event.target.closest(SCROLLERS)) {
-    window.clearTimeout(revealTimer);
-    revealTimer = window.setTimeout(revealFocusedField, 300);
-  }
-}
-
-function lockPage(): void {
-  pageLocks += 1;
-  if (pageLocks > 1) return;
-  lockedScrollY = window.scrollY;
-  const body = document.body;
-  previousBodyStyle = body.getAttribute('style') ?? '';
-  Object.assign(body.style, { position: 'fixed', top: `-${lockedScrollY}px`, left: '0', right: '0', width: '100%', overflow: 'hidden' });
-  trackViewport();
-  window.visualViewport?.addEventListener('resize', onViewportChange);
-  window.visualViewport?.addEventListener('scroll', onViewportChange);
-  document.addEventListener('focusin', onFocusIn);
-}
-
-function unlockPage(): void {
-  pageLocks = Math.max(0, pageLocks - 1);
-  if (pageLocks > 0) return;
-  const body = document.body;
-  if (previousBodyStyle) body.setAttribute('style', previousBodyStyle);
-  else body.removeAttribute('style');
-  window.scrollTo({ top: lockedScrollY, behavior: 'instant' });
-  window.visualViewport?.removeEventListener('resize', onViewportChange);
-  window.visualViewport?.removeEventListener('scroll', onViewportChange);
-  document.removeEventListener('focusin', onFocusIn);
-  window.clearTimeout(revealTimer);
-  document.documentElement.style.removeProperty('--vv-top');
-  document.documentElement.style.removeProperty('--vv-height');
-}
-
-function useOverlay(open: boolean, onClose: () => void) {
+export function UnsavedGuard({ when }: { when: boolean | (() => boolean) }) {
+  // Lido na hora de sair: uma `ref` mudada no envio já vale, sem esperar o React redesenhar.
+  const pending = () => (typeof when === 'function' ? when() : when);
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => pending() && currentLocation.pathname !== nextLocation.pathname);
   useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+    const warn = (event: BeforeUnloadEvent) => {
+      if (pending()) event.preventDefault();
     };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-  // Separado do Esc: trocar a função de fechar (nova a cada render) não pode destravar e travar a página de novo.
-  useEffect(() => {
-    if (!open) return;
-    lockPage();
-    return unlockPage;
-  }, [open]);
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  });
+  return <DiscardDialog open={blocker.state === 'blocked'} onKeep={() => blocker.reset?.()} onDiscard={() => blocker.proceed?.()} />;
 }
 
 export function Modal({
@@ -546,6 +563,10 @@ export function Modal({
   wide,
   children,
   actions,
+  busy = false,
+  dirty = false,
+  guard = true,
+  initialFocus,
 }: {
   open: boolean;
   onClose: () => void;
@@ -554,26 +575,29 @@ export function Modal({
   wide?: boolean;
   children?: ReactNode;
   actions?: ReactNode;
-}) {
+} & LayerOptions) {
   const titleId = useId();
-  useOverlay(open, onClose);
+  const layer = useLayer(open, onClose, { busy, dirty, guard, initialFocus });
   if (!open) return null;
   return createPortal(
-    <div className="overlay" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div className={`modal ${wide ? 'modal--wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+    <LayerContext.Provider value={layer}>
+    <div className="overlay" onMouseDown={(event) => event.target === event.currentTarget && layer.requestClose()}>
+      <div className={`modal ${wide ? 'modal--wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={layer.root as RefObject<HTMLDivElement>}>
         <div className="modal__header">
           <div>
             <h2 className="modal__title" id={titleId}>{title}</h2>
             {description && <div className="modal__description">{description}</div>}
           </div>
-          <button type="button" className="icon-btn" aria-label="Fechar" onClick={onClose}>
+          <button type="button" className="icon-btn" aria-label="Fechar" disabled={busy} onClick={layer.requestClose}>
             <Icon name="x" />
           </button>
         </div>
         <div className="modal__body">{children}</div>
         {actions && <div className="modal__actions">{actions}</div>}
       </div>
-    </div>,
+    </div>
+    {guard && <DiscardDialog open={layer.confirming} onKeep={layer.keepEditing} onDiscard={layer.discard} />}
+    </LayerContext.Provider>,
     document.body,
   );
 }
@@ -586,6 +610,10 @@ export function Drawer({
   subtitle,
   children,
   footer,
+  busy = false,
+  dirty = false,
+  guard = true,
+  initialFocus,
 }: {
   open: boolean;
   onClose: () => void;
@@ -593,29 +621,35 @@ export function Drawer({
   subtitle?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
-}) {
+} & LayerOptions) {
   const titleId = useId();
-  useOverlay(open, onClose);
+  const layer = useLayer(open, onClose, { busy, dirty, guard, initialFocus });
   if (!open) return null;
   return createPortal(
-    <div className="overlay overlay--drawer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+    <LayerContext.Provider value={layer}>
+    <div className="overlay overlay--drawer" onMouseDown={(event) => event.target === event.currentTarget && layer.requestClose()}>
+      <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={layer.root}>
         <div className="drawer__header">
           <div style={{ minWidth: 0 }}>
             <h2 className="drawer__title" id={titleId}>{title}</h2>
             {subtitle && <div className="drawer__sub">{subtitle}</div>}
           </div>
-          <button type="button" className="icon-btn" aria-label="Fechar" onClick={onClose}>
+          <button type="button" className="icon-btn" aria-label="Fechar" disabled={busy} onClick={layer.requestClose}>
             <Icon name="x" />
           </button>
         </div>
         <div className="drawer__body">{children}</div>
         {footer && <div className="drawer__footer">{footer}</div>}
       </aside>
-    </div>,
+    </div>
+    <DiscardDialog open={layer.confirming} onKeep={layer.keepEditing} onDiscard={layer.discard} />
+    </LayerContext.Provider>,
     document.body,
   );
 }
+
+/** Lançado por `onConfirm` quando o erro já está mostrado junto do campo. */
+export class FieldRefused extends Error {}
 
 /**
  * Confirmação de uma ação. `onConfirm` pode ser assíncrono: o botão fica
@@ -642,6 +676,15 @@ export function ConfirmDialog({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  // Ação perigosa: o foco começa em Cancelar, para um Enter distraído não excluir
+  // nada. Com campo para preencher, começa nele; senão, no botão de confirmar.
+  useEffect(() => {
+    if (!open) return;
+    const field = form.current?.querySelector<HTMLElement>('input, textarea, select');
+    (field ?? (danger ? cancel.current : form.current?.querySelector<HTMLElement>('[type="submit"]')))?.focus({ preventScroll: true });
+  }, [open, danger]);
 
   useEffect(() => {
     if (open) {
@@ -659,22 +702,22 @@ export function ConfirmDialog({
       await onConfirm();
       onClose();
     } catch (caught) {
-      setError(errorMessage(caught));
+      if (!(caught instanceof FieldRefused)) setError(errorMessage(caught));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={title} description={description}>
-      <form onSubmit={submit} className="stack">
+    <Modal open={open} onClose={onClose} title={title} description={description} busy={busy} guard={false}>
+      <form onSubmit={submit} className="stack" ref={form}>
         {children}
         {error && <Notice tone="error">{error}</Notice>}
         <div className="row row--end" style={{ flexWrap: 'wrap' }}>
-          <button type="button" className="btn btn--ghost" onClick={onClose} disabled={busy}>
+          <button type="button" ref={cancel} className="btn btn--ghost" onClick={onClose} disabled={busy}>
             Cancelar
           </button>
-          <button type="submit" className={`btn ${danger ? 'btn--danger-solid' : 'btn--primary'}`} disabled={busy} autoFocus>
+          <button type="submit" className={`btn ${danger ? 'btn--danger-solid' : 'btn--primary'}`} disabled={busy}>
             {busy ? 'Aguarde…' : confirmLabel}
           </button>
         </div>
@@ -718,6 +761,11 @@ export function Menu({
     setPosition({ top, left });
   }, [open]);
 
+  // Depois de posicionado (escondido, o navegador não aceita o foco).
+  useEffect(() => {
+    if (open && position) menu.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus({ preventScroll: true });
+  }, [open, position]);
+
   useEffect(() => {
     if (!open) return;
     // O alvo de 'resize' é a window, que não é um Node: chamar contains() com ela
@@ -731,14 +779,21 @@ export function Menu({
       if (dentroDoMenu(event)) return;
       setOpen(false);
     };
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false);
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Tab') setOpen(false);
+      if (event.key !== 'Escape') return;
+      // Só o menu fecha: a camada por baixo (gaveta) não recebe este Esc.
+      event.preventDefault();
+      setOpen(false);
+      anchor.current?.focus();
+    };
     document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', close);
     window.addEventListener('scroll', close, true);
     return () => {
       document.removeEventListener('mousedown', close);
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', close);
       window.removeEventListener('scroll', close, true);
     };
@@ -749,7 +804,7 @@ export function Menu({
       {trigger({ onClick: () => setOpen((value) => !value), 'aria-expanded': open, 'aria-haspopup': 'menu', ref: anchor })}
       {open &&
         createPortal(
-          <div ref={menu} className="menu" role="menu" aria-label={label} style={position ? { top: position.top, left: position.left } : { visibility: 'hidden', top: 0, left: 0 }}>
+          <div ref={menu} className="menu" role="menu" aria-label={label} onKeyDown={(event) => moveFocusWithArrows(event, '[role="menuitem"]:not([disabled])')} style={position ? { top: position.top, left: position.left } : { visibility: 'hidden', top: 0, left: 0 }}>
             {header}
             {items.map((item, index) =>
               item === 'sep' ? (
@@ -763,6 +818,8 @@ export function Menu({
                   disabled={item.disabled}
                   onClick={() => {
                     setOpen(false);
+                    // O que abrir a seguir devolve o foco ao botão do menu ao fechar.
+                    anchor.current?.focus({ preventScroll: true });
                     item.onClick();
                   }}
                 >

@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import { api } from '../api/client';
 import type { BatchPage } from '../api/types';
@@ -30,9 +29,25 @@ function prazo(days: number | null): { label: string; tone: 'error' | 'warning' 
  */
 export function ExpiryPage() {
   const { workspaceId, base, tracksBatches } = useCurrentWorkspace();
-  const [janela, setJanela] = useState<Janela>('30');
-  const [somenteProximos, setSomenteProximos] = useState(true);
-  const [page, setPage] = useState(1);
+  // Na URL, para o Voltar devolver a mesma lista.
+  const [params, setParams] = useSearchParams();
+  const prazoUrl = params.get('prazo');
+  const janela: Janela = prazoUrl === '7' || prazoUrl === '90' ? prazoUrl : '30';
+  const somenteProximos = params.get('mostrar') !== 'todos';
+  const page = Math.max(1, Number(params.get('pagina')) || 1);
+  const update = (changes: Record<string, string>) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        for (const [key, value] of Object.entries(changes)) {
+          if (value) next.set(key, value);
+          else next.delete(key);
+        }
+        return next;
+      },
+      { replace: true },
+    );
+  const setPage = (value: number) => update({ pagina: value > 1 ? String(value) : '' });
 
   const list = useQuery({
     queryKey: [...inventoryKeys.batches(workspaceId), janela, somenteProximos, page],
@@ -84,10 +99,7 @@ export function ExpiryPage() {
         <Chips
           label="Prazo"
           value={janela}
-          onChange={(value) => {
-            setJanela(value);
-            setPage(1);
-          }}
+          onChange={(value) => update({ prazo: value === '30' ? '' : value, pagina: '' })}
           items={[
             { key: '7', label: '7 dias' },
             { key: '30', label: '30 dias' },
@@ -97,10 +109,7 @@ export function ExpiryPage() {
         <Chips
           label="Mostrar"
           value={somenteProximos ? 'proximos' : 'todos'}
-          onChange={(value) => {
-            setSomenteProximos(value === 'proximos');
-            setPage(1);
-          }}
+          onChange={(value) => update({ mostrar: value === 'todos' ? 'todos' : '', pagina: '' })}
           items={[
             { key: 'proximos', label: 'Só o que vence' },
             { key: 'todos', label: 'Todos os lotes' },
@@ -111,6 +120,11 @@ export function ExpiryPage() {
       <Card flush>
         {list.isLoading || (list.error && !list.data) ? (
           <QueryState loading={list.isLoading} error={list.error} onRetry={() => void list.refetch()} />
+        ) : items.length === 0 && (list.data?.total ?? 0) > 0 ? (
+          <>
+            <QueryState loading error={null} />
+            <Pagination page={page} pageSize={50} total={list.data?.total ?? 0} onPage={setPage} />
+          </>
         ) : items.length === 0 ? (
           <Empty icon="box" title={somenteProximos ? 'Nada vencendo nesse prazo' : 'Nenhum lote em estoque'}>
             {somenteProximos

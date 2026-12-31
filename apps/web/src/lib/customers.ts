@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { api } from '../api/client';
 import type { Customer } from '../api/types';
@@ -19,6 +19,8 @@ export function useCustomers(workspaceId: string, base: string, options: { sort?
     queryFn: () => api.get<{ items: Customer[]; total: number }>(`${base}/customers`, { sort, q: q || undefined }),
     enabled: options.enabled ?? true,
     staleTime: 30_000,
+    // Buscar não pisca: a lista anterior fica até a nova chegar.
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -26,7 +28,10 @@ const onlyDigits = (value: string) => value.replace(/\D/g, '');
 
 /** (11) 91234-5678 ou (11) 3456-7890, enquanto digita. */
 export function maskPhone(value: string): string {
-  const d = onlyDigits(value).slice(0, 11);
+  let d = onlyDigits(value);
+  // Colado com o código do país (+55 11 91234-5678): fica só DDD e número.
+  if (d.length > 11 && d.startsWith('55')) d = d.slice(2);
+  d = d.slice(0, 11);
   if (d.length <= 2) return d;
   const rest = d.slice(2);
   const split = rest.length > 8 ? 5 : 4;

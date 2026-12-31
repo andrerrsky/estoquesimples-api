@@ -9,9 +9,11 @@ import { Icon } from '../components/Icon';
 import { MovementDialog } from '../components/stock/MovementDialog';
 import { ProductDrawer } from '../components/stock/ProductDrawer';
 import { ProductForm } from '../components/stock/ProductForm';
-import { Card, Chips, ConfirmDialog, Empty, Field, Menu, Modal, Notice, PageHeader, Pagination, QueryState, SearchInput, useToast, type MenuItem } from '../components/ui';
+import { CancelButton, Card, Chips, ConfirmDialog, Empty, Field, Menu, Modal, Notice, PageHeader, Pagination, QueryState, SearchInput, useToast, type MenuItem } from '../components/ui';
 import { UpgradeSlot } from '../components/UpgradeSlot';
 import { track } from '../lib/analytics';
+import { newId } from '../lib/device';
+import { focusFirstError } from '../lib/form-errors';
 import { fmtMoney, fmtQuantity, parseNumber, plural } from '../lib/format';
 import { segmentContent } from '../lib/attribution';
 import { ProductImage } from '../lib/product-image';
@@ -303,6 +305,7 @@ export function StockPage() {
     </div>
   );
 
+  const ariaSort = (field: string) => (sortField === field ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none') as 'ascending' | 'descending' | 'none';
   const sortHeader = (label: string, field: 'name' | 'quantity' | 'value') => {
     const active = sortField === field;
     const next: SortKey = field === 'name' ? (sort === 'name.asc' ? 'name.desc' : 'name.asc') : field === 'quantity' ? (sort === 'quantity.asc' ? 'quantity.desc' : 'quantity.asc') : 'value.desc';
@@ -429,6 +432,12 @@ export function StockPage() {
       <Card flush>
         {list.isLoading || (list.error && !list.data) ? (
           <QueryState loading={list.isLoading} error={list.error} onRetry={() => void list.refetch()} />
+        ) : items.length === 0 && (list.data?.total ?? 0) > 0 ? (
+          // Página além do fim: a paginação leva à última que existe.
+          <>
+            <QueryState loading error={null} />
+            <Pagination page={page} pageSize={PAGE_SIZE} total={list.data?.total ?? 0} onPage={(next) => update({ pagina: next > 1 ? String(next) : null }, false)} />
+          </>
         ) : items.length === 0 ? (
           filtered ? (
             <Empty icon="search" title="Nenhum produto encontrado" actions={<button type="button" className="btn btn--secondary btn--sm" onClick={() => { setSearch(''); update({ q: null, filtro: null, categoria: null }); }}>Limpar filtros</button>}>
@@ -469,10 +478,10 @@ export function StockPage() {
                         />
                       </th>
                     )}
-                    <th className="col-main">{sortHeader('Produto', 'name')}</th>
-                    <th className="num">{sortHeader('Quantidade', 'quantity')}</th>
+                    <th className="col-main" aria-sort={ariaSort('name')}>{sortHeader('Produto', 'name')}</th>
+                    <th className="num" aria-sort={ariaSort('quantity')}>{sortHeader('Quantidade', 'quantity')}</th>
                     <th className="num wide-only">Valor unitário</th>
-                    <th className="num">{sortHeader('Total', 'value')}</th>
+                    <th className="num" aria-sort={ariaSort('value')}>{sortHeader('Total', 'value')}</th>
                     <th aria-label="Ações" />
                   </tr>
                 </thead>
@@ -595,9 +604,14 @@ function BulkDialog({ action, productIds, facets, onClose, onDone }: { action: B
   const [note, setNote] = useState('');
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState<string | undefined>(undefined);
+  // Uma chave por abertura: repetir depois de perder a resposta não soma o ajuste duas vezes.
+  const [requestId, setRequestId] = useState(newId);
 
   useEffect(() => {
     if (action === null) return;
+    setRequestId(newId());
+    setFieldError(undefined);
     setDirection('add');
     setAmount('');
     setNote('');
@@ -630,15 +644,21 @@ function BulkDialog({ action, productIds, facets, onClose, onDone }: { action: B
     onError: (caught) => setError(errorMessage(caught)),
   });
 
+  const refuse = (message: string) => {
+    setFieldError(message);
+    focusFirstError();
+  };
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setError(null);
+    setFieldError(undefined);
     if (action === 'adjust') {
       const parsed = parseNumber(amount);
-      if (parsed === null || Number.isNaN(parsed) || parsed <= 0) return setError('Informe uma quantidade maior que zero.');
-      run.mutate({ productIds, action: { type: 'adjust', delta: direction === 'add' ? parsed : -parsed, ...(note.trim() ? { note: note.trim() } : {}) } });
+      if (parsed === null || Number.isNaN(parsed) || parsed <= 0) return refuse('Informe uma quantidade maior que zero.');
+      run.mutate({ id: requestId, productIds, action: { type: 'adjust', delta: direction === 'add' ? parsed : -parsed, ...(note.trim() ? { note: note.trim() } : {}) } });
     } else if (action) {
-      if (value.trim() === '') return setError(action === 'category' ? 'Informe a categoria.' : 'Informe o fornecedor.');
+      if (value.trim() === '') return refuse(action === 'category' ? 'Informe a categoria.' : 'Informe o fornecedor.');
       run.mutate({ productIds, action: { type: action, value: value.trim() } });
     }
   };
@@ -647,7 +667,7 @@ function BulkDialog({ action, productIds, facets, onClose, onDone }: { action: B
   const options = action === 'category' ? facets?.categories : facets?.suppliers;
 
   return (
-    <Modal open={action !== null} onClose={onClose} title={title} description={`Vale para ${plural(productIds.length, 'produto selecionado', 'produtos selecionados')}.`}>
+    <Modal open={action !== null} onClose={onClose} busy={run.isPending} title={title} description={`Vale para ${plural(productIds.length, 'produto selecionado', 'produtos selecionados')}.`}>
       <form className="stack" onSubmit={submit}>
         {error && <Notice tone="error">{error}</Notice>}
         {action === 'adjust' ? (
@@ -661,7 +681,7 @@ function BulkDialog({ action, productIds, facets, onClose, onDone }: { action: B
                 { key: 'remove', label: 'Subtrair' },
               ]}
             />
-            <Field label="Quantidade" hint={direction === 'remove' ? 'Quem tiver menos do que isso fica com zero.' : undefined}>
+            <Field label="Quantidade" error={fieldError} hint={direction === 'remove' ? 'Quem tiver menos do que isso fica com zero.' : undefined}>
               <input className="input num" value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="decimal" autoFocus placeholder="0" />
             </Field>
             <Field label="Motivo" optional>
@@ -669,13 +689,13 @@ function BulkDialog({ action, productIds, facets, onClose, onDone }: { action: B
             </Field>
           </>
         ) : (
-          <Field label={action === 'category' ? 'Categoria' : 'Fornecedor'}>
+          <Field label={action === 'category' ? 'Categoria' : 'Fornecedor'} error={fieldError}>
             <input className="input" value={value} onChange={(event) => setValue(event.target.value)} maxLength={120} autoFocus list={`${listId}-options`} />
             <datalist id={`${listId}-options`}>{options?.map((item) => <option key={item.value} value={item.value} />)}</datalist>
           </Field>
         )}
         <div className="row row--end">
-          <button type="button" className="btn btn--ghost" onClick={onClose}>Cancelar</button>
+          <CancelButton disabled={run.isPending} />
           <button type="submit" className="btn btn--primary" disabled={run.isPending}>
             {run.isPending ? 'Aplicando…' : 'Aplicar'}
           </button>

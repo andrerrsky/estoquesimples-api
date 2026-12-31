@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 
 import { Icon, Logo, type IconName } from '../components/Icon';
 import { PublicShell } from '../components/PublicShell';
+import { openSupportChat } from '../components/SupportChat';
 import { PageHeader, Tabs } from '../components/ui';
 import { track } from '../lib/analytics';
 
@@ -225,7 +226,7 @@ function PlatformsGuide({ standalone }: { standalone: boolean }) {
 
       <section className="plat-compare" aria-labelledby="plat-diferencas">
         <h2 id="plat-diferencas">O que muda de um para o outro</h2>
-        <div className="table-wrap">
+        <div className="table-wrap" tabIndex={0} role="region" aria-labelledby="plat-diferencas">
           <table className="table plat-table">
             <thead>
               <tr><th scope="col">Recurso</th><th scope="col">Aplicativo Android</th><th scope="col">Versão web e web app</th></tr>
@@ -235,8 +236,8 @@ function PlatformsGuide({ standalone }: { standalone: boolean }) {
               <tr><th scope="row">Funciona sem internet</th><td>Sim</td><td>Não</td></tr>
               <tr><th scope="row">Fotos dos produtos</th><td>Sim, pela câmera ou galeria</td><td>Sim, escolhendo um arquivo</td></tr>
               <tr><th scope="row">Identidade visual da empresa (plano Equipe)</th><td>Aplica as cores e o logotipo</td><td>Aplica e é onde se configura</td></tr>
-              <tr><th scope="row">Leitor de código de barras</th><td>Câmera</td><td>Leitor USB (e câmera, em alguns navegadores)</td></tr>
-              <tr><th scope="row">Aviso de estoque baixo no aparelho</th><td>Sim</td><td>Não (aparece destacado na lista e nos relatórios)</td></tr>
+              <tr><th scope="row">Leitor de código de barras</th><td>Câmera</td><td>Câmera ou leitor USB</td></tr>
+              <tr><th scope="row">Aviso de estoque baixo no aparelho</th><td>Sim</td><td>Sim, com as notificações ligadas</td></tr>
               <tr><th scope="row">Assinar o plano Equipe</th><td>Google Play</td><td>Pix, boleto ou cartão</td></tr>
               <tr><th scope="row">Telas grandes, relatórios e impressão</th><td>Básico</td><td>Completo</td></tr>
             </tbody>
@@ -245,7 +246,7 @@ function PlatformsGuide({ standalone }: { standalone: boolean }) {
       </section>
 
       <p className="plat-foot">
-        Dúvidas? Veja a <Link to={standalone ? '/ajuda' : '/app/ajuda'}>central de ajuda</Link> ou fale com o suporte pelo botão no canto da tela.
+        Dúvidas? Veja a <Link to={standalone ? '/ajuda' : '/app/ajuda'}>central de ajuda</Link> ou <button type="button" className="link-button" onClick={openSupportChat}>fale com o suporte</button>.
       </p>
     </div>
   );

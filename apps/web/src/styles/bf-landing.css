@@ -488,7 +488,7 @@
   font-size: 0.8rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #8f897d;
+  color: #6f6a60;
 }
 
 /* ---- Dúvidas ----------------------------------------------------------------- */
@@ -643,5 +643,18 @@
 @media (prefers-reduced-motion: reduce) {
   .bfx-btn {
     transition: none;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .bfx-hero__pause {
+    width: 44px;
+    height: 44px;
+  }
+  .bfx-top__brand,
+  .bfx-top__link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 }

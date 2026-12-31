@@ -26,7 +26,12 @@ export function batchPayload(batch: BatchInput): Record<string, string> {
  * Tudo é opcional — uma entrada sem lote continua valendo, e o saldo dela
  * aparece como "sem lote" nas validades.
  */
-export function BatchFields({ value, onChange }: { value: BatchInput; onChange: (batch: BatchInput) => void }) {
+/** Validade antes da fabricação é troca de campo, não um lote de verdade. */
+export function batchError(batch: BatchInput): string | undefined {
+  return batch.manufacturedOn && batch.expiresOn && batch.expiresOn < batch.manufacturedOn ? 'A validade não pode ser antes da fabricação.' : undefined;
+}
+
+export function BatchFields({ value, onChange, error }: { value: BatchInput; onChange: (batch: BatchInput) => void; error?: string | undefined }) {
   const set = (field: keyof BatchInput) => (event: { target: { value: string } }) =>
     onChange({ ...value, [field]: event.target.value });
 
@@ -39,7 +44,7 @@ export function BatchFields({ value, onChange }: { value: BatchInput; onChange: 
         <Field label="Fabricação" optional>
           <input className="input" type="date" value={value.manufacturedOn} onChange={set('manufacturedOn')} />
         </Field>
-        <Field label="Validade" optional hint="O que vence primeiro sai primeiro nas contas.">
+        <Field label="Validade" error={error} optional hint="O que vence primeiro sai primeiro nas contas.">
           <input className="input" type="date" value={value.expiresOn} onChange={set('expiresOn')} />
         </Field>
       </div>

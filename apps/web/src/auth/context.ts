@@ -2,7 +2,12 @@ import { createContext, useContext } from 'react';
 
 import type { User } from '../api/types';
 
-export type Status = 'loading' | 'guest' | 'authed';
+/**
+ * `offline`: não deu para saber se há sessão (sem rede ou servidor fora).
+ * `expired`: a sessão caiu com a pessoa usando; a tela continua montada, com o
+ * que ela digitou, e um diálogo pede a senha de novo.
+ */
+export type Status = 'loading' | 'offline' | 'guest' | 'authed' | 'expired';
 
 export interface AuthContextValue {
   status: Status;
@@ -10,6 +15,8 @@ export interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  /** Tenta retomar a sessão depois de uma falha de rede na abertura. */
+  retry: () => void;
   /** Entra com o código de uso único que o app manda ao abrir a web. */
   loginWithAppCode: (code: string) => Promise<void>;
   loginWithGoogle: (credential: string, onNew?: () => void) => Promise<{ isNew: boolean }>;

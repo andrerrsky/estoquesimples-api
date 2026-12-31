@@ -8,13 +8,13 @@ import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { blocksPromo, hasPrices, promoPhase, syncCouponWithPromo, type PromoPhase } from './promo';
 
 /** Campanha pública em destaque. A API guarda em cache por 60 s; aqui também. */
-export function usePromo(): { promo: PublicPromo | null; phase: PromoPhase; loading: boolean } {
-  const query = useQuery({ queryKey: ['promo'], queryFn: getPromo, staleTime: 60_000, retry: false, refetchOnWindowFocus: false });
+export function usePromo(): { promo: PublicPromo | null; phase: PromoPhase; loading: boolean; failed: boolean; retry: () => void } {
+  const query = useQuery({ queryKey: ['promo'], queryFn: getPromo, staleTime: 60_000, retry: 1, refetchOnWindowFocus: false });
   const promo = query.data ?? null;
   useEffect(() => {
     if (promo) syncCouponWithPromo(promo);
   }, [promo]);
-  return { promo, phase: promoPhase(promo), loading: query.isLoading };
+  return { promo, phase: promoPhase(promo), loading: query.isLoading, failed: query.isError && !query.data, retry: () => void query.refetch() };
 }
 
 export interface WorkspaceOffer {
