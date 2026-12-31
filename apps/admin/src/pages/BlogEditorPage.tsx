@@ -2,11 +2,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
-import { api, CSRF_HEADER, CSRF_VALUE } from '../api/client';
+import { api } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { Icon } from '../components/Icon';
-import { Badge, Card, ConfirmDialog, errorMessage, Notice, PageHeader, Skeleton, Time, useToast } from '../components/ui';
+import { Badge, Card, Chips, ConfirmDialog, errorMessage, Field, fieldError, isNotFound, Notice, PageHeader, QueryError, Skeleton, Time, useToast } from '../components/ui';
 import { fmtDuration } from '../lib/format';
+import { useUnsavedChanges, withListSearch } from '../lib/hooks';
 import type { BlogMeta, BlogPostRow } from './BlogPage';
 
 interface Draft {
@@ -57,7 +58,14 @@ export function BlogEditorPage() {
   const [slugTouched, setSlugTouched] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [notify, setNotify] = useState(true);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [dialog, setDialog] = useState<null | 'publish' | 'unpublish' | 'cover' | 'delete'>(null);
+  /** O que o servidor tem; diferente disso é texto não salvo. */
+  const [baseline, setBaseline] = useState<Draft>(EMPTY);
+  /** Erro do último salvamento, para mostrar no campo certo. */
+  const [saveError, setSaveError] = useState<unknown>(null);
+  /** Post já criado por esta tela: repetir depois de uma falha não cria outro. */
+  const createdId = useRef<string | null>(null);
+  const release = useUnsavedChanges(can('support') && JSON.stringify(draft) !== JSON.stringify(baseline));
   const [coverBusy, setCoverBusy] = useState(false);
 
   const meta = useQuery({ queryKey: ['blog', 'meta'], queryFn: () => api.get<BlogMeta>('/blog/meta') });
@@ -83,11 +91,25 @@ export function BlogEditorPage() {
       });
     }
     serverDraft.current = { id: post.data.id, draft: incoming };
+    setBaseline(incoming);
     setSlugTouched(true);
   }, [post.data]);
+  // "Voltar" do navegador de um post para o "novo": a tela é a mesma, o texto não pode ser.
+  const wasCreating = useRef(creating);
+  useEffect(() => {
+    if (creating && !wasCreating.current) {
+      serverDraft.current = null;
+      createdId.current = null;
+      setDraft(EMPTY);
+      setBaseline(EMPTY);
+      setSlugTouched(false);
+    }
+    wasCreating.current = creating;
+  }, [creating]);
   useEffect(() => {
     if (meta.data?.settings) setNotify(meta.data.settings.notifyOnPublish);
-  }, [meta.data]);
+    // Só quando a configuração muda: uma atualização não pode desfazer a escolha feita aqui.
+  }, [meta.data?.settings]);
 
   const field = (key: keyof Draft) => (event: { target: { value: string } }) => {
     const value = event.target.value;
@@ -118,55 +140,74 @@ export function BlogEditorPage() {
     staleTime: 60_000,
   });
 
+  /** Grava o que está na tela: cria na primeira vez e, daí em diante, atualiza o mesmo post. */
+  const persist = async (): Promise<BlogPostRow> => {
+    const id = creating ? createdId.current : postId;
+    const sent = draft;
+    setSaveError(null);
+    try {
+      const saved = id ? await api.put<BlogPostRow>(`/blog/posts/${id}`, payload) : await api.post<BlogPostRow>('/blog/posts', payload);
+      createdId.current = saved.id;
+      // O que foi enviado passa a ser a base; a resposta normalizada (espaços,
+      // endereço) entra na próxima leitura sem parecer edição pendente.
+      serverDraft.current = { id: saved.id, draft: sent };
+      setBaseline(sent);
+      return saved;
+    } catch (error) {
+      setSaveError(error);
+      throw error;
+    }
+  };
+
+  const openSaved = (id: string) => {
+    void queryClient.invalidateQueries({ queryKey: ['blog'] });
+    if (!creating) return;
+    release();
+    navigate(`/blog/${id}`, { replace: true });
+  };
+
   const save = useMutation({
-    mutationFn: () => (creating ? api.post<BlogPostRow>('/blog/posts', payload) : api.put<BlogPostRow>(`/blog/posts/${postId}`, payload)),
+    mutationFn: persist,
     onSuccess: (saved) => {
       toast.push(creating ? 'Rascunho criado.' : 'Post salvo.', 'success');
-      void queryClient.invalidateQueries({ queryKey: ['blog'] });
-      if (creating) navigate(`/blog/${saved.id}`, { replace: true });
+      openSaved(saved.id);
     },
     onError: (error) => toast.push(errorMessage(error), 'error'),
   });
 
-  const publish = useMutation({
-    mutationFn: async () => {
-      // Salva o que está na tela antes de publicar: o que a pessoa vê é o que sai.
-      const saved = creating ? await api.post<BlogPostRow>('/blog/posts', payload) : await api.put<BlogPostRow>(`/blog/posts/${postId}`, payload);
-      return api.post<BlogPostRow>(`/blog/posts/${saved.id}/publish`, { notify });
-    },
-    onSuccess: (published) => {
-      toast.push(published.notifiedAt || !notify ? 'Post publicado.' : 'Post publicado. O aviso sai em instantes.', 'success');
-      void queryClient.invalidateQueries({ queryKey: ['blog'] });
-      navigate(`/blog/${published.id}`, { replace: true });
-    },
-    onError: (error) => toast.push(errorMessage(error), 'error'),
-  });
+  const publish = async () => {
+    // Salva o que está na tela antes de publicar: o que a pessoa vê é o que sai.
+    const saved = await persist();
+    let published: BlogPostRow;
+    try {
+      published = await api.post<BlogPostRow>(`/blog/posts/${saved.id}/publish`, { notify });
+    } catch (error) {
+      throw new Error(`O texto foi salvo, mas a publicação não foi confirmada. ${errorMessage(error)}`);
+    }
+    toast.push(published.notifiedAt || !notify ? 'Post publicado.' : 'Post publicado. O aviso sai em instantes.', 'success');
+    openSaved(published.id);
+  };
 
-  const unpublish = useMutation({
-    mutationFn: () => api.post<BlogPostRow>(`/blog/posts/${postId}/unpublish`),
-    onSuccess: () => {
-      toast.push('Post voltou a rascunho.', 'success');
-      void queryClient.invalidateQueries({ queryKey: ['blog'] });
-    },
-    onError: (error) => toast.push(errorMessage(error), 'error'),
-  });
+  const unpublish = async () => {
+    await api.post<BlogPostRow>(`/blog/posts/${postId}/unpublish`);
+    toast.push('Post voltou a rascunho.', 'success');
+    void queryClient.invalidateQueries({ queryKey: ['blog'] });
+  };
 
   const remove = async () => {
     await api.delete(`/blog/posts/${postId}`);
     toast.push('Post apagado.', 'success');
-    void queryClient.invalidateQueries({ queryKey: ['blog'] });
+    release();
     navigate('/blog');
+    queryClient.removeQueries({ queryKey: ['blog', 'post', postId] });
+    void queryClient.invalidateQueries({ queryKey: ['blog'] });
   };
 
   const uploadCover = async (file: File | undefined) => {
     if (!file || !postId) return;
     setCoverBusy(true);
     try {
-      const response = await fetch(`/admin/api/blog/posts/${postId}/cover`, { method: 'PUT', headers: { 'content-type': file.type, [CSRF_HEADER]: CSRF_VALUE }, body: file, credentials: 'same-origin' });
-      if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
-        throw new Error(body?.error?.message ?? `Erro ${response.status}`);
-      }
+      await api.upload(`/blog/posts/${postId}/cover`, file);
       toast.push('Capa enviada.', 'success');
       void queryClient.invalidateQueries({ queryKey: ['blog', 'post', postId] });
     } catch (error) {
@@ -176,18 +217,26 @@ export function BlogEditorPage() {
     }
   };
 
-  const removeCover = useMutation({
-    mutationFn: () => api.delete(`/blog/posts/${postId}/cover`),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['blog', 'post', postId] }),
-    onError: (error) => toast.push(errorMessage(error), 'error'),
-  });
+  const removeCover = async () => {
+    await api.delete(`/blog/posts/${postId}/cover`);
+    toast.push('Capa removida.', 'success');
+    void queryClient.invalidateQueries({ queryKey: ['blog', 'post', postId] });
+  };
 
   if (!creating && post.isLoading) return <div className="page"><Skeleton lines={8} /></div>;
-  if (!creating && !post.data) return <div className="page"><Notice tone="error">Post não encontrado.</Notice></div>;
+  if (!creating && !post.data) {
+    return (
+      <div className="page">
+        <PageHeader crumbs={[{ label: 'Blog', to: '/blog' }]} title="Post" />
+        {isNotFound(post.error) ? <Notice tone="error">Post não encontrado.</Notice> : <QueryError query={post} title="Não foi possível carregar o post" />}
+      </div>
+    );
+  }
 
   const current = post.data;
   const editable = can('support');
-  const busy = save.isPending || publish.isPending || unpublish.isPending;
+  const busy = save.isPending;
+  const willNotify = notify && !current?.notifiedAt;
   const titleLength = draft.title.length;
   const seoLength = (draft.seoTitle || draft.title).length;
 
@@ -209,39 +258,47 @@ export function BlogEditorPage() {
             'Escreva em Markdown. O título é o H1 da página; use "##" para as seções.'
           )
         }
-        actions={<Link to="/blog" className="btn btn--ghost">Voltar</Link>}
+        actions={<Link to={withListSearch('/blog')} className="btn btn--ghost">Voltar</Link>}
       />
 
+      <QueryError query={[post, meta]} title="Não foi possível carregar as categorias" />
       {current?.aiGenerated && current.status === 'draft' && <Notice tone="info">Este rascunho foi escrito pela IA (pauta: {current.aiTopic}). Revise o texto, ajuste o que precisar e publique.</Notice>}
 
       <div className="grid grid--2-1">
         <div className="stack">
           <Card title="Conteúdo">
             <div className="stack stack--tight">
-              <label className="field">
-                <span className="field__label">Título</span>
+              <Field label="Título" error={fieldError(saveError, 'title')} hint={`${titleLength}/120 · o Google mostra até ~60; use o título para SEO abaixo se precisar de um mais curto.`}>
                 <input className="input" value={draft.title} onChange={field('title')} maxLength={120} disabled={!editable} placeholder="Ex.: Estoque mínimo: como definir para nunca faltar produto" />
-                <span className="field__hint">{titleLength}/120 · o Google mostra até ~60; use o título para SEO abaixo se precisar de um mais curto.</span>
-              </label>
-              <label className="field">
-                <span className="field__label">Resumo (meta description e lista do blog)</span>
+              </Field>
+              <Field
+                label="Resumo (meta description e lista do blog)"
+                error={fieldError(saveError, 'excerpt')}
+                hint={<span style={{ color: draft.excerpt.length > 160 ? 'var(--warning)' : undefined }}>{draft.excerpt.length}/200 · ideal entre 120 e 160 caracteres.</span>}
+              >
                 <textarea className="textarea" rows={2} value={draft.excerpt} onChange={field('excerpt')} maxLength={200} disabled={!editable} placeholder="Uma ou duas frases que respondem por que ler este post." />
-                <span className="field__hint" style={{ color: draft.excerpt.length > 160 ? 'var(--warning)' : undefined }}>{draft.excerpt.length}/200 · ideal entre 120 e 160 caracteres.</span>
-              </label>
+              </Field>
               <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
                 <span className="field__label">Texto (Markdown)</span>
-                <div className="row" style={{ gap: 6 }}>
-                  <button type="button" className={`chip ${!showPreview ? 'active' : ''}`} onClick={() => setShowPreview(false)}>Editar</button>
-                  <button type="button" className={`chip ${showPreview ? 'active' : ''}`} onClick={() => setShowPreview(true)}>Prévia</button>
-                </div>
+                <Chips
+                  label="Modo do texto"
+                  value={showPreview ? 'previa' : 'editar'}
+                  onChange={(mode) => setShowPreview(mode === 'previa')}
+                  items={[
+                    { key: 'editar', label: 'Editar' },
+                    { key: 'previa', label: 'Prévia' },
+                  ]}
+                />
               </div>
               {showPreview ? (
                 <div className="blog-preview">
-                  {preview.isLoading ? <Skeleton /> : preview.data ? <><div className="muted small" style={{ marginBottom: 8 }}>{preview.data.words} palavras · {preview.data.readingMinutes} min de leitura</div><div className="blog-preview__content" dangerouslySetInnerHTML={{ __html: preview.data.html }} /></> : <span className="muted">Nada para mostrar.</span>}
+                  <QueryError query={preview} title="Não foi possível montar a prévia" />
+                  {preview.isLoading ? <Skeleton /> : preview.data ? <><div className="muted small" style={{ marginBottom: 8 }}>{preview.data.words} palavras · {preview.data.readingMinutes} min de leitura</div><div className="blog-preview__content" dangerouslySetInnerHTML={{ __html: preview.data.html }} /></> : !preview.error && <span className="muted">Nada para mostrar.</span>}
                 </div>
               ) : (
-                <textarea className="textarea mono" rows={22} value={draft.contentMd} onChange={field('contentMd')} disabled={!editable} placeholder={'Primeiro parágrafo respondendo a dúvida.\n\n## Primeira seção\n\nTexto, **negrito**, [link](/criar-conta).\n\n- item\n- item\n\n## Resumo\n\n- ponto 1'} />
+                <textarea className="textarea mono" aria-label="Texto do post em Markdown" aria-invalid={fieldError(saveError, 'contentMd') ? true : undefined} rows={22} value={draft.contentMd} onChange={field('contentMd')} disabled={!editable} placeholder={'Primeiro parágrafo respondendo a dúvida.\n\n## Primeira seção\n\nTexto, **negrito**, [link](/criar-conta).\n\n- item\n- item\n\n## Resumo\n\n- ponto 1'} />
               )}
+              {fieldError(saveError, 'contentMd') && <span className="field__error" role="alert">{fieldError(saveError, 'contentMd')}</span>}
               <span className="field__hint">Títulos com "##" e "###", listas com "-" ou "1.", negrito com **, citação com &gt;, links [texto](/caminho). Links externos abrem em nova aba.</span>
             </div>
           </Card>
@@ -280,12 +337,12 @@ export function BlogEditorPage() {
                         <input type="checkbox" checked={notify} onChange={(event) => setNotify(event.target.checked)} disabled={Boolean(current?.notifiedAt)} />
                         {current?.notifiedAt ? 'Push já enviado para este post' : 'Avisar todo mundo (push e caixa de notificações)'}
                       </label>
-                      <button type="button" className="btn btn--primary" onClick={() => publish.mutate()} disabled={busy || !draft.title || !draft.contentMd || !draft.excerpt}>{publish.isPending ? 'Publicando…' : 'Publicar'}</button>
+                      <button type="button" className="btn btn--primary" onClick={() => setDialog('publish')} disabled={busy || !draft.title || !draft.contentMd || !draft.excerpt}>Publicar</button>
                     </>
                   ) : (
-                    <button type="button" className="btn btn--secondary" onClick={() => unpublish.mutate()} disabled={busy}>Despublicar (volta a rascunho)</button>
+                    <button type="button" className="btn btn--secondary" onClick={() => setDialog('unpublish')} disabled={busy}>Despublicar (volta a rascunho)</button>
                   )}
-                  {!creating && <button type="button" className="btn btn--danger" onClick={() => setConfirmDelete(true)} disabled={busy}><Icon name="trash" size={14} /> Apagar</button>}
+                  {!creating && <button type="button" className="btn btn--danger" onClick={() => setDialog('delete')} disabled={busy}><Icon name="trash" size={14} /> Apagar</button>}
                 </>
               )}
               {!editable && <span className="muted">Seu papel só permite ler.</span>}
@@ -317,16 +374,20 @@ export function BlogEditorPage() {
 
           <Card title="SEO">
             <div className="stack stack--tight">
-              <label className="field">
-                <span className="field__label">Título para o Google (opcional)</span>
+              <Field
+                label="Título para o Google (opcional)"
+                error={fieldError(saveError, 'seoTitle')}
+                hint={<span style={{ color: seoLength > 60 ? 'var(--warning)' : undefined }}>{seoLength}/60 · aparece como "{(draft.seoTitle || draft.title || 'Título')} · Blog do Estoque Simples".</span>}
+              >
                 <input className="input" value={draft.seoTitle} onChange={field('seoTitle')} maxLength={70} disabled={!editable} placeholder={draft.title} />
-                <span className="field__hint" style={{ color: seoLength > 60 ? 'var(--warning)' : undefined }}>{seoLength}/60 · aparece como "{(draft.seoTitle || draft.title || 'Título')} · Blog do Estoque Simples".</span>
-              </label>
-              <label className="field">
-                <span className="field__label">Endereço</span>
+              </Field>
+              <Field
+                label="Endereço"
+                error={fieldError(saveError, 'slug')}
+                hint={`estoquesimples.com.br/blog/${draft.slug || '…'}${current?.status === 'published' ? ' · fixo depois de publicado (links já compartilhados)' : ''}`}
+              >
                 <input className="input mono" value={draft.slug} onChange={(event) => { setSlugTouched(true); setDraft((d) => ({ ...d, slug: slugify(event.target.value) })); }} disabled={!editable || current?.status === 'published'} />
-                <span className="field__hint">estoquesimples.com.br/blog/{draft.slug || '…'}{current?.status === 'published' ? ' · fixo depois de publicado (links já compartilhados)' : ''}</span>
-              </label>
+              </Field>
             </div>
           </Card>
 
@@ -335,7 +396,7 @@ export function BlogEditorPage() {
               {current?.coverUrl && !current.coverAuto ? (
                 <>
                   <img src={current.coverUrl} alt={current.coverAlt ?? ''} style={{ width: '100%', borderRadius: 10, display: 'block' }} />
-                  {editable && <button type="button" className="btn btn--ghost btn--sm" onClick={() => removeCover.mutate()} disabled={removeCover.isPending}>Remover capa (volta à gerada)</button>}
+                  {editable && <button type="button" className="btn btn--ghost btn--sm" onClick={() => setDialog('cover')}>Remover capa (volta à gerada)</button>}
                 </>
               ) : (
                 <span className="muted">{creating ? 'Salve o rascunho para enviar a capa.' : 'Sem imagem enviada: o site gera uma capa com o título e a categoria do post.'}</span>
@@ -344,9 +405,19 @@ export function BlogEditorPage() {
                 <CoverAi postId={postId} openAiConfigured={meta.data?.openAiConfigured ?? false} hasCover={Boolean(current?.coverUrl && !current.coverAuto)} />
               )}
               {editable && !creating && (
-                <label className="btn btn--secondary btn--sm" style={{ cursor: coverBusy ? 'wait' : 'pointer' }}>
+                <label className="btn btn--secondary btn--sm file-button" style={{ cursor: coverBusy ? 'wait' : 'pointer' }}>
                   <Icon name="download" size={14} /> {coverBusy ? 'Enviando…' : current?.coverUrl && !current.coverAuto ? 'Trocar por um arquivo' : 'Enviar um arquivo'}
-                  <input type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} disabled={coverBusy} onChange={(event) => void uploadCover(event.target.files?.[0])} />
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={coverBusy}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      // Zera a escolha: sem isto, escolher o mesmo arquivo de novo não avisa a tela.
+                      event.target.value = '';
+                      void uploadCover(file);
+                    }}
+                  />
                 </label>
               )}
               <label className="field">
@@ -358,9 +429,32 @@ export function BlogEditorPage() {
         </div>
       </div>
 
-      <ConfirmDialog open={confirmDelete} onClose={() => setConfirmDelete(false)} title="Apagar este post?" onConfirm={remove} confirmWord="apagar">
-        O post some do site, do web app e do app. Links já compartilhados vão parar na tela de "não encontrado".
-      </ConfirmDialog>
+      <ConfirmDialog
+        open={dialog === 'publish'}
+        onClose={() => setDialog(null)}
+        title={willNotify ? 'Publicar e avisar todo mundo?' : 'Publicar este post?'}
+        description={
+          willNotify
+            ? 'O post entra no site agora e todos os clientes recebem o aviso (push e caixa de notificações). O aviso não pode ser desfeito.'
+            : 'O post entra no site agora. Ninguém recebe aviso.'
+        }
+        confirmLabel={willNotify ? 'Publicar e avisar' : 'Publicar'}
+        requireReason={false}
+        onConfirm={publish}
+      />
+      <ConfirmDialog open={dialog === 'unpublish'} onClose={() => setDialog(null)} title="Despublicar este post?" description="O post sai do site e volta a rascunho. Links já compartilhados deixam de abrir até publicar de novo." confirmLabel="Despublicar" requireReason={false} onConfirm={unpublish} />
+      <ConfirmDialog open={dialog === 'cover'} onClose={() => setDialog(null)} title="Remover a capa?" description="A imagem é apagada e o site volta a usar a capa com o título e a categoria." confirmLabel="Remover capa" danger requireReason={false} onConfirm={removeCover} />
+      <ConfirmDialog
+        open={dialog === 'delete'}
+        onClose={() => setDialog(null)}
+        title="Apagar este post?"
+        description="O post some do site, do web app e do app. Links já compartilhados vão parar na tela de “não encontrado”."
+        confirmLabel="Apagar"
+        danger
+        requireReason={false}
+        confirmWord="apagar"
+        onConfirm={remove}
+      />
     </div>
   );
 }
@@ -447,6 +541,7 @@ function CoverAi({ postId, openAiConfigured, hasCover }: { postId: string; openA
 
   return (
     <div className="stack stack--tight">
+      <QueryError query={jobId ? job : existing} title="Não foi possível acompanhar a geração da capa" />
       {active && (
         <div className="cover-ai cover-ai--running" role="status" aria-live="polite">
           <span className="job-status__spinner" aria-hidden="true" />

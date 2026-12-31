@@ -1,5 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { api, type Paginated } from '../api/client';
@@ -8,29 +8,9 @@ import { Icon } from '../components/Icon';
 import { NotesPanel } from '../components/Notes';
 import { PurgeUserDialog } from '../components/PurgeUserDialog';
 import { EventsPanel, TimelinePanel } from '../components/Timeline';
-import {
-  ActionMenu,
-  Badge,
-  Card,
-  ConfirmDialog,
-  CopyId,
-  Empty,
-  errorMessage,
-  KeyValue,
-  Modal,
-  Notice,
-  PageHeader,
-  Pagination,
-  PlatformBadge,
-  PlatformBadges,
-  ProviderBadge,
-  Skeleton,
-  StatTile,
-  Tabs,
-  Time,
-  useToast,
-} from '../components/ui';
+import { ActionMenu, Badge, Card, ConfirmDialog, CopyId, Empty, errorMessage, Field, fieldError, isNotFound, KeyValue, Modal, Notice, PageHeader, Pagination, PlatformBadge, PlatformBadges, ProviderBadge, QueryError, Skeleton, StatTile, Tabs, Time, useToast } from '../components/ui';
 import { fmtNumber } from '../lib/format';
+import { useListParams } from '../lib/hooks';
 import { MEMBER_STATUS, NOTIFICATION_TYPE, PLAN_LABEL, PLATFORM_LABEL, ROLE_LABEL, SUBSCRIPTION_STATE, USER_STATUS } from '../lib/labels';
 
 interface UserDetail {
@@ -57,7 +37,8 @@ interface UserDetail {
   counts: { auditEvents30d: number; analyticsEvents30d: number; loginFailures7d: number };
 }
 
-type Tab = 'resumo' | 'empresas' | 'aparelhos' | 'assinaturas' | 'avisos' | 'eventos' | 'historico' | 'notas';
+const TABS = ['resumo', 'empresas', 'aparelhos', 'assinaturas', 'avisos', 'eventos', 'historico', 'notas'] as const;
+type Tab = (typeof TABS)[number];
 
 interface NotificationRow {
   id: string;
@@ -69,7 +50,7 @@ interface NotificationRow {
   readAt: string | null;
   createdAt: string;
 }
-type Dialog = null | 'suspend' | 'reactivate' | 'verify' | 'revoke' | 'cancelDeletion' | 'purge' | 'edit' | { device: string };
+type Dialog = null | 'suspend' | 'reactivate' | 'verify' | 'revoke' | 'cancelDeletion' | 'purge' | 'edit' | 'reset' | 'unlock' | { device: string };
 
 export function UserDetailPage() {
   const { userId = '' } = useParams();
@@ -77,7 +58,10 @@ export function UserDetailPage() {
   const { can } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<Tab>('resumo');
+  // A aba vai na URL: voltar de um link da ficha cai onde se estava.
+  const { values, set } = useListParams();
+  const tab = TABS.find((key) => key === values['aba']) ?? 'resumo';
+  const setTab = (next: Tab) => set({ aba: next === 'resumo' ? null : next });
   const [dialog, setDialog] = useState<Dialog>(null);
 
   const queryKey = ['user', userId];
@@ -89,14 +73,12 @@ export function UserDetailPage() {
     void queryClient.invalidateQueries({ queryKey: ['users'] });
   };
 
-  const simple = useMutation({
-    mutationFn: ({ path, body }: { path: string; body?: unknown }) => api.post<{ message: string }>(`/users/${userId}/${path}`, body),
-    onSuccess: (result) => {
-      toast.push(result.message, 'success');
-      refresh();
-    },
-    onError: (error) => toast.push(errorMessage(error), 'error'),
-  });
+  /** Ações sem motivo na API: só a confirmação, que também evita o clique duplo. */
+  const simple = (path: string) => async () => {
+    const result = await api.post<{ message: string }>(`/users/${userId}/${path}`);
+    toast.push(result.message, 'success');
+    refresh();
+  };
 
   const act = (path: string) => async (reason: string) => {
     const result = await api.post<{ message: string }>(`/users/${userId}/${path}`, { reason });
@@ -114,7 +96,8 @@ export function UserDetailPage() {
   if (!user) {
     return (
       <div className="page">
-        <Notice tone="error">Conta não encontrada.</Notice>
+        <PageHeader crumbs={[{ label: 'Usuários', to: '/usuarios' }]} title="Conta" />
+        {isNotFound(query.error) ? <Notice tone="error">Conta não encontrada.</Notice> : <QueryError query={query} title="Não foi possível carregar a conta" />}
       </div>
     );
   }
@@ -144,9 +127,9 @@ export function UserDetailPage() {
             <ActionMenu
               items={[
                 { label: 'Editar nome ou e-mail', icon: 'edit', onClick: () => setDialog('edit') },
-                { label: 'Enviar redefinição de senha', icon: 'mail', onClick: () => simple.mutate({ path: 'send-password-reset' }) },
+                { label: 'Enviar redefinição de senha', icon: 'mail', onClick: () => setDialog('reset') },
                 { label: 'Confirmar e-mail manualmente', icon: 'check', disabled: user.emailVerified, onClick: () => setDialog('verify') },
-                { label: 'Remover bloqueio de login', icon: 'unlock', disabled: !locked, onClick: () => simple.mutate({ path: 'unlock' }) },
+                { label: 'Remover bloqueio de login', icon: 'unlock', disabled: !locked, onClick: () => setDialog('unlock') },
                 'sep',
                 { label: 'Encerrar todas as sessões', icon: 'logout', onClick: () => setDialog('revoke') },
                 user.status === 'suspended'
@@ -164,6 +147,7 @@ export function UserDetailPage() {
         }
       />
 
+      <QueryError query={query} />
       {user.status === 'suspended' && (
         <Notice tone="error" title="Conta bloqueada pelo suporte">
           {user.suspension ? (
@@ -393,6 +377,24 @@ export function UserDetailPage() {
         onConfirm={act('cancel-deletion')}
       />
       <ConfirmDialog
+        open={dialog === 'reset'}
+        onClose={() => setDialog(null)}
+        title="Enviar redefinição de senha"
+        description={`${user.email} recebe um e-mail com o link para criar uma senha nova.`}
+        requireReason={false}
+        confirmLabel="Enviar e-mail"
+        onConfirm={simple('send-password-reset')}
+      />
+      <ConfirmDialog
+        open={dialog === 'unlock'}
+        onClose={() => setDialog(null)}
+        title="Remover bloqueio de login"
+        description="A pessoa pode tentar entrar de novo agora, sem esperar o prazo das tentativas erradas."
+        requireReason={false}
+        confirmLabel="Remover bloqueio"
+        onConfirm={simple('unlock')}
+      />
+      <ConfirmDialog
         open={typeof dialog === 'object' && dialog !== null}
         onClose={() => setDialog(null)}
         title="Revogar aparelho"
@@ -418,7 +420,8 @@ export function UserDetailPage() {
           navigate('/usuarios');
         }}
       />
-      <EditUserDialog open={dialog === 'edit'} onClose={() => setDialog(null)} user={user} onSaved={refresh} />
+      {/* Montado só quando aberto: começa sempre do que está salvo. */}
+      {dialog === 'edit' && <EditUserDialog key={user.id} onClose={() => setDialog(null)} user={user} onSaved={refresh} />}
     </div>
   );
 }
@@ -488,13 +491,14 @@ function DevicesList({ user, compact, onRevoke }: { user: UserDetail; compact?: 
 
 /** Caixa de notificações da conta, somente leitura: responde "o cliente foi avisado?". */
 function NotificationsPanel({ userId }: { userId: string }) {
-  const [page, setPage] = useState(1);
+  const { set, page } = useListParams();
   const query = useQuery({
     queryKey: ['user', userId, 'notifications', page],
     queryFn: () => api.get<Paginated<NotificationRow> & { unread: number }>(`/users/${userId}/notifications`, { page, pageSize: 25 }),
     placeholderData: (previous) => previous,
   });
   if (query.isLoading) return <Skeleton lines={5} />;
+  if (!query.data) return <QueryError query={query} title="Não foi possível carregar as notificações" />;
   const items = query.data?.items ?? [];
   if (items.length === 0) {
     return (
@@ -505,6 +509,7 @@ function NotificationsPanel({ userId }: { userId: string }) {
   }
   return (
     <div>
+      <QueryError query={query} />
       <div className="caption" style={{ marginBottom: 8 }}>
         {fmtNumber(query.data?.total ?? 0)} no total · {fmtNumber(query.data?.unread ?? 0)} não lida(s)
       </div>
@@ -528,60 +533,47 @@ function NotificationsPanel({ userId }: { userId: string }) {
         })}
       </div>
       {query.data && query.data.total > query.data.pageSize && (
-        <Pagination page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} onPage={setPage} />
+        <Pagination page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} onPage={(next) => set({ page: next })} />
       )}
     </div>
   );
 }
 
-function EditUserDialog({ open, onClose, user, onSaved }: { open: boolean; onClose: () => void; user: UserDetail; onSaved: () => void }) {
+function EditUserDialog({ onClose, user, onSaved }: { onClose: () => void; user: UserDetail; onSaved: () => void }) {
   const toast = useToast();
   const [name, setName] = useState(user.name);
   const [email, setEmail] = useState(user.email);
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const body: Record<string, string> = { reason };
-      if (name.trim() !== user.name) body['name'] = name.trim();
-      if (email.trim().toLowerCase() !== user.email) body['email'] = email.trim().toLowerCase();
-      const result = await api.patch<{ message: string }>(`/users/${user.id}`, body);
-      toast.push(result.message, 'success');
-      onSaved();
-      onClose();
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
+  const save = async (reason: string) => {
+    const body: Record<string, string> = { reason };
+    if (name.trim() !== user.name) body['name'] = name.trim();
+    if (email.trim().toLowerCase() !== user.email) body['email'] = email.trim().toLowerCase();
+    const result = await api.patch<{ message: string }>(`/users/${user.id}`, body);
+    toast.push(result.message, 'success');
+    onSaved();
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Editar conta" description="Trocar o e-mail invalida a confirmação anterior; confirme manualmente depois se tiver verificado por outro canal.">
-      <form onSubmit={submit} className="stack">
-        <label className="field">
-          <span className="field__label">Nome</span>
-          <input className="input" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required />
-        </label>
-        <label className="field">
-          <span className="field__label">E-mail</span>
-          <input className="input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
-        </label>
-        <label className="field">
-          <span className="field__label">Motivo</span>
-          <textarea className="textarea" value={reason} onChange={(event) => setReason(event.target.value)} rows={2} maxLength={500} required />
-        </label>
-        {error && <div className="field__error">{error}</div>}
-        <div className="modal__actions">
-          <button type="button" className="btn btn--ghost" onClick={onClose} disabled={busy}>Cancelar</button>
-          <button type="submit" className="btn btn--primary" disabled={busy || reason.trim().length < 3}>Salvar</button>
-        </div>
-      </form>
-    </Modal>
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title="Editar conta"
+      description="Trocar o e-mail invalida a confirmação anterior; confirme manualmente depois se tiver verificado por outro canal."
+      confirmLabel="Salvar"
+      fields={['name', 'email']}
+      dirty={name !== user.name || email !== user.email}
+      onConfirm={save}
+    >
+      {(error) => (
+        <>
+          <Field label="Nome" error={fieldError(error, 'name')}>
+            <input className="input" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required />
+          </Field>
+          <Field label="E-mail" error={fieldError(error, 'email')}>
+            <input className="input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+          </Field>
+        </>
+      )}
+    </ConfirmDialog>
   );
 }

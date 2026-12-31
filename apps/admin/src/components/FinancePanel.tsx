@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
 
 import { api } from '../api/client';
 import { LineChart, SERIES_COLORS } from '../charts/charts';
 import { fmtCents, fmtNumber } from '../lib/format';
-import { Card, Chips, InfoTip, Notice, Skeleton, StatTile } from './ui';
+import { useListParams } from '../lib/hooks';
+import { Card, Chips, InfoTip, QueryError, Skeleton, StatTile } from './ui';
 
 interface FinanceMonth {
   month: string;
@@ -76,15 +76,18 @@ function downloadCsv(report: FinanceReport) {
  * do Google Play e as tarifas do Asaas), como a base cresce e quem sai.
  */
 export function FinancePanel() {
-  const [period, setPeriod] = useState<Period>('12');
+  const { values, set } = useListParams();
+  const period = (['6', '24'] as const).find((key) => key === values['meses']) ?? '12';
   const query = useQuery({
     queryKey: ['billing', 'finance', period],
     queryFn: () => api.get<FinanceReport>('/billing/finance', { months: Number(period) }),
+    // Trocar o período mantém o relatório na tela até o novo chegar.
+    placeholderData: (previous) => previous,
   });
   const report = query.data;
 
   if (!report) {
-    return <Card title="Financeiro">{query.isError ? <Notice tone="error">Não foi possível carregar o relatório financeiro.</Notice> : <Skeleton lines={6} />}</Card>;
+    return <Card title="Financeiro">{query.error ? <QueryError query={query} title="Não foi possível carregar o relatório financeiro" /> : <Skeleton lines={6} />}</Card>;
   }
 
   const months = report.months;
@@ -103,12 +106,13 @@ export function FinancePanel() {
       subtitle="Receita das assinaturas já sem a taxa do Google Play e as tarifas do Asaas, antes de impostos"
       actions={
         <div className="row">
-          <Chips value={period} onChange={setPeriod} items={[{ key: '6', label: '6 meses' }, { key: '12', label: '12 meses' }, { key: '24', label: '24 meses' }]} />
+          <Chips label="Período" value={period} onChange={(next: Period) => set({ meses: next === '12' ? null : next }, { resetPage: false })} items={[{ key: '6', label: '6 meses' }, { key: '12', label: '12 meses' }, { key: '24', label: '24 meses' }]} />
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => downloadCsv(report)}>Exportar CSV</button>
         </div>
       }
     >
-      <div className="grid grid--tiles">
+      <QueryError query={query} />
+      <div className="grid grid--tiles" aria-busy={query.isPlaceholderData}>
         <StatTile
           label="Receita recorrente (MRR)"
           value={fmtCents(report.now.mrrNetCents)}

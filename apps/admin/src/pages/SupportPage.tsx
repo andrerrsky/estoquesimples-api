@@ -6,26 +6,9 @@ import { api, type Paginated } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { HorizontalBars } from '../charts/charts';
 import { Icon } from '../components/Icon';
-import {
-  Badge,
-  Card,
-  Chips,
-  ConfirmDialog,
-  CopyId,
-  Empty,
-  errorMessage,
-  KeyValue,
-  Notice,
-  PageHeader,
-  Pagination,
-  PlatformBadge,
-  Skeleton,
-  StatTile,
-  Time,
-  useToast,
-} from '../components/ui';
+import { Badge, Card, Chips, ConfirmDialog, CopyId, Empty, errorMessage, Field, fieldError, isNotFound, KeyValue, NoResults, Notice, PageHeader, Pagination, PlatformBadge, QueryError, Skeleton, StatTile, Time, useToast } from '../components/ui';
 import { fmtDateTime, fmtNumber, fmtRelative, pluralize, shortId } from '../lib/format';
-import { useListParams } from '../lib/hooks';
+import { useDebouncedSearch, useListParams, useSendId, useUnsavedChanges } from '../lib/hooks';
 import { NOTIFY_STATUS, PLAN_LABEL, ROLE_LABEL, SUBSCRIPTION_STATE, SUPPORT_CATEGORY, SUPPORT_PRIORITY, SUPPORT_STATUS, USER_STATUS } from '../lib/labels';
 
 interface Stats {
@@ -151,6 +134,9 @@ export function SupportPage() {
   });
 
   const s = stats.data;
+  const [search, setSearch] = useDebouncedSearch(values['q'] ?? '', (text) => set({ q: text }));
+  const filters = ['needsHuman', 'assigned', 'category', 'priority', 'platform', 'q'];
+  const filtered = filters.some((key) => values[key]);
 
   return (
     <div className="page">
@@ -160,19 +146,21 @@ export function SupportPage() {
         <Notice tone="warning" title="Firebase não configurado">As respostas são gravadas e aparecem na conversa (app e web), mas sem push: o aviso ativo fica só por e-mail, quando houver.</Notice>
       )}
 
-      <div className="grid grid--tiles">
+      <QueryError query={stats} title="Não foi possível carregar os números" />
+      {(s || !stats.error) && <div className="grid grid--tiles">
         <StatTile label="Aguardando equipe" value={fmtNumber(s?.open)} foot={s && s.openStale > 0 ? `${fmtNumber(s.openStale)} há mais de 24 h` : 'nenhuma parada há mais de 24 h'} tone={(s?.openStale ?? 0) > 0 ? 'alert' : (s?.open ?? 0) > 0 ? 'accent' : undefined} />
         <StatTile label="Aguardando usuário" value={fmtNumber(s?.answered)} foot="respondidas, sem retorno ainda" />
         <StatTile label="Sem responsável" value={fmtNumber(s?.unassigned)} foot="entre as não resolvidas" />
         <StatTile label="A IA passou para você" value={fmtNumber(s?.needsHuman)} foot={s?.aiAutoReplyEnabled ? 'em aberto, esperando uma pessoa' : 'resposta automática desligada'} tone={(s?.needsHuman ?? 0) > 0 ? 'alert' : undefined} />
         <StatTile label="1ª resposta (30 d)" value={fmtMinutes(s?.avgFirstResponseMinutes ?? null)} foot="tempo médio até a primeira resposta" />
         <StatTile label="Últimos 7 dias" value={fmtNumber(s?.new7d)} foot={`${fmtNumber(s?.resolved7d ?? 0)} resolvidas · ${fmtNumber(s?.total ?? 0)} no total`} />
-      </div>
+      </div>}
 
       <div className="grid grid--2-1">
         <Card flush>
           <div className="filters" style={{ padding: '14px 18px' }}>
             <Chips
+              label="Situação"
               value={status}
               onChange={(next) => set({ status: next })}
               items={[
@@ -212,15 +200,18 @@ export function SupportPage() {
             </select>
             <input
               className="input input--sm input--search"
+              type="search"
+              aria-label="Buscar solicitação"
               placeholder="Assunto, e-mail, #número ou texto"
-              defaultValue={values['q'] ?? ''}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') set({ q: (event.target as HTMLInputElement).value });
-              }}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
             />
           </div>
+          {list.error && <div className="table-alert"><QueryError query={list} title="Não foi possível carregar as solicitações" /></div>}
           {list.isLoading ? (
             <div style={{ padding: 18 }}><Skeleton lines={6} /></div>
+          ) : !list.data ? null : filtered && list.data.items.length === 0 ? (
+            <NoResults onClear={() => set(Object.fromEntries(filters.map((key) => [key, null])))} />
           ) : (list.data?.items.length ?? 0) === 0 ? (
             <Empty icon="check" title={status === 'unresolved' ? 'Nenhuma solicitação em aberto' : 'Nenhuma solicitação com esses filtros'}>
               {status === 'unresolved' && 'Quando alguém abrir uma solicitação pelo app ou pela web, ela aparece aqui.'}
@@ -241,6 +232,8 @@ export function SupportPage() {
               ) : (
                 <HorizontalBars items={s.byCategory.map((item) => ({ label: SUPPORT_CATEGORY[item.category] ?? item.category, value: item.count }))} />
               )
+            ) : stats.error ? (
+              <div className="muted">Sem dados agora.</div>
             ) : (
               <Skeleton />
             )}
@@ -285,9 +278,12 @@ function AutoReplyCard({ stats }: { stats: Stats | undefined }) {
     <Card title="Resposta automática por IA" subtitle="Responde na hora as dúvidas básicas de plano, limite e preço; o resto cai na sua mão">
       {settings.isLoading ? (
         <Skeleton />
+      ) : !settings.data ? (
+        // Sem saber o estado, não mostra a chave: "desligada" seria palpite.
+        <QueryError query={settings} title="Não foi possível conferir se está ligada" />
       ) : (
         <div className="stack stack--tight">
-          {!stats?.openAiConfigured && (
+          {stats && !stats.openAiConfigured && (
             <Notice tone="warning">Sem chave da OpenAI a IA não responde. Configure em <Link to="/ia">Inteligência artificial</Link> — a mesma chave do blog e das avaliações.</Notice>
           )}
           <label className="checkbox">
@@ -339,15 +335,21 @@ function TicketRow({ ticket }: { ticket: Ticket }) {
 
 export function TicketDetailPage() {
   const { ticketId = '' } = useParams();
+  // Uma conversa por vez: a resposta de um cliente nunca aparece na de outro.
+  return <TicketConversation key={ticketId} ticketId={ticketId} />;
+}
+
+function TicketConversation({ ticketId }: { ticketId: string }) {
   const { admin, can } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
   const [text, setText] = useState('');
   const [internal, setInternal] = useState(false);
   const [instructions, setInstructions] = useState('');
-  const [dialog, setDialog] = useState<null | 'resolve' | 'reopen'>(null);
+  const [dialog, setDialog] = useState<null | 'resolve' | 'reopen' | 'replace'>(null);
   const [resolveNote, setResolveNote] = useState('');
   const endRef = useRef<HTMLDivElement>(null);
+  useUnsavedChanges(text.trim() !== '' || instructions.trim() !== '');
 
   const queryKey = ['support', 'ticket', ticketId];
   const query = useQuery({ queryKey, queryFn: () => api.get<TicketDetail>(`/support/tickets/${ticketId}`), refetchInterval: 30_000 });
@@ -361,14 +363,21 @@ export function TicketDetailPage() {
   };
 
   const ticket = query.data;
-  const messageCount = ticket?.messages.length ?? 0;
+  // Rola até o fim quando chega mensagem nova, não ao abrir: quem abre começa
+  // pelo assunto e pelos avisos do topo.
+  const messageCount = ticket?.messages.length;
+  const seenMessages = useRef<number | undefined>(undefined);
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'nearest' });
+    if (messageCount === undefined) return;
+    if (seenMessages.current !== undefined && messageCount > seenMessages.current) endRef.current?.scrollIntoView({ block: 'nearest' });
+    seenMessages.current = messageCount;
   }, [messageCount]);
 
+  const sendId = useSendId();
   const send = useMutation({
-    mutationFn: () => api.post<{ ticket: Ticket; message: Message }>(`/support/tickets/${ticketId}/messages`, { body: text.trim(), internal }),
+    mutationFn: () => api.post<{ ticket: Ticket; message: Message }>(`/support/tickets/${ticketId}/messages`, { id: sendId.idFor([text.trim(), internal]), body: text.trim(), internal }),
     onSuccess: (result) => {
+      sendId.sent();
       setText('');
       if (result.message.internal) {
         toast.push('Nota interna registrada.');
@@ -409,12 +418,19 @@ export function TicketDetailPage() {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (text.trim().length === 0 || send.isPending) return;
+    if (text.trim().length === 0 || send.isPending || draft.isPending) return;
     send.mutate();
   };
 
   if (query.isLoading) return <div className="page"><Skeleton lines={8} /></div>;
-  if (!ticket) return <div className="page"><Notice tone="error">Solicitação não encontrada.</Notice></div>;
+  if (!ticket) {
+    return (
+      <div className="page">
+        <PageHeader crumbs={[{ label: 'Atendimento', to: '/suporte' }]} title="Solicitação" />
+        {isNotFound(query.error) ? <Notice tone="error">Solicitação não encontrada.</Notice> : <QueryError query={query} title="Não foi possível carregar a solicitação" />}
+      </div>
+    );
+  }
 
   const status = SUPPORT_STATUS[ticket.status] ?? { label: ticket.status, tone: 'neutral' as const, hint: '' };
   const priority = SUPPORT_PRIORITY[ticket.priority];
@@ -451,7 +467,7 @@ export function TicketDetailPage() {
               {!mine && <button type="button" className="btn btn--secondary" onClick={() => patch.mutate({ assign: 'me' })} disabled={patch.isPending}>Assumir</button>}
               {mine && <button type="button" className="btn btn--ghost" onClick={() => patch.mutate({ assign: 'none' })} disabled={patch.isPending}>Liberar</button>}
               {ticket.status !== 'resolved' ? (
-                <button type="button" className="btn btn--primary" onClick={() => setDialog('resolve')}><Icon name="check" /> Resolver</button>
+                <button type="button" className="btn btn--primary" onClick={() => { setResolveNote(''); setDialog('resolve'); }}><Icon name="check" /> Resolver</button>
               ) : (
                 <button type="button" className="btn btn--secondary" onClick={() => setDialog('reopen')}>Reabrir</button>
               )}
@@ -460,6 +476,7 @@ export function TicketDetailPage() {
         }
       />
 
+      <QueryError query={query} />
       {ticket.status === 'resolved' && (
         <Notice tone="success" title={`Resolvida ${ticket.resolvedBy === 'user' ? 'pelo usuário' : 'pela equipe'}`}>
           {fmtDateTime(ticket.resolvedAt)}. Se o usuário escrever de novo, ela volta para a fila.
@@ -489,6 +506,7 @@ export function TicketDetailPage() {
           {can('support') && (
             <Card title={internal ? 'Nota interna' : 'Responder'} subtitle={internal ? 'Fica só no painel; o usuário não é avisado' : ticket.reachableDevices > 0 ? 'O aparelho recebe um push com o começo da resposta' : 'Sem aparelho com push: a resposta fica na conversa e o aviso vai por e-mail, se houver'}>
               <form onSubmit={submit} className="stack stack--tight">
+                {!internal && <QueryError query={replyRules} title="Não foi possível carregar as regras de resposta" />}
                 {!internal && replyRules.data && (
                   <details className="reply-rules" open>
                     <summary>Regras de resposta — leia antes de enviar</summary>
@@ -501,6 +519,9 @@ export function TicketDetailPage() {
                 )}
                 <textarea
                   className="textarea"
+                  aria-label={internal ? 'Nota interna' : 'Resposta ao cliente'}
+                  // O envio e o rascunho da IA trocam o texto ao terminar: nada digitado no meio pode sumir.
+                  readOnly={send.isPending || draft.isPending}
                   rows={6}
                   maxLength={REPLY_MAX}
                   value={text}
@@ -520,12 +541,13 @@ export function TicketDetailPage() {
                         <input
                           className="input input--sm"
                           style={{ width: 260 }}
+                          aria-label="Orientação para a IA"
                           placeholder="Orientação para a IA (opcional)"
                           value={instructions}
                           onChange={(event) => setInstructions(event.target.value)}
                           maxLength={500}
                         />
-                        <button type="button" className="btn btn--ghost btn--sm" onClick={() => draft.mutate()} disabled={draft.isPending}>
+                        <button type="button" className="btn btn--ghost btn--sm" onClick={() => (text.trim() ? setDialog('replace') : draft.mutate())} disabled={draft.isPending}>
                           <Icon name="sparkle" /> {draft.isPending ? 'Gerando…' : 'Gerar rascunho com IA'}
                         </button>
                       </>
@@ -533,7 +555,7 @@ export function TicketDetailPage() {
                   </div>
                   <div className="row">
                     <span className="caption">{fmtNumber(text.length)}/{fmtNumber(REPLY_MAX)}</span>
-                    <button type="submit" className={`btn ${internal ? 'btn--secondary' : 'btn--primary'}`} disabled={send.isPending || text.trim().length === 0}>
+                    <button type="submit" className={`btn ${internal ? 'btn--secondary' : 'btn--primary'}`} disabled={send.isPending || draft.isPending || text.trim().length === 0}>
                       <Icon name={internal ? 'note' : 'send'} /> {send.isPending ? 'Enviando…' : internal ? 'Guardar nota' : 'Enviar resposta'}
                     </button>
                   </div>
@@ -661,16 +683,27 @@ export function TicketDetailPage() {
         description="O usuário recebe um push avisando que foi encerrada. Se ele escrever de novo, ela reabre sozinha."
         confirmLabel="Resolver"
         requireReason={false}
+        fields={['note']}
+        dirty={resolveNote.trim() !== ''}
         onConfirm={async () => {
           await setStatus.mutateAsync({ status: 'resolved', note: resolveNote.trim() || undefined });
         }}
       >
-        <label className="field">
-          <span className="field__label">Observação para o usuário (opcional)</span>
-          <textarea className="textarea" value={resolveNote} onChange={(event) => setResolveNote(event.target.value)} maxLength={500} rows={3} placeholder="Ex.: corrigido na versão 26, já disponível na Play Store." />
-          <span className="field__hint">Vai no push e na conversa, como mensagem do sistema.</span>
-        </label>
+        {(error) => (
+          <Field label="Observação para o usuário (opcional)" hint="Vai no push e na conversa, como mensagem do sistema." error={fieldError(error, 'note')}>
+            <textarea className="textarea" value={resolveNote} onChange={(event) => setResolveNote(event.target.value)} maxLength={500} rows={3} placeholder="Ex.: corrigido na versão 26, já disponível na Play Store." />
+          </Field>
+        )}
       </ConfirmDialog>
+      <ConfirmDialog
+        open={dialog === 'replace'}
+        onClose={() => setDialog(null)}
+        title="Substituir o que você escreveu?"
+        description="O rascunho da IA entra no lugar do texto atual, que não pode ser recuperado."
+        confirmLabel="Gerar e substituir"
+        requireReason={false}
+        onConfirm={async () => draft.mutate()}
+      />
       <ConfirmDialog
         open={dialog === 'reopen'}
         onClose={() => setDialog(null)}

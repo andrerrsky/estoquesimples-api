@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { Icon } from '../components/Icon';
-import { Badge, Card, ConfirmDialog, Empty, errorMessage, KeyValue, Notice, PageHeader, Skeleton, Time, useToast } from '../components/ui';
+import { Badge, Card, ConfirmDialog, Empty, errorMessage, isNotFound, KeyValue, Notice, PageHeader, QueryError, Skeleton, Time, useToast } from '../components/ui';
 import { fmtDateTime, fmtDuration } from '../lib/format';
 import { JOB_KIND, JOB_STATUS } from '../lib/labels';
 
@@ -45,6 +45,8 @@ interface JobResponse {
   serverTime: string;
 }
 
+const NO_LOGS: LogLine[] = [];
+
 const ACTIVE = new Set(['pending', 'running']);
 
 function clock(iso: string): string {
@@ -70,31 +72,26 @@ export function JobRunPage() {
   const toast = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [logs, setLogs] = useState<LogLine[]>([]);
-  const lastId = useRef(0);
   const [follow, setFollow] = useState(true);
   const consoleRef = useRef<HTMLDivElement>(null);
   const [, tick] = useState(0);
   const [dismissOpen, setDismissOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
 
-  useEffect(() => {
-    setLogs([]);
-    lastId.current = 0;
-  }, [jobId]);
-
+  const queryKey = ['ops', 'job', jobId];
   const query = useQuery({
-    queryKey: ['ops', 'job', jobId],
+    queryKey,
     queryFn: async () => {
-      const data = await api.get<JobResponse>(`/ops/jobs/${jobId}`, lastId.current ? { after: lastId.current } : undefined);
-      if (data.logs.length > 0) {
-        lastId.current = data.logs[data.logs.length - 1]!.id;
-        setLogs((previous) => [...previous, ...data.logs]);
-      }
-      return data;
+      // O log mora junto da tarefa no cache: a API manda só as linhas novas, e
+      // sair e voltar à tela continua de onde parou, sem piscar vazio.
+      const known = queryClient.getQueryData<JobResponse>(queryKey)?.logs ?? [];
+      const last = known[known.length - 1];
+      const data = await api.get<JobResponse>(`/ops/jobs/${jobId}`, last ? { after: last.id } : undefined);
+      return { ...data, logs: [...known, ...data.logs] };
     },
     refetchInterval: (state) => (state.state.data && ACTIVE.has(state.state.data.job.status) ? 2_000 : 15_000),
   });
+  const logs = query.data?.logs ?? NO_LOGS;
   const job = query.data?.job;
   const active = job ? ACTIVE.has(job.status) : false;
 
@@ -127,12 +124,17 @@ export function JobRunPage() {
       </div>
     );
   }
-  if (query.isError || !job) {
+  if (!job) {
     return (
       <div className="page">
-        <Empty icon="alert" title="Tarefa não encontrada">
-          <Link to="/operacao">Voltar para a fila</Link>
-        </Empty>
+        <PageHeader crumbs={[{ label: 'Operação', to: '/operacao' }]} title="Tarefa" />
+        {isNotFound(query.error) ? (
+          <Empty icon="alert" title="Tarefa não encontrada">
+            <Link to="/operacao">Voltar para a fila</Link>
+          </Empty>
+        ) : (
+          <QueryError query={query} title="Não foi possível carregar a tarefa" />
+        )}
       </div>
     );
   }
@@ -172,6 +174,7 @@ export function JobRunPage() {
         }
       />
 
+      <QueryError query={query} />
       <div className={`job-status job-status--${job.status}`} role="status" aria-live="polite">
         <span className="job-status__icon" aria-hidden="true">
           {active ? <span className="job-status__spinner" /> : <Icon name={job.status === 'completed' ? 'check' : job.status === 'dismissed' ? 'eyeOff' : 'alert'} size={22} />}

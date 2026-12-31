@@ -1,10 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 
-import { ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
-import { errorMessage } from '../components/ui';
-import { Icon } from '../components/Icon';
+import { Field, fieldError, formError } from '../components/ui';
+import { SignInFields, useSignIn } from '../components/SignIn';
 
 /**
  * "Lembrar de mim" guarda só o e-mail neste navegador. A senha nunca vai
@@ -37,19 +36,12 @@ function writeRemembered(value: { email: string } | null): void {
 }
 
 export function LoginPage() {
-  const { admin, loading, login } = useAuth();
+  const { admin, loading } = useAuth();
+  const state = useSignIn();
+  const { busy, error, needsCode } = state;
   const location = useLocation();
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  /** Senha conferida; falta o código do autenticador. */
-  const [needsCode, setNeedsCode] = useState(false);
-  const [code, setCode] = useState('');
-  /** "Confiar neste navegador": dispensa o código nos próximos dias e segura a sessão. */
-  const [trustDevice, setTrustDevice] = useState(false);
 
   useEffect(() => {
     const saved = readRemembered();
@@ -71,25 +63,10 @@ export function LoginPage() {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await login(email.trim(), password, needsCode ? code.trim() : undefined, trustDevice);
-      if (remember) writeRemembered({ email: email.trim() });
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.code === 'ADMIN_MFA_REQUIRED') {
-        setNeedsCode(true);
-      } else if (caught instanceof ApiError && caught.code === 'AUTH_ACCOUNT_LOCKED') {
-        const seconds = Number(caught.extra['retryAfterSeconds'] ?? 0);
-        setError(`Muitas tentativas. Tente de novo em ${Math.ceil(seconds / 60) || 1} minuto(s).`);
-      } else {
-        setError(errorMessage(caught));
-      }
-    } finally {
-      setBusy(false);
-    }
+    if ((await state.signIn(email.trim())) && remember) writeRemembered({ email: email.trim() });
   };
 
+  const footer = formError(error, ['email']);
   return (
     <div className="login">
       <aside className="login__aside">
@@ -121,57 +98,19 @@ export function LoginPage() {
               Use as credenciais de administrador do painel, não as do aplicativo.
             </p>
           </div>
-          <label className="field">
-            <span className="field__label">E-mail</span>
+          <Field label="E-mail" error={fieldError(error, 'email')}>
             <input className="input" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required autoFocus />
-          </label>
-          <label className="field">
-            <span className="field__label">Senha</span>
-            <div className="password-input">
-              <input className="input" type={showPassword ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
-              <button
-                type="button"
-                className="password-input__toggle"
-                aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                aria-pressed={showPassword}
-                onClick={(event) => {
-                  // O campo está dentro de um <label>: o clique não pode focar outra coisa.
-                  event.preventDefault();
-                  setShowPassword((current) => !current);
-                }}
-              >
-                <Icon name={showPassword ? 'eyeOff' : 'eye'} size={18} />
-              </button>
-            </div>
-          </label>
-          {needsCode && (
-            <label className="field">
-              <span className="field__label">Código do autenticador</span>
-              <input
-                className="input"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                placeholder="6 dígitos ou código de recuperação"
-                value={code}
-                onChange={(event) => setCode(event.target.value)}
-                maxLength={20}
-                autoFocus
-                required
-              />
-              <span className="field__hint">Abra o aplicativo autenticador (Google Authenticator, 1Password…) e digite o código do Estoque Simples Painel.</span>
-            </label>
-          )}
-          {needsCode && (
-            <label className="checkbox">
-              <input type="checkbox" checked={trustDevice} onChange={(event) => setTrustDevice(event.target.checked)} />
-              Confiar neste navegador (dispensa o código e mantém a sessão por alguns dias)
-            </label>
-          )}
+          </Field>
+          <SignInFields state={state} />
           <label className="checkbox">
             <input type="checkbox" checked={remember} onChange={(event) => toggleRemember(event.target.checked)} />
             Lembrar meu e-mail neste navegador
           </label>
-          {error && <div className="notice notice--error">{error}</div>}
+          {footer && (
+            <div className="notice notice--error" role="alert">
+              {footer}
+            </div>
+          )}
           <button type="submit" className="btn btn--primary btn--block" disabled={busy}>
             {busy ? 'Entrando…' : needsCode ? 'Confirmar código' : 'Entrar'}
           </button>

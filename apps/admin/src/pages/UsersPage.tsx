@@ -1,11 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 
 import { api, type Paginated } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
-import { Badge, Card, DataTable, Empty, PageHeader, Pagination, PlatformBadges, StatTile, Time, type Column } from '../components/ui';
-import { useListParams, useSort } from '../lib/hooks';
+import { Badge, Card, type Column, DataTable, Empty, NoResults, PageHeader, Pagination, PlatformBadges, QueryError, StatTile, Time } from '../components/ui';
+import { useDebouncedSearch, useListParams, useSort } from '../lib/hooks';
 import { fmtNumber } from '../lib/format';
 import { ROLE_LABEL, SUBSCRIPTION_STATE, USER_STATUS } from '../lib/labels';
 import { Tip } from '../components/Tip';
@@ -149,7 +148,11 @@ function SignupMethodTiles() {
   const share = (part: number) => (total > 0 ? `${Math.round((part / total) * 100)}% dos cadastros` : 'nenhum cadastro ainda');
   // Sempre com o n: com pouco volume, a porcentagem sozinha engana.
   const rate = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)}% (${part}/${whole})` : '—');
+  // Sem número nenhum, o aviso ocupa o lugar dos cartões.
+  if (query.error && !data) return <QueryError query={query} title="Não foi possível carregar os cadastros" />;
   return (
+    <>
+    <QueryError query={query} />
     <div className="grid grid--tiles">
       <StatTile
         label="Entraram hoje"
@@ -183,6 +186,7 @@ function SignupMethodTiles() {
         hint="Logins pelo Google de contas que já existiam; vinculada = conta criada com e-mail que passou a entrar também com o Google."
       />
     </div>
+    </>
   );
 }
 
@@ -199,19 +203,10 @@ function OriginCell({ origin }: { origin: UserRow['origin'] }) {
 }
 
 export function UsersPage() {
-  const navigate = useNavigate();
   const { can } = useAuth();
   const { values, set, page, pageSize } = useListParams();
   const sort = useSort('createdAt');
-  const [search, setSearch] = useState(values['q'] ?? '');
-
-  useEffect(() => setSearch(values['q'] ?? ''), [values['q']]);
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if ((values['q'] ?? '') !== search) set({ q: search });
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [search, values, set]);
+  const [search, setSearch] = useDebouncedSearch(values['q'] ?? '', (text) => set({ q: text }));
 
   const query = useQuery({
     queryKey: ['users', values, page, pageSize, sort.key, sort.order],
@@ -339,11 +334,13 @@ export function UsersPage() {
           rows={query.data?.items ?? []}
           columns={columns}
           rowKey={(row) => row.id}
-          onRowClick={(row) => navigate(`/usuarios/${row.id}`)}
+          rowHref={(row) => `/usuarios/${row.id}`}
+          error={query.error}
+          onRetry={() => void query.refetch()}
           loading={query.isLoading}
           sort={{ key: sort.key, order: sort.order }}
           onSort={sort.toggle}
-          empty={<Empty icon="users" title="Nenhuma conta encontrada">Ajuste a busca ou os filtros.</Empty>}
+          empty={values['q'] || values['status'] || values['emailVerified'] || values['platform'] || values['signupMethod'] ? <NoResults onClear={() => set({ q: null, status: null, emailVerified: null, platform: null, signupMethod: null })} /> : <Empty icon="users" title="Nenhuma conta ainda" />}
         />
         {query.data && (
           <Pagination

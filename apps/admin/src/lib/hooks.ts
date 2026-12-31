@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useSearchParams, type Location } from 'react-router-dom';
 
 /**
  * Campos de texto livre: costumam ter e-mail ou nome de cliente. Ficam fora
@@ -68,7 +68,7 @@ export function useListParams(defaults: Record<string, string> = {}) {
           for (const key of PRIVATE_KEYS) next.delete(key);
           return next;
         },
-        { replace: true },
+        { replace: true, preventScrollReset: true },
       );
     }
   }, [params, setParams]);
@@ -111,7 +111,8 @@ export function useListParams(defaults: Record<string, string> = {}) {
           if (options.resetPage && !('page' in patch)) next.delete('page');
           return next;
         },
-        { replace: true },
+        // Filtrar não é mudar de página: a rolagem fica onde está (ScrollRestoration).
+        { replace: true, preventScrollReset: true },
       );
     },
     [setParams, pathname],
@@ -132,4 +133,136 @@ export function useSort(defaultKey: string, defaultOrder: 'asc' | 'desc' = 'desc
     else set({ sort: next, order: 'desc' }, { resetPage: false });
   };
   return { key, order, toggle };
+}
+
+/**
+ * Campo de busca que só consulta depois de uma pausa na digitação. Aceita
+ * também o valor que vem de fora (busca do topo, "Limpar filtros").
+ */
+export function useDebouncedSearch(applied: string, apply: (text: string) => void, delay = 350): [string, (text: string) => void] {
+  const [text, setText] = useState(applied);
+  const sent = useRef(applied);
+  const applyRef = useRef(apply);
+  useEffect(() => {
+    applyRef.current = apply;
+  });
+  useEffect(() => {
+    // Eco do que este campo mandou: não sobrescreve o que já foi digitado depois.
+    if (applied === sent.current) return;
+    sent.current = applied;
+    setText(applied);
+  }, [applied]);
+  useEffect(() => {
+    if (text === sent.current) return;
+    const timer = window.setTimeout(() => {
+      sent.current = text;
+      applyRef.current(text);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [text, delay]);
+  return [text, setText];
+}
+
+// ---------------------------------------------------------------------------
+// Filtros da lista, para a trilha voltar ao que se estava vendo
+// ---------------------------------------------------------------------------
+
+/** Guarda os filtros das listas (`/usuarios?…`); as fichas não entram. */
+export function rememberListSearch(pathname: string, search: string): void {
+  if (pathname.split('/').length === 2) writePrivateParam(pathname, 'lista', search);
+}
+
+export function withListSearch(to: string): string {
+  return to.includes('?') ? to : `${to}${readPrivateParam(to, 'lista')}`;
+}
+
+// ---------------------------------------------------------------------------
+// Texto ainda não salvo
+// ---------------------------------------------------------------------------
+
+interface UnsavedEntry {
+  dirty: boolean;
+  /** Vale para a navegação da própria tela, logo depois de salvar. */
+  released: boolean;
+  /** Parâmetros da URL cuja troca desmonta o formulário (aba, filtro); '*' = qualquer um. */
+  params: readonly string[];
+}
+
+/**
+ * Registro único dos rascunhos abertos: o roteador só aceita um bloqueio por
+ * vez, e a mesma tela pode ter vários (uma resposta por avaliação, notas…).
+ * Quem pergunta é o `UnsavedGuard`.
+ */
+const unsaved = new Set<UnsavedEntry>();
+
+export function hasUnsavedChanges(): boolean {
+  return [...unsaved].some((entry) => entry.dirty && !entry.released);
+}
+
+/** Esquece os rascunhos abertos: a tela vai recarregar para outra conta. */
+export function discardUnsavedChanges(): void {
+  unsaved.clear();
+}
+
+export function navigationLosesChanges(current: Location, next: Location): boolean {
+  // Sessão encerrada: não há como ficar na tela.
+  if (next.pathname === '/login') return false;
+  const before = new URLSearchParams(current.search);
+  const after = new URLSearchParams(next.search);
+  return [...unsaved].some((entry) => {
+    if (!entry.dirty || entry.released) return false;
+    if (current.pathname !== next.pathname) return true;
+    if (entry.params.includes('*')) return before.toString() !== after.toString();
+    return entry.params.some((key) => before.get(key) !== after.get(key));
+  });
+}
+
+const NO_PARAMS: readonly string[] = [];
+
+/**
+ * Avisa antes de perder o que foi digitado. Devolve `release`, para a própria
+ * tela navegar depois de salvar sem ser perguntada.
+ */
+export function useUnsavedChanges(dirty: boolean, params: readonly string[] = NO_PARAMS): () => void {
+  const entry = useRef<UnsavedEntry>({ dirty: false, released: false, params });
+  useEffect(() => {
+    entry.current.dirty = dirty;
+  }, [dirty]);
+  useEffect(() => {
+    const current = entry.current;
+    unsaved.add(current);
+    return () => {
+      unsaved.delete(current);
+    };
+  }, []);
+  return useCallback(() => {
+    entry.current.released = true;
+    // O roteador consulta o bloqueio na hora do `navigate`; depois disso, se a
+    // tela continuar aberta com algo digitado, volta a proteger.
+    window.setTimeout(() => {
+      entry.current.released = false;
+    }, 0);
+  }, []);
+}
+
+/**
+ * Identificador de um envio que a API reconhece se for repetido. Quando a
+ * resposta se perde no caminho, tentar de novo com o mesmo conteúdo usa o
+ * mesmo id e não duplica; conteúdo diferente é outro envio.
+ */
+export function useSendId(): { idFor: (content: unknown) => string; sent: () => void } {
+  const last = useRef<{ content: string; id: string } | null>(null);
+  return useMemo(
+    () => ({
+      idFor: (content) => {
+        const key = JSON.stringify(content);
+        if (last.current?.content !== key) last.current = { content: key, id: crypto.randomUUID() };
+        return last.current.id;
+      },
+      sent: () => {
+        last.current = null;
+      },
+    }),
+    [],
+  );
 }

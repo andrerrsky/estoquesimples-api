@@ -3,7 +3,7 @@ import { useState } from 'react';
 
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
-import { Badge, Card, ConfirmDialog, Empty, Notice, PageHeader, Skeleton, useToast } from '../components/ui';
+import { Badge, Card, ConfirmDialog, Empty, Field, fieldError, invalidField, Notice, PageHeader, QueryError, Skeleton, useToast } from '../components/ui';
 import { centsToInput, fmtCents, fmtNumber, parseReaisToCents } from '../lib/format';
 
 interface Plan {
@@ -76,6 +76,9 @@ const WEB_CYCLES = [
   { key: 'webYearly', field: 'webPriceYearlyCents', label: 'Anual', months: 12, unit: 'por ano' },
 ] as const;
 
+/** Campos que mostram o próprio erro no formulário do plano. */
+const PLAN_FIELDS = ['name', 'description', ...WEB_CYCLES.map((cycle) => cycle.field), 'googleOfferPriceCents', 'googleOfferCycles'];
+
 /** "R$ 129,90 a cada 6 meses · R$ 21,65/mês · 13% a menos que o mensal". */
 function cycleSummary(totalCents: number, months: number, unit: string, monthlyCents: number | null): string {
   if (months === 1) return `${fmtCents(totalCents)} ${unit}.`;
@@ -103,26 +106,33 @@ export function PlansPage() {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
+  /** Como o formulário abriu, para saber se há algo digitado. */
+  const [opened, setOpened] = useState<Draft>(EMPTY_DRAFT);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(opened);
+  const openDraft = (next: Draft) => {
+    setDraft(next);
+    setOpened(next);
+  };
 
   const query = useQuery({ queryKey: ['billing', 'plans'], queryFn: () => api.get<PlansResponse>('/billing/plans') });
   const limits = query.data?.webPrice ?? { minCents: 500, maxCents: 1_000_000 };
   const asaasConfigured = query.data?.asaasConfigured ?? false;
 
   const openPlan = (plan: Plan) => {
-    setDraft({ ...EMPTY_DRAFT, name: plan.name, description: plan.description, isActive: plan.isActive, webMonthly: centsToInput(plan.webPriceMonthlyCents), webSemiannual: centsToInput(plan.webPriceSemiannualCents), webYearly: centsToInput(plan.webPriceYearlyCents), googleOffer: centsToInput(plan.googleOfferPriceCents), googleOfferCycles: plan.googleOfferCycles === null ? '' : String(plan.googleOfferCycles) });
+    openDraft({ ...EMPTY_DRAFT, name: plan.name, description: plan.description, isActive: plan.isActive, webMonthly: centsToInput(plan.webPriceMonthlyCents), webSemiannual: centsToInput(plan.webPriceSemiannualCents), webYearly: centsToInput(plan.webPriceYearlyCents), googleOffer: centsToInput(plan.googleOfferPriceCents), googleOfferCycles: plan.googleOfferCycles === null ? '' : String(plan.googleOfferCycles) });
     setDialog({ kind: 'plan', plan });
   };
   const openFeature = (plan: Plan, feature: { key: string; enabled: boolean; limit: number | null }) => {
-    setDraft({ ...EMPTY_DRAFT, enabled: feature.enabled, limit: feature.limit === null ? '' : String(feature.limit) });
+    openDraft({ ...EMPTY_DRAFT, enabled: feature.enabled, limit: feature.limit === null ? '' : String(feature.limit) });
     setDialog({ kind: 'feature', plan, feature });
   };
 
   /** Campo em reais → centavos, com a mesma faixa que a API valida. */
-  const readPrice = (text: string, label: string): number | null => {
+  const readPrice = (text: string, field: string, label: string): number | null => {
     const cents = parseReaisToCents(text);
-    if (cents === undefined) throw new Error(`${label}: valor inválido. Use reais com vírgula nos centavos, por exemplo 29,90.`);
+    if (cents === undefined) throw invalidField(field, `${label}: valor inválido. Use reais com vírgula nos centavos, por exemplo 29,90.`);
     if (cents !== null && (cents < limits.minCents || cents > limits.maxCents)) {
-      throw new Error(`${label}: deve ficar entre ${fmtCents(limits.minCents)} e ${fmtCents(limits.maxCents)} (ou vazio para não vender).`);
+      throw invalidField(field, `${label}: deve ficar entre ${fmtCents(limits.minCents)} e ${fmtCents(limits.maxCents)} (ou vazio para não vender).`);
     }
     return cents;
   };
@@ -143,9 +153,10 @@ export function PlansPage() {
           Sem a chave do Asaas a web não vende, mesmo com preço cadastrado. O preço pode ser preparado antes.
         </Notice>
       )}
+      <QueryError query={query} title="Não foi possível carregar os planos" />
       {query.isLoading ? (
         <Skeleton lines={6} />
-      ) : (query.data?.items.length ?? 0) === 0 ? (
+      ) : !query.data ? null : (query.data?.items.length ?? 0) === 0 ? (
         <Empty icon="tag" title="Nenhum plano cadastrado" />
       ) : (
         <div className="grid grid--2">
@@ -231,18 +242,20 @@ export function PlansPage() {
         onClose={() => setDialog(null)}
         title={`Editar plano ${dialog?.kind === 'plan' ? dialog.plan.name : ''}`}
         confirmLabel="Salvar"
+        fields={PLAN_FIELDS}
+        dirty={dirty}
         onConfirm={async (reason) => {
           if (dialog?.kind !== 'plan') return;
           const body: Record<string, unknown> = { name: draft.name, description: draft.description, isActive: draft.isActive, reason };
           if (dialog.plan.soldOnWeb) {
-            for (const cycle of WEB_CYCLES) body[cycle.field] = readPrice(draft[cycle.key], `Preço ${cycle.label.toLowerCase()} na web`);
+            for (const cycle of WEB_CYCLES) body[cycle.field] = readPrice(draft[cycle.key], cycle.field, `Preço ${cycle.label.toLowerCase()} na web`);
           }
           if (dialog.plan.googleProductId) {
             const offer = parseReaisToCents(draft.googleOffer);
-            if (offer === undefined) throw new Error('Oferta do Google Play: valor inválido. Use 19,99.');
+            if (offer === undefined) throw invalidField('googleOfferPriceCents', 'Valor inválido. Use 19,99.');
             const cycles = draft.googleOfferCycles.trim() === '' ? null : Number(draft.googleOfferCycles);
-            if (cycles !== null && (!Number.isInteger(cycles) || cycles < 1 || cycles > 24)) throw new Error('Meses da oferta: de 1 a 24.');
-            if ((offer === null) !== (cycles === null)) throw new Error('Informe o preço e os meses da oferta juntos (ou deixe os dois vazios).');
+            if (cycles !== null && (!Number.isInteger(cycles) || cycles < 1 || cycles > 24)) throw invalidField('googleOfferCycles', 'De 1 a 24 meses.');
+            if ((offer === null) !== (cycles === null)) throw invalidField(offer === null ? 'googleOfferPriceCents' : 'googleOfferCycles', 'Informe o preço e os meses da oferta juntos (ou deixe os dois vazios).');
             body['googleOfferPriceCents'] = offer;
             body['googleOfferCycles'] = cycles;
           }
@@ -251,46 +264,51 @@ export function PlansPage() {
           void queryClient.invalidateQueries({ queryKey: ['billing', 'plans'] });
         }}
       >
-        <label className="field"><span className="field__label">Nome</span><input className="input" value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} maxLength={80} /></label>
-        <label className="field"><span className="field__label">Descrição</span><input className="input" value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} maxLength={500} /></label>
-        <label className="checkbox"><input type="checkbox" checked={draft.isActive} onChange={(event) => setDraft({ ...draft, isActive: event.target.checked })} /> plano ativo</label>
-        {dialog?.kind === 'plan' && dialog.plan.soldOnWeb && (
+        {(error) => (
           <>
-            <div className="caption">Preço na web (cobrado pelo Asaas). O preço do app Android é alterado no Google Play Console, não aqui.</div>
-            <div className="form-grid">
-              {WEB_CYCLES.map((cycle) => {
-                const preview = parseReaisToCents(draft[cycle.key]);
-                return (
-                  <label key={cycle.key} className="field">
-                    <span className="field__label">{cycle.label} na web (R$, total {cycle.unit})</span>
-                    <input className="input" inputMode="decimal" placeholder="vazio = não vendido" value={draft[cycle.key]} onChange={(event) => setDraft({ ...draft, [cycle.key]: event.target.value })} maxLength={14} />
-                    <span className={preview === undefined ? 'field__error' : 'field__hint'}>
-                      {preview === undefined
-                        ? 'Valor inválido: use 129,90.'
-                        : preview === null
-                          ? `Ciclo ${cycle.label.toLowerCase()} não vendido na web.`
-                          : cycleSummary(preview, cycle.months, cycle.unit, monthlyPreview ?? null)}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-            <div className="field__hint">Vale para novas contratações; assinaturas existentes continuam com o valor contratado. A mudança fica na auditoria com o motivo.</div>
-          </>
-        )}
-        {dialog?.kind === 'plan' && dialog.plan.googleProductId && (
-          <>
-            <div className="caption">Oferta de entrada do Google Play (a mesma da Play Console). Não muda o preço do app: só faz o relatório financeiro estimar o que cada assinatura paga nos primeiros meses.</div>
-            <div className="form-grid">
-              <label className="field">
-                <span className="field__label">Preço da oferta (R$ por mês)</span>
-                <input className="input" inputMode="decimal" placeholder="vazio = sem oferta" value={draft.googleOffer} onChange={(event) => setDraft({ ...draft, googleOffer: event.target.value })} maxLength={14} />
-              </label>
-              <label className="field">
-                <span className="field__label">Por quantos meses</span>
-                <input className="input" type="number" min={1} max={24} placeholder="ex.: 2" value={draft.googleOfferCycles} onChange={(event) => setDraft({ ...draft, googleOfferCycles: event.target.value })} />
-              </label>
-            </div>
+            <Field label="Nome" error={fieldError(error, 'name')}><input className="input" value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} maxLength={80} required /></Field>
+            <Field label="Descrição" error={fieldError(error, 'description')}><input className="input" value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} maxLength={500} /></Field>
+            <label className="checkbox"><input type="checkbox" checked={draft.isActive} onChange={(event) => setDraft({ ...draft, isActive: event.target.checked })} /> plano ativo</label>
+            {dialog?.kind === 'plan' && dialog.plan.soldOnWeb && (
+              <>
+                <div className="caption">Preço na web (cobrado pelo Asaas). O preço do app Android é alterado no Google Play Console, não aqui.</div>
+                <div className="form-grid">
+                  {WEB_CYCLES.map((cycle) => {
+                    const preview = parseReaisToCents(draft[cycle.key]);
+                    return (
+                      <Field
+                        key={cycle.key}
+                        label={`${cycle.label} na web (R$, total ${cycle.unit})`}
+                        error={preview === undefined ? 'Valor inválido: use 129,90.' : fieldError(error, cycle.field)}
+                        hint={
+                          preview === undefined
+                            ? undefined
+                            : preview === null
+                              ? `Ciclo ${cycle.label.toLowerCase()} não vendido na web.`
+                              : cycleSummary(preview, cycle.months, cycle.unit, monthlyPreview ?? null)
+                        }
+                      >
+                        <input className="input" inputMode="decimal" placeholder="vazio = não vendido" value={draft[cycle.key]} onChange={(event) => setDraft({ ...draft, [cycle.key]: event.target.value })} maxLength={14} />
+                      </Field>
+                    );
+                  })}
+                </div>
+                <div className="field__hint">Vale para novas contratações; assinaturas existentes continuam com o valor contratado. A mudança fica na auditoria com o motivo.</div>
+              </>
+            )}
+            {dialog?.kind === 'plan' && dialog.plan.googleProductId && (
+              <>
+                <div className="caption">Oferta de entrada do Google Play (a mesma da Play Console). Não muda o preço do app: só faz o relatório financeiro estimar o que cada assinatura paga nos primeiros meses.</div>
+                <div className="form-grid">
+                  <Field label="Preço da oferta (R$ por mês)" error={fieldError(error, 'googleOfferPriceCents')}>
+                    <input className="input" inputMode="decimal" placeholder="vazio = sem oferta" value={draft.googleOffer} onChange={(event) => setDraft({ ...draft, googleOffer: event.target.value })} maxLength={14} />
+                  </Field>
+                  <Field label="Por quantos meses" error={fieldError(error, 'googleOfferCycles')}>
+                    <input className="input" type="number" min={1} max={24} placeholder="ex.: 2" value={draft.googleOfferCycles} onChange={(event) => setDraft({ ...draft, googleOfferCycles: event.target.value })} />
+                  </Field>
+                </div>
+              </>
+            )}
           </>
         )}
       </ConfirmDialog>
@@ -301,6 +319,8 @@ export function PlansPage() {
         title={dialog?.kind === 'feature' ? `${FEATURE_LABEL[dialog.feature.key] ?? dialog.feature.key} · ${dialog.plan.name}` : ''}
         description="Vale para todas as empresas do plano."
         confirmLabel="Salvar"
+        fields={['limit']}
+        dirty={dirty}
         onConfirm={async (reason) => {
           if (dialog?.kind !== 'feature') return;
           await api.put(`/billing/plans/${dialog.plan.key}/features/${dialog.feature.key}`, { enabled: draft.enabled, limit: draft.limit === '' ? null : Number(draft.limit), reason });
@@ -308,8 +328,12 @@ export function PlansPage() {
           void queryClient.invalidateQueries({ queryKey: ['billing', 'plans'] });
         }}
       >
-        <label className="checkbox"><input type="checkbox" checked={draft.enabled} onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })} /> liberado</label>
-        <label className="field"><span className="field__label">Limite (vazio = ilimitado)</span><input className="input" type="number" min={0} value={draft.limit} onChange={(event) => setDraft({ ...draft, limit: event.target.value })} /></label>
+        {(error) => (
+          <>
+            <label className="checkbox"><input type="checkbox" checked={draft.enabled} onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })} /> liberado</label>
+            <Field label="Limite (vazio = ilimitado)" error={fieldError(error, 'limit')}><input className="input" type="number" min={0} value={draft.limit} onChange={(event) => setDraft({ ...draft, limit: event.target.value })} /></Field>
+          </>
+        )}
       </ConfirmDialog>
     </div>
   );

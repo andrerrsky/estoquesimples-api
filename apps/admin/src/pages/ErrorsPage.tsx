@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { api } from '../api/client';
-import { Badge, Card, Details, Empty, PageHeader, Props, Skeleton, Tabs, Time } from '../components/ui';
+import { Badge, Card, Details, Empty, NoResults, PageHeader, Props, QueryError, Skeleton, Tabs, Time } from '../components/ui';
 import { fmtNumber } from '../lib/format';
-import { useListParams } from '../lib/hooks';
+import { useDebouncedSearch, useListParams } from '../lib/hooks';
 
 interface ErrorGroup {
   fingerprint: string;
@@ -66,15 +66,8 @@ export function ErrorsPage() {
   const { values, set } = useListParams();
   const period = (values['period'] as '1h' | '24h' | '7d' | '30d') ?? '24h';
   const source = values['source'] ?? '';
-  const [search, setSearch] = useState(values['q'] ?? '');
+  const [search, setSearch] = useDebouncedSearch(values['q'] ?? '', (text) => set({ q: text }));
   const [open, setOpen] = useState<string | null>(null);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if ((values['q'] ?? '') !== search) set({ q: search });
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [search, values, set]);
 
   const groups = useQuery({
     queryKey: ['errors', period, source, values['q']],
@@ -107,8 +100,9 @@ export function ErrorsPage() {
               </option>
             ))}
           </select>
-          <input className="input input--sm input--search" placeholder="Mensagem, código, rota ou código do erro (1a2b3c4d)" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <input className="input input--sm input--search" type="search" aria-label="Buscar erro" placeholder="Mensagem, código, rota ou código do erro (1a2b3c4d)" value={search} onChange={(event) => setSearch(event.target.value)} />
         </div>
+        {groups.data && groups.error && <div className="table-alert"><QueryError query={groups} /></div>}
         <div className="table-wrap">
           <table className="table table--compact">
             <thead>
@@ -117,13 +111,18 @@ export function ErrorsPage() {
             <tbody>
               {groups.isLoading ? (
                 <tr><td colSpan={6}><Skeleton /></td></tr>
-              ) : (groups.data?.groups.length ?? 0) === 0 ? (
+              ) : !groups.data ? (
+                <tr><td colSpan={6}><QueryError query={groups} title="Não foi possível carregar os erros" /></td></tr>
+              ) : (source || values['q']) && groups.data.groups.length === 0 ? (
+                <tr><td colSpan={6}><NoResults onClear={() => set({ source: null, q: null })} /></td></tr>
+              ) : groups.data.groups.length === 0 ? (
                 <tr><td colSpan={6}><Empty icon="check" title="Nenhum erro neste período" /></td></tr>
               ) : (
                 groups.data?.groups.flatMap((group) => [
-                  <tr key={group.fingerprint} className="row-click" onClick={() => setOpen(open === group.fingerprint ? null : group.fingerprint)} style={{ cursor: 'pointer' }}>
+                  <tr key={group.fingerprint} className="clickable" onClick={() => { if (!window.getSelection()?.toString()) setOpen(open === group.fingerprint ? null : group.fingerprint); }}>
                     <td style={{ maxWidth: 520 }}>
-                      <div style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{group.message}</div>
+                      {/* Botão sem onClick próprio: o clique (ou Enter) sobe para a linha. */}
+                      <button type="button" className="row-link" aria-expanded={open === group.fingerprint} style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{group.message}</button>
                       <div className="cell-sub">
                         {KIND_LABEL[group.kind] ?? group.kind}
                         {group.code ? ` · ${group.code}` : ''}
@@ -157,7 +156,7 @@ export function ErrorsPage() {
 
 function Occurrences({ fingerprint }: { fingerprint: string }) {
   const query = useQuery({ queryKey: ['errors', 'occurrences', fingerprint], queryFn: () => api.get<{ occurrences: Occurrence[] }>(`/errors/${fingerprint}`) });
-  if (query.isLoading) return <Skeleton />;
+  if (!query.data) return query.error ? <QueryError query={query} title="Não foi possível carregar as ocorrências" /> : <Skeleton />;
   const items = query.data?.occurrences ?? [];
   return (
     <div className="stack" style={{ gap: 10 }}>

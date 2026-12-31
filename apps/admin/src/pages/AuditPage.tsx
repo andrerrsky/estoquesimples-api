@@ -1,12 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { api, type Paginated } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
-import { Badge, Card, Details, Empty, PageHeader, Pagination, Props, Skeleton, Tabs, Time } from '../components/ui';
+import { Badge, Card, Details, Empty, NoResults, PageHeader, Pagination, Props, QueryError, Skeleton, Tabs, Time } from '../components/ui';
 import { describeUserAgent } from '../lib/format';
-import { useListParams } from '../lib/hooks';
+import { useDebouncedSearch, useListParams } from '../lib/hooks';
 import { auditLabel } from '../lib/labels';
 
 interface UserAudit {
@@ -66,15 +65,7 @@ export function AuditPage() {
     enabled: can('owner'),
   });
   const tab = (values['tab'] as 'users' | 'admins') ?? 'users';
-  const [search, setSearch] = useState(values['q'] ?? '');
-
-  useEffect(() => setSearch(values['q'] ?? ''), [values['q']]);
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if ((values['q'] ?? '') !== search) set({ q: search });
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [search, values, set]);
+  const [search, setSearch] = useDebouncedSearch(values['q'] ?? '', (text) => set({ q: text }));
 
   const actions = useQuery({ queryKey: ['audit', 'actions'], queryFn: () => api.get<{ user: string[]; admin: string[] }>('/audit/actions') });
   const users = useQuery({
@@ -91,6 +82,8 @@ export function AuditPage() {
   });
 
   const list = tab === 'users' ? actions.data?.user : actions.data?.admin;
+  const filtered = ['q', 'action', 'from', 'to', 'actorUserId', 'adminId', 'security'].some((key) => values[key]);
+  const clearFilters = () => set({ q: null, action: null, from: null, to: null, actorUserId: null, adminId: null, security: null });
   const groups = [...new Set((list ?? []).map((action) => action.split('.')[0] ?? ''))];
 
   return (
@@ -98,6 +91,7 @@ export function AuditPage() {
       <PageHeader title="Auditoria" subtitle="O que aconteceu, quando e quem fez. A trilha dos clientes e a dos administradores ficam separadas." />
       <Tabs value={tab} onChange={(next) => set({ tab: next, action: '', q: '', actorUserId: '', adminId: '' })} items={[{ key: 'users', label: 'Contas e empresas' }, { key: 'admins', label: 'Administradores' }]} />
 
+      <QueryError query={actions} title="Não foi possível carregar a lista de ações do filtro" />
       <Card flush>
         <div className="filters" style={{ padding: '14px 18px' }}>
           <select className="select select--sm" value={values['action'] ?? ''} onChange={(event) => set({ action: event.target.value })} aria-label="Ação">
@@ -131,7 +125,7 @@ export function AuditPage() {
             </button>
           )}
           {tab === 'users' ? (
-            <input className="input input--sm input--search" placeholder="E-mail, empresa ou ID de entidade" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <input className="input input--sm input--search" type="search" aria-label="Buscar na auditoria" placeholder="E-mail, empresa ou ID de entidade" value={search} onChange={(event) => setSearch(event.target.value)} />
           ) : (
             <label className="checkbox"><input type="checkbox" disabled={security} checked={security || values['includeLogins'] === 'true'} onChange={(event) => set({ includeLogins: event.target.checked ? 'true' : '' })} /> incluir logins</label>
           )}
@@ -139,14 +133,17 @@ export function AuditPage() {
 
         {tab === 'users' ? (
           <>
+            {users.data && users.error && <div className="table-alert"><QueryError query={users} /></div>}
             <div className="table-wrap">
               <table className="table table--compact">
                 <thead><tr><th>Quando</th><th>Ação</th><th>Quem</th><th>Empresa</th><th>Alvo</th><th>Detalhes</th></tr></thead>
                 <tbody>
                   {users.isLoading ? (
                     <tr><td colSpan={6}><Skeleton /></td></tr>
-                  ) : (users.data?.items.length ?? 0) === 0 ? (
-                    <tr><td colSpan={6}><Empty icon="list" title="Nenhum registro com esses filtros" /></td></tr>
+                  ) : !users.data ? (
+                    <tr><td colSpan={6}><QueryError query={users} title="Não foi possível carregar a auditoria" /></td></tr>
+                  ) : users.data.items.length === 0 ? (
+                    <tr><td colSpan={6}>{filtered ? <NoResults onClear={clearFilters} /> : <Empty icon="list" title="Nada registrado ainda" />}</td></tr>
                   ) : (
                     users.data?.items.map((entry) => {
                       const info = auditLabel(entry.action);
@@ -174,14 +171,17 @@ export function AuditPage() {
           </>
         ) : (
           <>
+            {admins.data && admins.error && <div className="table-alert"><QueryError query={admins} /></div>}
             <div className="table-wrap">
               <table className="table table--compact">
                 <thead><tr><th>Quando</th><th>Ação</th><th>Administrador</th><th>Alvo</th><th>Detalhes</th></tr></thead>
                 <tbody>
                   {admins.isLoading ? (
                     <tr><td colSpan={5}><Skeleton /></td></tr>
-                  ) : (admins.data?.items.length ?? 0) === 0 ? (
-                    <tr><td colSpan={5}><Empty icon="shield" title="Nenhuma ação administrativa com esses filtros" /></td></tr>
+                  ) : !admins.data ? (
+                    <tr><td colSpan={5}><QueryError query={admins} title="Não foi possível carregar a auditoria" /></td></tr>
+                  ) : admins.data.items.length === 0 ? (
+                    <tr><td colSpan={5}>{filtered ? <NoResults onClear={clearFilters} /> : <Empty icon="shield" title="Nada registrado ainda" />}</td></tr>
                   ) : (
                     admins.data?.items.map((entry) => {
                       const info = auditLabel(entry.action);

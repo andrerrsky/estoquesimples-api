@@ -1,12 +1,13 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { api, type Paginated } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { Icon } from '../components/Icon';
-import { Badge, Card, ConfirmDialog, Details, Empty, errorMessage, KeyValue, Notice, PageHeader, Pagination, Props, Skeleton, StatTile, Time, useToast } from '../components/ui';
+import { Badge, Card, ConfirmDialog, Details, Empty, errorMessage, Field, fieldError, KeyValue, Notice, NumberInput, PageHeader, Pagination, Props, QueryError, Skeleton, StatTile, Time, useToast } from '../components/ui';
 import { fmtDuration, fmtNumber } from '../lib/format';
+import { useListParams } from '../lib/hooks';
 import { JOB_KIND, JOB_STATUS } from '../lib/labels';
 
 interface OpsStatus {
@@ -48,6 +49,9 @@ const ALERT_LABEL: Record<string, string> = {
   conflitos_esquecidos: 'Conflitos esquecidos',
 };
 
+/** Só evita erro de digitação grosseiro; quem valida é a API. */
+const MAX_VERSION_CODE = 1_000_000;
+
 export function OpsPage() {
   const { can } = useAuth();
   const toast = useToast();
@@ -60,6 +64,8 @@ export function OpsPage() {
   const status = useQuery({ queryKey: ['ops', 'status'], queryFn: () => api.get<OpsStatus>('/ops/status'), refetchInterval: 60_000 });
   const data = status.data;
   const s = data?.snapshot ?? {};
+  /** No lugar do conteúdo enquanto não há dados; o aviso do topo explica a falha. */
+  const waiting = status.error ? <div className="muted">Sem dados agora.</div> : <Skeleton />;
 
   const openSync = () => {
     if (!data) return;
@@ -82,21 +88,22 @@ export function OpsPage() {
       <PageHeader
         title="Operação"
         subtitle={data ? <>Atualizado <Time value={data.generatedAt} /> · API {String(data.environment['nodeEnv'])} v{String(data.environment['version'])} no ar há {fmtDuration(Number(data.environment['uptimeSeconds']))}</> : 'Estado da API e da fila de tarefas'}
-        actions={<button type="button" className="btn btn--ghost" onClick={() => void status.refetch()}><Icon name="refresh" /> Atualizar</button>}
+        actions={<button type="button" className="btn btn--ghost" onClick={() => void status.refetch()} disabled={status.isFetching}><Icon name="refresh" /> {status.isFetching ? 'Atualizando…' : 'Atualizar'}</button>}
       />
 
+      <QueryError query={status} title="Não foi possível carregar o estado da operação" />
       {data && data.alerts.length === 0 && <Notice tone="success" title="Sem alertas">Fila, assinaturas e conflitos dentro do esperado.</Notice>}
       {data?.alerts.map((alert) => (
         <Notice key={alert.nome} tone="warning" title={ALERT_LABEL[alert.nome] ?? alert.nome}>{alert.detalhe}</Notice>
       ))}
 
-      <div className="grid grid--tiles">
+      {(data || !status.error) && <div className="grid grid--tiles">
         <StatTile label="Tarefas na fila" value={fmtNumber(s['jobsPendentes'])} foot={`${fmtNumber(s['jobsAtrasados'] ?? 0)} atrasadas`} tone={(s['jobsAtrasados'] ?? 0) > 20 ? 'alert' : undefined} />
         <StatTile label="Tarefas falhas" value={fmtNumber(s['jobsFalhos'])} foot="esgotaram as tentativas" tone={(s['jobsFalhos'] ?? 0) > 0 ? 'alert' : undefined} />
         <StatTile label="Conflitos pendentes" value={fmtNumber(s['conflitosPendentes'])} foot={`${fmtNumber(s['conflitosAntigos'] ?? 0)} há mais de 7 dias`} tone={(s['conflitosAntigos'] ?? 0) > 0 ? 'alert' : undefined} />
         <StatTile label="Assinaturas sem verificação" value={fmtNumber(s['assinaturasDesatualizadas'])} foot="ativas (Google Play ou web), sem confirmação há 48h" tone={(s['assinaturasDesatualizadas'] ?? 0) > 0 ? 'alert' : undefined} />
         <StatTile label="Aparelhos ativos (7d)" value={fmtNumber(s['dispositivosAtivos7d'])} foot={`${fmtNumber(s['operacoesSync24h'] ?? 0)} operações de sync em 24h`} />
-      </div>
+      </div>}
 
       <div className="grid grid--2">
         <Card
@@ -114,7 +121,7 @@ export function OpsPage() {
               ]}
             />
           ) : (
-            <Skeleton />
+            waiting
           )}
           <p className="caption" style={{ marginTop: 12 }}>Desligada, o app continua funcionando no aparelho e acumula as alterações; nada é perdido.</p>
         </Card>
@@ -147,7 +154,7 @@ export function OpsPage() {
               ]}
             />
           ) : (
-            <Skeleton />
+            waiting
           )}
           <p className="caption" style={{ marginTop: 12 }}>
             Sem a versão mais nova informada, o app não avisa ninguém de que saiu atualização — ele só saberia pela
@@ -173,7 +180,7 @@ export function OpsPage() {
               ]}
             />
           ) : (
-            <Skeleton />
+            waiting
           )}
           {data && Object.keys(data.backup.details).length > 0 && (
             <div style={{ marginTop: 10 }}>
@@ -205,7 +212,7 @@ export function OpsPage() {
             </table>
           </div>
         ) : (
-          <Skeleton />
+          waiting
         )}
       </Card>
 
@@ -221,7 +228,7 @@ export function OpsPage() {
             ))}
           </div>
         ) : (
-          <Skeleton />
+          waiting
         )}
       </Card>
 
@@ -233,6 +240,8 @@ export function OpsPage() {
         confirmLabel="Aplicar"
         danger={versionDraft.minRequiredVersionCode > 0}
         confirmWord={versionDraft.minRequiredVersionCode > 0 ? 'bloquear' : undefined}
+        fields={['latestVersionCode', 'minRequiredVersionCode', 'message']}
+        dirty={Boolean(data) && (versionDraft.latestVersionCode !== data?.appVersion.latestVersionCode || versionDraft.minRequiredVersionCode !== data?.appVersion.minRequiredVersionCode || versionDraft.message !== (data?.appVersion.message ?? ''))}
         onConfirm={async (reason) => {
           await api.put('/ops/app-version', {
             latestVersionCode: versionDraft.latestVersionCode,
@@ -244,18 +253,19 @@ export function OpsPage() {
           void queryClient.invalidateQueries({ queryKey: ['ops'] });
         }}
       >
-        <label className="field">
-          <span className="field__label">Versão mais nova na loja (versionCode; 0 = não avisar)</span>
-          <input className="input" type="number" min={0} value={versionDraft.latestVersionCode} onChange={(event) => setVersionDraft({ ...versionDraft, latestVersionCode: Number(event.target.value) || 0 })} />
-        </label>
-        <label className="field">
-          <span className="field__label">Versão obrigatória (versionCode; 0 = não bloquear)</span>
-          <input className="input" type="number" min={0} value={versionDraft.minRequiredVersionCode} onChange={(event) => setVersionDraft({ ...versionDraft, minRequiredVersionCode: Number(event.target.value) || 0 })} />
-        </label>
-        <label className="field">
-          <span className="field__label">Recado na tela de bloqueio (opcional)</span>
-          <input className="input" maxLength={300} value={versionDraft.message} onChange={(event) => setVersionDraft({ ...versionDraft, message: event.target.value })} />
-        </label>
+        {(error) => (
+          <>
+            <Field label="Versão mais nova na loja (versionCode; 0 = não avisar)" error={fieldError(error, 'latestVersionCode')}>
+              <NumberInput min={0} max={MAX_VERSION_CODE} value={versionDraft.latestVersionCode} onChange={(latestVersionCode) => setVersionDraft((draft) => ({ ...draft, latestVersionCode }))} />
+            </Field>
+            <Field label="Versão obrigatória (versionCode; 0 = não bloquear)" error={fieldError(error, 'minRequiredVersionCode')}>
+              <NumberInput min={0} max={MAX_VERSION_CODE} value={versionDraft.minRequiredVersionCode} onChange={(minRequiredVersionCode) => setVersionDraft((draft) => ({ ...draft, minRequiredVersionCode }))} />
+            </Field>
+            <Field label="Recado na tela de bloqueio (opcional)" error={fieldError(error, 'message')}>
+              <input className="input" maxLength={300} value={versionDraft.message} onChange={(event) => setVersionDraft((draft) => ({ ...draft, message: event.target.value }))} />
+            </Field>
+          </>
+        )}
       </ConfirmDialog>
 
       <ConfirmDialog
@@ -266,17 +276,22 @@ export function OpsPage() {
         confirmLabel="Aplicar"
         danger={!syncDraft.enabled}
         confirmWord={syncDraft.enabled ? undefined : 'desligar'}
+        fields={['minAppVersionCode']}
+        dirty={Boolean(data) && (syncDraft.enabled !== data?.sync.enabled || syncDraft.minAppVersionCode !== data?.sync.minAppVersionCode)}
         onConfirm={async (reason) => {
           await api.put('/ops/sync', { ...syncDraft, reason });
           toast.push('Configuração de sincronização aplicada.', 'success');
           void queryClient.invalidateQueries({ queryKey: ['ops'] });
         }}
       >
-        <label className="checkbox"><input type="checkbox" checked={syncDraft.enabled} onChange={(event) => setSyncDraft({ ...syncDraft, enabled: event.target.checked })} /> sincronização ligada</label>
-        <label className="field">
-          <span className="field__label">Versão mínima do app (versionCode; 0 = qualquer)</span>
-          <input className="input" type="number" min={0} value={syncDraft.minAppVersionCode} onChange={(event) => setSyncDraft({ ...syncDraft, minAppVersionCode: Number(event.target.value) || 0 })} />
-        </label>
+        {(error) => (
+          <>
+            <label className="checkbox"><input type="checkbox" checked={syncDraft.enabled} onChange={(event) => setSyncDraft((draft) => ({ ...draft, enabled: event.target.checked }))} /> sincronização ligada</label>
+            <Field label="Versão mínima do app (versionCode; 0 = qualquer)" error={fieldError(error, 'minAppVersionCode')}>
+              <NumberInput min={0} max={MAX_VERSION_CODE} value={syncDraft.minAppVersionCode} onChange={(minAppVersionCode) => setSyncDraft((draft) => ({ ...draft, minAppVersionCode }))} />
+            </Field>
+          </>
+        )}
       </ConfirmDialog>
     </div>
   );
@@ -301,6 +316,7 @@ function RunningNow() {
     refetchInterval: 5_000,
   });
   const items = query.data?.items ?? [];
+  if (query.error && !query.data) return <QueryError query={query} title="Não foi possível ver o que está rodando" />;
   if (items.length === 0) return null;
   return (
     <Notice tone="info" title={items.length === 1 ? 'Uma tarefa em execução agora' : `${items.length} tarefas em execução agora`}>
@@ -321,8 +337,9 @@ function JobsCard() {
   const { can } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const [filter, setFilter] = useState<'failed' | 'pending' | 'running' | 'completed' | 'dismissed' | ''>('failed');
-  const [page, setPage] = useState(1);
+  const { values, set, page } = useListParams();
+  const choice = values['fila'] ?? 'failed';
+  const filter = choice === 'todas' ? '' : choice;
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [dismissId, setDismissId] = useState<string | null>(null);
   const navigate = useNavigate();
@@ -335,16 +352,15 @@ function JobsCard() {
     refetchInterval: filter === 'running' ? 5_000 : 30_000,
   });
 
-  const retry = async (id: string) => {
-    try {
-      await api.post(`/ops/jobs/${id}/retry`);
+  const retry = useMutation({
+    mutationFn: (id: string) => api.post(`/ops/jobs/${id}/retry`),
+    onSuccess: (_result, id) => {
       toast.push('Tarefa recolocada na fila. Acompanhe o log aqui.', 'success');
       void queryClient.invalidateQueries({ queryKey: ['ops'] });
       navigate(`/operacao/tarefas/${id}`);
-    } catch (error) {
-      toast.push(errorMessage(error), 'error');
-    }
-  };
+    },
+    onError: (error) => toast.push(errorMessage(error), 'error'),
+  });
 
   return (
     <Card
@@ -352,23 +368,26 @@ function JobsCard() {
       subtitle="Uma tabela no Postgres consumida com SKIP LOCKED; retentativas com backoff"
       flush
       actions={
-        <select className="select select--sm" value={filter} onChange={(event) => { setFilter(event.target.value as typeof filter); setPage(1); }}>
+        <select className="select select--sm" aria-label="Situação das tarefas" value={choice} onChange={(event) => set({ fila: event.target.value === 'failed' ? null : event.target.value })}>
           <option value="failed">Falhas</option>
           <option value="running">Em execução</option>
           <option value="pending">Na fila</option>
           <option value="completed">Concluídas</option>
           <option value="dismissed">Descartadas</option>
-          <option value="">Todas</option>
+          <option value="todas">Todas</option>
         </select>
       }
     >
       <div style={{ padding: '12px 18px 0' }}><RunningNow /></div>
+      {query.data && query.error && <div className="table-alert"><QueryError query={query} /></div>}
       <div className="table-wrap">
         <table className="table table--compact">
           <thead><tr><th>Tarefa</th><th>Situação</th><th className="num">Tentativas</th><th>Agendada</th><th>Terminou</th><th>Erro</th><th></th></tr></thead>
           <tbody>
             {query.isLoading ? (
               <tr><td colSpan={7}><Skeleton /></td></tr>
+            ) : !query.data ? (
+              <tr><td colSpan={7}><QueryError query={query} title="Não foi possível carregar as tarefas" /></td></tr>
             ) : (query.data?.items.length ?? 0) === 0 ? (
               <tr><td colSpan={7}><Empty icon="check" title="Nenhuma tarefa nesta lista" /></td></tr>
             ) : (
@@ -386,7 +405,7 @@ function JobsCard() {
                   <td className="muted small" style={{ maxWidth: 320 }}>{job.lastError ?? '—'}</td>
                   <td className="nowrap">
                     <Link to={`/operacao/tarefas/${job.id}`} className="btn btn--ghost btn--sm">Log</Link>
-                    {can('support') && (job.status === 'failed' || job.status === 'dismissed') && <button type="button" className="btn btn--ghost btn--sm" onClick={() => void retry(job.id)}>Repetir</button>}
+                    {can('support') && (job.status === 'failed' || job.status === 'dismissed') && <button type="button" className="btn btn--ghost btn--sm" onClick={() => retry.mutate(job.id)} disabled={retry.isPending}>{retry.isPending && retry.variables === job.id ? 'Recolocando…' : 'Repetir'}</button>}
                     {can('support') && job.status === 'failed' && <button type="button" className="btn btn--ghost btn--sm" onClick={() => setDismissId(job.id)}>Ignorar</button>}
                     {can('support') && job.status === 'pending' && <button type="button" className="btn btn--ghost btn--sm" onClick={() => setCancelId(job.id)}>Cancelar</button>}
                   </td>
@@ -396,7 +415,7 @@ function JobsCard() {
           </tbody>
         </table>
       </div>
-      {query.data && <Pagination page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} onPage={setPage} />}
+      {query.data && <Pagination page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} onPage={(next) => set({ page: next })} />}
       <ConfirmDialog
         open={cancelId !== null}
         onClose={() => setCancelId(null)}

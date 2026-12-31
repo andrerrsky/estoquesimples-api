@@ -7,7 +7,9 @@ import { useAuth } from '../auth/AuthProvider';
 import { ADMIN_ROLE } from '../lib/labels';
 import { initials } from '../lib/format';
 import { Icon, type IconName } from './Icon';
-import { writePrivateParam } from '../lib/hooks';
+import { hasUnsavedChanges, writePrivateParam } from '../lib/hooks';
+import { useEscapeLayer } from './overlay';
+import { DiscardDialog, errorMessage, useToast } from './ui';
 import { openCookiePreferences } from '../lib/ga';
 
 interface NavItem {
@@ -62,6 +64,21 @@ export function Shell({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
+  const toast = useToast();
+  const [leaving, setLeaving] = useState(false);
+  const [askLeave, setAskLeave] = useState(false);
+  useEscapeLayer(open, () => setOpen(false));
+
+  const leave = async () => {
+    setAskLeave(false);
+    setLeaving(true);
+    try {
+      await logout();
+    } catch (error) {
+      toast.push(`Você ainda está conectado: não foi possível sair. ${errorMessage(error)}`, 'error');
+      setLeaving(false);
+    }
+  };
 
   useEffect(() => setOpen(false), [location.pathname]);
 
@@ -93,6 +110,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="shell">
+      <DiscardDialog open={askLeave} onKeep={() => setAskLeave(false)} onDiscard={() => void leave()} />
       {open && <div className="sidebar-scrim" onClick={() => setOpen(false)} />}
       <aside className={`sidebar ${open ? 'open' : ''}`}>
         <div className="sidebar__brand">
@@ -140,7 +158,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <div className="sidebar__user-name">{admin.name}</div>
               <div className="sidebar__user-role">{ADMIN_ROLE[admin.role]?.label ?? admin.role}</div>
             </div>
-            <button type="button" className="btn btn--ghost btn--icon" style={{ marginLeft: 'auto', color: '#fff', borderColor: 'rgba(255,255,255,.3)' }} onClick={() => void logout()} title="Sair">
+            <button type="button" className="btn btn--ghost btn--icon" style={{ marginLeft: 'auto', color: '#fff', borderColor: 'rgba(255,255,255,.3)' }} onClick={() => (hasUnsavedChanges() ? setAskLeave(true) : void leave())} disabled={leaving} title="Sair" aria-label="Sair">
               <Icon name="logout" size={16} />
             </button>
           </div>
@@ -152,7 +170,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
       <div className="main">
         <header className="topbar">
-          <button type="button" className="btn btn--ghost btn--icon topbar__menu" onClick={() => setOpen(true)} aria-label="Abrir menu">
+          <button type="button" className="btn btn--ghost btn--icon topbar__menu" onClick={() => setOpen(true)} aria-label="Abrir menu" aria-expanded={open}>
             <Icon name="menu" />
           </button>
           <form className="topbar__search" onSubmit={submitSearch} role="search">

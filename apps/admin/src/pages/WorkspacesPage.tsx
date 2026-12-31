@@ -1,10 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 
 import { api, type Paginated } from '../api/client';
-import { Badge, Card, DataTable, Empty, PageHeader, Pagination, ProviderBadge, Time, type Column } from '../components/ui';
-import { useListParams, useSort } from '../lib/hooks';
+import { Badge, Card, type Column, DataTable, Empty, NoResults, PageHeader, Pagination, ProviderBadge, Time } from '../components/ui';
+import { useDebouncedSearch, useListParams, useSort } from '../lib/hooks';
 import { fmtNumber } from '../lib/format';
 import { PLAN_LABEL, SUBSCRIPTION_STATE } from '../lib/labels';
 
@@ -26,18 +24,9 @@ interface WorkspaceRow {
 }
 
 export function WorkspacesPage() {
-  const navigate = useNavigate();
   const { values, set, page, pageSize } = useListParams();
   const sort = useSort('createdAt');
-  const [search, setSearch] = useState(values['q'] ?? '');
-
-  useEffect(() => setSearch(values['q'] ?? ''), [values['q']]);
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if ((values['q'] ?? '') !== search) set({ q: search });
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [search, values, set]);
+  const [search, setSearch] = useDebouncedSearch(values['q'] ?? '', (text) => set({ q: text }));
 
   const query = useQuery({
     queryKey: ['workspaces', values, page, pageSize, sort.key, sort.order],
@@ -122,11 +111,13 @@ export function WorkspacesPage() {
           rows={query.data?.items ?? []}
           columns={columns}
           rowKey={(row) => row.id}
-          onRowClick={(row) => navigate(`/empresas/${row.id}`)}
+          rowHref={(row) => `/empresas/${row.id}`}
+          error={query.error}
+          onRetry={() => void query.refetch()}
           loading={query.isLoading}
           sort={{ key: sort.key, order: sort.order }}
           onSort={sort.toggle}
-          empty={<Empty icon="building" title="Nenhuma empresa encontrada" />}
+          empty={values['q'] || values['subscription'] ? <NoResults onClear={() => set({ q: null, subscription: null })} /> : <Empty icon="building" title="Nenhuma empresa ainda" />}
         />
         {query.data && (
           <Pagination page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} onPage={(next) => set({ page: next }, { resetPage: false })} onPageSize={(size) => set({ pageSize: size })} />

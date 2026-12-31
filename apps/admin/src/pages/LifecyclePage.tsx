@@ -1,10 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 
 import { api, type Paginated } from '../api/client';
-import { Badge, Card, DataTable, Empty, PageHeader, Pagination, StatTile, Tabs, Time, type Column } from '../components/ui';
+import { Badge, Card, type Column, DataTable, Empty, PageHeader, Pagination, QueryError, StatTile, Tabs, Time, Waiting } from '../components/ui';
 import { fmtNumber } from '../lib/format';
+import { useListParams } from '../lib/hooks';
 
 interface KindRow {
   kind: string;
@@ -74,10 +73,8 @@ function pct(part: number, whole: number): string {
  * diários ficam nas variáveis de ambiente (docs/emails-ciclo-de-vida.md).
  */
 export function LifecyclePage() {
-  const navigate = useNavigate();
-  const [tab, setTab] = useState<'funil' | 'envios' | 'textos'>('funil');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const { values, set, page, pageSize } = useListParams();
+  const tab = (['envios', 'textos'] as const).find((key) => key === values['tab']) ?? 'funil';
 
   const summary = useQuery({ queryKey: ['lifecycle-summary'], queryFn: () => api.get<Summary>('/lifecycle/summary') });
   const emails = useQuery({
@@ -188,26 +185,28 @@ export function LifecyclePage() {
         </Card>
       )}
 
-      <div className="grid grid--tiles">
-        <StatTile label="Decididos" value={fmtNumber(totals.decided)} foot={`${fmtNumber(totals.sent)} enviados`} />
+      {/* Na aba do funil a própria tabela já avisa: é a mesma consulta. */}
+      {(data || tab !== 'funil') && <QueryError query={summary} title="Não foi possível carregar os números" />}
+      {(data || !summary.error) && <div className="grid grid--tiles">
+        <StatTile label="Decididos" value={data ? fmtNumber(totals.decided) : '—'} foot={data && `${fmtNumber(totals.sent)} enviados`} />
         <StatTile
           label="Taxa de abertura"
           value={data?.tracking?.likelyOff ? 'sem medição' : pct(totals.opened, totals.sent)}
           foot="depende do rastreio de aberturas no Resend"
         />
         <StatTile label="Taxa de clique" value={data?.tracking?.likelyOff ? 'sem medição' : pct(totals.clicked, totals.sent)} />
-        <StatTile label="Ativaram em 3 dias" value={fmtNumber(totals.activated)} hint="Cadastrou produto até 3 dias depois do e-mail. Indicador otimista: parte ativaria de qualquer jeito." />
+        <StatTile label="Ativaram em 3 dias" value={data ? fmtNumber(totals.activated) : '—'} hint="Cadastrou produto até 3 dias depois do e-mail. Indicador otimista: parte ativaria de qualquer jeito." />
         <StatTile
           label="Hoje (cota)"
           value={data ? `${fmtNumber(data.today.lifecycle)} / ${fmtNumber(data.limits.lifecycleDaily)}` : '—'}
           foot={data ? `todos os e-mails: ${fmtNumber(data.today.total)} / ${fmtNumber(data.limits.totalDaily)}` : undefined}
           tone={totals.complained > 0 && totals.sent > 0 && totals.complained / totals.sent > 0.003 ? 'alert' : undefined}
         />
-      </div>
+      </div>}
 
       <Tabs
         value={tab}
-        onChange={setTab}
+        onChange={(next) => set({ tab: next === 'funil' ? null : next })}
         items={[
           { key: 'funil', label: 'Funil por e-mail' },
           { key: 'envios', label: 'Envios' },
@@ -217,7 +216,7 @@ export function LifecyclePage() {
 
       {tab === 'funil' && (
         <Card flush>
-          <DataTable rows={data?.kinds ?? []} columns={kindColumns} rowKey={(row) => row.kind} loading={summary.isLoading} empty={<Empty icon="mail" title="Nada ainda">Os e-mails aparecem aqui quando o sistema decidir o primeiro envio.</Empty>} />
+          <DataTable rows={data?.kinds ?? []} columns={kindColumns} rowKey={(row) => row.kind} loading={summary.isLoading} error={data ? undefined : summary.error} onRetry={() => void summary.refetch()} empty={<Empty icon="mail" title="Nada ainda">Os e-mails aparecem aqui quando o sistema decidir o primeiro envio.</Empty>} />
         </Card>
       )}
 
@@ -227,18 +226,22 @@ export function LifecyclePage() {
             rows={emails.data?.items ?? []}
             columns={emailColumns}
             rowKey={(row) => row.id}
-            onRowClick={(row) => navigate(`/usuarios/${row.userId}`)}
+            rowHref={(row) => `/usuarios/${row.userId}`}
+            error={emails.error}
+            onRetry={() => void emails.refetch()}
             loading={emails.isLoading}
             empty={<Empty icon="mail" title="Nenhum envio ainda">Assim que alguém entrar numa etapa do funil, o envio (ou a simulação) aparece aqui.</Empty>}
           />
           {emails.data && (
-            <Pagination page={emails.data.page} pageSize={emails.data.pageSize} total={emails.data.total} onPage={setPage} onPageSize={(size) => { setPageSize(size); setPage(1); }} />
+            <Pagination page={emails.data.page} pageSize={emails.data.pageSize} total={emails.data.total} onPage={(next) => set({ page: next }, { resetPage: false })} onPageSize={(size) => set({ pageSize: size })} />
           )}
         </Card>
       )}
 
       {tab === 'textos' && (
         <div className="stack">
+          <QueryError query={templates} title="Não foi possível carregar os textos" />
+          {templates.isLoading && <Waiting query={templates} lines={6} />}
           {(templates.data?.items ?? []).map((item) => (
             <Card key={item.kind} title={item.label} subtitle={`Assunto: ${item.subject}`}>
               <pre style={{ whiteSpace: 'pre-wrap', margin: 0, fontFamily: 'inherit', lineHeight: 1.5 }}>{item.text}</pre>
