@@ -167,7 +167,7 @@ function DailyChart({ buckets, by }: { buckets: Bucket[]; by: Grouping }) {
         </div>
       </div>
 
-      <div className="daychart" role="img" aria-label={`Quantidade que entrou e saiu por ${by}. Os números estão na tabela a seguir.`}>
+      <div className="daychart" role="group" aria-label={`Quantidade que entrou e saiu por ${by}. Os números estão na tabela a seguir.`}>
         <div className="daychart__y" aria-hidden="true">
           {[0, 0.5, 1].map((ratio) => (
             <span key={ratio} style={{ bottom: `${ratio * 100}%` }}>
@@ -175,7 +175,7 @@ function DailyChart({ buckets, by }: { buckets: Bucket[]; by: Grouping }) {
             </span>
           ))}
         </div>
-        <div className="daychart__scroll" ref={scroller}>
+        <div className="daychart__scroll" ref={scroller} tabIndex={0} role="group" aria-label="Gráfico: role para o lado para ver todo o período">
           <div className="daychart__plot" style={{ minWidth: buckets.length * 16 }} onMouseLeave={() => setActive(null)} aria-hidden="true">
             <span className="daychart__grid" style={{ bottom: '50%' }} />
             <span className="daychart__grid" style={{ top: 0 }} />

@@ -80,11 +80,12 @@ export function ExpiryPage() {
     <div className="page">
       <PageHeader title="Validades" subtitle="Lotes em estoque, o que vence primeiro na frente" />
 
-      {resumo && (
-        <div className="grid grid--tiles">
-          <Tile label="Vencidos" value={String(resumo.expired)} foot={resumo.expiredQuantity > 0 ? `${fmtStock(resumo.expiredQuantity, null)} em estoque` : undefined} alert={resumo.expired > 0} />
-          <Tile label={`Vencem em ${JANELAS[janela]} dias`} value={String(resumo.expiringSoon)} alert={resumo.expiringSoon > 0} />
-          <Tile label="Lotes acompanhados" value={String(resumo.tracked)} foot={`${fmtStock(resumo.trackedQuantity, null)} em estoque`} />
+      {/* Enquanto carrega, os quadros já ocupam o lugar: a lista não desce quando os números chegam. */}
+      {(resumo || list.isLoading) && (
+        <div className="grid grid--tiles" aria-busy={!resumo || undefined}>
+          <Tile label="Vencidos" value={resumo ? String(resumo.expired) : '…'} foot={resumo && resumo.expiredQuantity > 0 ? `${fmtStock(resumo.expiredQuantity, null)} em estoque` : undefined} alert={(resumo?.expired ?? 0) > 0} />
+          <Tile label={`Vencem em ${JANELAS[janela]} dias`} value={resumo ? String(resumo.expiringSoon) : '…'} alert={(resumo?.expiringSoon ?? 0) > 0} />
+          <Tile label="Lotes acompanhados" value={resumo ? String(resumo.tracked) : '…'} foot={resumo ? `${fmtStock(resumo.trackedQuantity, null)} em estoque` : '\u00a0'} />
         </div>
       )}
 

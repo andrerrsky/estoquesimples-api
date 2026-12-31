@@ -1344,3 +1344,17 @@
     padding: 22px;
   }
 }
+
+/* /video e /planilha: link no meio do texto não depende só da cor. */
+:is(.vp-main, .vp-footer, .pl-main, .pl-footer) :is(p, li, dd) a:not(.btn, .hm-btn) {
+  text-decoration: underline;
+}
+@media (hover: none) and (pointer: coarse) {
+  .lp-brand,
+  .lp-nav__link,
+  .lp-nav .btn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

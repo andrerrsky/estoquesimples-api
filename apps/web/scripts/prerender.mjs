@@ -90,9 +90,13 @@ const transcript = transcriptFromVtt(readFileSync(join(root, 'public/video/apres
 const videoHtml = renderVideo(transcript).replace(/^(<link\b[^>]*>)+/, '');
 if (!videoHtml.includes('lp-video__player')) throw new Error('prerender: a página do vídeo não foi renderizada');
 
-const stylesheet = /<link rel="stylesheet"[^>]*>/.exec(index)?.[0];
+// Todas as folhas da página inicial: o Vite as divide conforme o código é
+// carregado, e levar só a primeira já deixou /video sem o próprio estilo.
+const stylesheet = (index.match(/<link rel="stylesheet"[^>]*>/g) ?? []).join('\n    ');
 const fontPreload = /<link rel="preload"[^>]*fonts[^>]*>/.exec(index)?.[0] ?? '';
 if (!stylesheet) throw new Error('prerender: folha de estilo não encontrada em dist/landing.html');
+const estilos = [...stylesheet.matchAll(/href="([^"]+)"/g)].map(([, href]) => readFileSync(join(dist, href), 'utf8')).join('');
+if (!estilos.includes('.lp-video__player')) throw new Error('prerender: o estilo de /video não está nas folhas da página inicial');
 
 const VIDEO_URL = `${SITE}/video`;
 const videoTitle = 'Vídeo: como o Estoque Simples funciona no dia a dia';
